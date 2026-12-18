@@ -204,7 +204,8 @@ private val amsPlaylistRatingCounts = mapOf(
     "smart_playlist_ams_rating_discovery_v1" to setOf(
         "publicTracks", "nominatedAlbums", "completeAlbums", "promotedRatings", "protectedRatings",
     ),
-    "smart_playlist_ams_preview_v1" to setOf("cachedTracks", "identityChecks", "nativeRatingRows"),
+    "smart_playlist_ams_preview_v1" to setOf("cachedTracks", "identityChecks", "nativeRatingRows",
+        "nativeRatingInputs", "metadataRequested", "metadataReturned"),
 )
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 

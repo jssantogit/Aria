@@ -203,6 +203,13 @@ internal class AppleMusicWebPolicyTransport(
                     params.keys.all { it in setOf("platform", "name", "genre", "l") })
             } else require(params.keys.all { it in setOf("limit", "offset", "l", "sort") })
         }
+        if (capability == ProviderCapability.EDITORIAL_DISCOGRAPHY && path.endsWith("/songs")) {
+            val ids = params["ids"]?.split(',').orEmpty()
+            require(params.keys == setOf("ids") && ids.size in 1..AMS_RATED_METADATA_IDS_PER_READ &&
+                ids.distinct().size == ids.size && ids.all { it.matches(Regex("[1-9][0-9]{0,11}")) }) {
+                "Unsupported exact linked song metadata lookup"
+            }
+        }
         if (capability == ProviderCapability.EDITORIAL_DISCOGRAPHY && path.endsWith("/artists")) {
             val ids = params["ids"]?.split(',').orEmpty()
             require(params.keys == setOf("ids") && ids.size in 1..12 &&

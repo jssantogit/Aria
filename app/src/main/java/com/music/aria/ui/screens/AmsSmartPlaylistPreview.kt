@@ -9,8 +9,8 @@ import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebAudioPreviewUrl
 import com.music.aria.data.catalog.provider.applemusicweb.activeAmsSmartPlaylistSample
-import com.music.aria.data.catalog.provider.applemusicweb.AMS_RATED_GENRE_MAX_ALBUMS
-import com.music.aria.data.catalog.provider.applemusicweb.discoverAmsRatedGenreAlbums
+import com.music.aria.data.catalog.provider.applemusicweb.activeAmsRatedSongMetadata
+import com.music.aria.data.catalog.provider.applemusicweb.AMS_RATED_METADATA_MAX_IDS
 import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl
 import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.data.listening.AmsRatedCatalogTrack
@@ -56,6 +56,7 @@ private const val MAX_IDENTITY_CHECKS = 640
 private const val KEY_BATCH = 400
 private const val MAX_PROMOTION_EVIDENCE_ROWS = 1_500
 private const val MAX_RATED_AMS_METADATA = 1_500
+private const val MAX_NATIVE_RATING_INPUTS = 5_000
 private const val GENRE_SEPARATOR = "\u001f"
 // Native search and ordinary discovery use BR; foreign chart routes deliberately
 // do not mix market-scoped identities into the BR playlist source.
@@ -253,15 +254,63 @@ internal fun amsSmartPlaylistExactGenre(query: SmartPlaylistV2Query): String? =
 private val ratingSorts = setOf(SmartPlaylistV2Sort.RATING_ASC, SmartPlaylistV2Sort.RATING_DESC,
     SmartPlaylistV2Sort.LOCAL_RATING_OLDEST, SmartPlaylistV2Sort.LOCAL_RATING_NEWEST)
 
-// A substring clause nominates an exact public directory label only. Its
-// original matching and the real per-track AMS genre remain authoritative.
-internal fun amsSmartPlaylistRatingDiscoveryGenre(query: SmartPlaylistV2Query): String? =
-    query.rules.mandatoryComparison(SmartPlaylistRuleField.GENRE) { clause ->
-        if (clause.operator == SmartPlaylistRuleOperator.EQUAL ||
-            clause.operator == SmartPlaylistRuleOperator.CONTAINS)
-            clause.textValue.normalizedSmartPlaylistText()?.takeIf { it.length in 2..80 }
-        else null
+/** If a not-rated record can satisfy any understood branch, do not prune it. */
+internal fun SmartPlaylistRule.requiresCurrentNativeRating(): Boolean = when (this) {
+    is SmartPlaylistRule.Comparison -> field in setOf(SmartPlaylistRuleField.EXPLICIT_RATING,
+        SmartPlaylistRuleField.DAYS_SINCE_LOCAL_RATING) && operator in setOf(
+        SmartPlaylistRuleOperator.IS_PRESENT, SmartPlaylistRuleOperator.EQUAL,
+        SmartPlaylistRuleOperator.NOT_EQUAL, SmartPlaylistRuleOperator.GREATER_THAN,
+        SmartPlaylistRuleOperator.GREATER_OR_EQUAL, SmartPlaylistRuleOperator.LESS_THAN,
+        SmartPlaylistRuleOperator.LESS_OR_EQUAL,
+    )
+    is SmartPlaylistRule.Group -> when (join) {
+        SmartPlaylistRuleJoin.ALL -> children.any { it.requiresCurrentNativeRating() }
+        SmartPlaylistRuleJoin.ANY -> children.isNotEmpty() && children.all { it.requiresCurrentNativeRating() }
     }
+    // NOT / IS_MISSING can match explicit CLEAR, and a cross-reference is
+    // rejected independently by the online-source query.
+    is SmartPlaylistRule.Not, is SmartPlaylistRule.Reference -> false
+}
+
+internal typealias AmsRatedMetadataReader = suspend (
+    owner: ProviderPolicyGate, market: String, ids: List<String>, allowNetwork: Boolean,
+) -> Map<String, AppleMusicWebItem>
+
+private fun AppleMusicWebItem.toRatedMember(market: String): AmsSmartPlaylistMember? {
+    if (kind != AppleMusicWebKind.SONG || storefront != market) return null
+    val song = AmsPreviewRoute.fromScopedId(scopedId) ?: return null
+    val parentRoute = provenAmsRatingAlbumRoute(song.scopedId,
+        albumId?.let { "apple_music_web:$market:album:$it" }, storeUrl) ?: return null
+    val album = AppleMusicWebNativeRoute.parse(parentRoute) ?: return null
+    val artist = artistName?.takeIf { it.isNotBlank() } ?: return null
+    val albumTitle = albumName?.takeIf { it.isNotBlank() } ?: return null
+    if (title.isBlank()) return null
+    val ref = CatalogLibraryTrackReference("apple_music_web", song.scopedId, title, artist,
+        durationMillis, IsrcNormalizer.normalize(isrc), albumTitle, trackNumber, discNumber)
+    val parent = AppleMusicWebItem(album.id, AppleMusicWebKind.ALBUM, market, albumTitle)
+    val track = NativeMetadataTrack(song.scopedId, title, artist, trackNumber = trackNumber,
+        discNumber = discNumber, albumTitle = albumTitle, durationMs = durationMillis,
+        artworkUri = appleMusicWebArtworkUrl(artworkUrl, 600),
+        hasAudioPreview = appleMusicWebAudioPreviewUrl(previewUrl) != null, recordingIsrc = ref.isrc)
+    return AmsSmartPlaylistMember(parent, this, track, ref)
+}
+
+private fun AmsSmartPlaylistMember.completeFromSameNativeSong(other: AmsSmartPlaylistMember?): AmsSmartPlaylistMember {
+    if (other == null || parent.id != other.parent.id) return this
+    val left = reference
+    val right = other.reference
+    fun disagrees(a: Any?, b: Any?) = a != null && b != null && a != b
+    if (left.externalId != right.externalId ||
+        SymfoniumCatalogRatingEvidence.identityText(left.title) != SymfoniumCatalogRatingEvidence.identityText(right.title) ||
+        SymfoniumCatalogRatingEvidence.identityText(left.artist) != SymfoniumCatalogRatingEvidence.identityText(right.artist) ||
+        disagrees(left.trackNumber, right.trackNumber) || disagrees(left.discNumber, right.discNumber) ||
+        disagrees(left.isrc, right.isrc)) return this
+    return copy(
+        item = if (item.genreNames.isEmpty()) item.copy(genreNames = other.item.genreNames) else item,
+        track = track.copy(artworkUri = track.artworkUri ?: other.track.artworkUri,
+            hasAudioPreview = track.hasAudioPreview || other.track.hasAudioPreview),
+    )
+}
 
 private fun SmartPlaylistRule.mentionsRating(): Boolean = when (this) {
     is SmartPlaylistRule.Comparison -> field == SmartPlaylistRuleField.EXPLICIT_RATING ||
@@ -272,9 +321,9 @@ private fun SmartPlaylistRule.mentionsRating(): Boolean = when (this) {
 }
 
 /**
- * Evaluates native notes only. A bounded public genre discovery can first
- * establish durable album proof for pending notes without local audio or a
- * separate wizard step. It does not substitute temporary display ratings.
+ * Rating predicates start from current first-party notes plus already verified
+ * AMS IDs. Only missing metadata may use bounded exact public catalog reads;
+ * never discover, sample, or try to recover a private backup key here.
  */
 internal suspend fun previewAmsSmartPlaylist(
     context: Context,
@@ -286,10 +335,8 @@ internal suspend fun previewAmsSmartPlaylist(
     activeSample: suspend (String) -> List<AppleMusicWebItem> = { market ->
         activeAmsSmartPlaylistSample(context, market)
     },
-    ratingDiscovery: AmsRatedAlbumDiscovery? =
-        if (cachedCatalog == null) ::discoverAmsRatedGenreAlbums
-        else null,
-    ratingRefresh: AmsPlaylistRatingRefresh? = null,
+    ratedMetadataReader: AmsRatedMetadataReader? =
+        if (cachedCatalog == null) ::activeAmsRatedSongMetadata else null,
     allowRatingDiscovery: Boolean = true,
 ): List<AmsSmartPlaylistRow> = withContext(Dispatchers.IO) {
     require(query.rules.selectsOnlineCatalog())
@@ -320,20 +367,19 @@ internal suspend fun previewAmsSmartPlaylist(
     val listening = listeningDatabase ?: ListeningEventDatabase.get(context)
     val nativeCatalog = cachedCatalog ?: AmsSmartPlaylistCatalog.get(context)
     val catalog = canonicalDatabase ?: CanonicalCatalogDatabase.get(context)
-    val discoveryGenre = amsSmartPlaylistRatingDiscoveryGenre(query)
-    if (owner != null && ratingDiscovery != null && allowRatingDiscovery && query.rules.mentionsRating()) {
-        refreshAmsPlaylistRatingCandidates(context, owner, currentGate, AMS_SMART_PLAYLIST_STOREFRONT,
-            discoveryGenre, listening, catalog, ratingDiscovery, ratingRefresh)
-        checkLease()
-    }
+    val ratingPredicate = query.rules.mentionsRating()
+    val requiresRating = query.rules.requiresCurrentNativeRating()
+    // Read first-party notes before any genre intersection or provider request.
+    val rated = if (ratingPredicate) listening.recordingRatingDao().ratedRecordings(MAX_NATIVE_RATING_INPUTS + 1)
+        else emptyList()
+    if (rated.size > MAX_NATIVE_RATING_INPUTS) throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.BUDGET)
     val ratingMetadata = listening.amsRatedCatalogTrackDao().live(
-        AMS_SMART_PLAYLIST_STOREFRONT, genre?.let { GENRE_SEPARATOR + it + GENRE_SEPARATOR }, MAX_RATED_AMS_METADATA + 1,
+        AMS_SMART_PLAYLIST_STOREFRONT, null, MAX_RATED_AMS_METADATA + 1,
     )
     if (ratingMetadata.size > MAX_RATED_AMS_METADATA)
         throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.BUDGET)
-    val snapshot = nativeCatalog.read(
-        exactGenre = genre, storefront = AMS_SMART_PLAYLIST_STOREFRONT,
-    )
+    val snapshot = if (requiresRating) AmsSmartPlaylistCatalog.Snapshot(emptyList(), emptySet(), false)
+        else nativeCatalog.read(exactGenre = genre, storefront = AMS_SMART_PLAYLIST_STOREFRONT)
     if (snapshot.budgetExceeded) throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.BUDGET)
     val releases = snapshot.albums.mapNotNull { it.admittedProjection() }
     val universe = releases.flatMap { it.members }.groupBy { it.reference.externalId }
@@ -350,7 +396,41 @@ internal suspend fun previewAmsSmartPlaylist(
         if (stored.sourceId !in universe || (live != null &&
                 live.parent.id == row.parent.id && live.reference == row.reference)) stored to row else null
     }.associateBy({ it.first.sourceId }, { it })
-    val members = (cachedMembers + retained.values.map { it.second }.filter { it.reference.externalId !in universe })
+    val requested = linkedSetOf<String>()
+    val aliasSubjects = rated.map { it.recordingId }.filter { AmsPreviewRoute.fromScopedId(it) == null }
+    val eligibleCanonical = if (ratingPredicate) {
+        val links = mutableListOf<String>()
+        for (chunk in aliasSubjects.chunked(KEY_BATCH)) {
+            checkLease()
+            links += catalog.catalogDao().ratedAmsSourceLinks(chunk, MAX_RATED_AMS_METADATA + 1 - links.size)
+                .map { it.externalId }
+            if (links.size > MAX_RATED_AMS_METADATA)
+                throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.BUDGET)
+        }
+        links
+    } else emptyList()
+    val nativeScopes = (rated.map { it.recordingId } + eligibleCanonical + ratingMetadata.map { it.sourceId })
+        .mapNotNull { AmsPreviewRoute.fromScopedId(it) }
+        .filter { it.storefront == AMS_SMART_PLAYLIST_STOREFRONT }.map { it.scopedId }.toSet()
+    val structural = nativeScopes.filter { it !in retained && it !in universe }
+    if (ratedMetadataReader != null && allowRatingDiscovery && structural.size > AMS_RATED_METADATA_MAX_IDS)
+        throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.BUDGET)
+    requested += structural
+    // Artwork is literal signed/validated public source metadata, not a
+    // title lookup. Always prioritize rows missing structural evidence.
+    requested += nativeScopes.filter { id ->
+        val candidate = byScope[id] ?: retained[id]?.second
+        candidate != null && (candidate.track.artworkUri == null || candidate.item.genreNames.isEmpty())
+    }
+    val fetched = if (owner != null && ratingPredicate && ratedMetadataReader != null && requested.isNotEmpty())
+        ratedMetadataReader(owner, AMS_SMART_PLAYLIST_STOREFRONT,
+            requested.map { it.substringAfterLast(':') }, allowRatingDiscovery).values
+            .mapNotNull { it.toRatedMember(AMS_SMART_PLAYLIST_STOREFRONT) }
+            .filter { it.reference.externalId in requested }.associateBy { it.reference.externalId }
+    else emptyMap()
+    val existingMembers = cachedMembers + retained.values.map { it.second }.filter { it.reference.externalId !in universe }
+    val members = (existingMembers.map { it.completeFromSameNativeSong(fetched[it.reference.externalId]) } +
+        fetched.values.filter { it.reference.externalId !in retained && it.reference.externalId !in universe })
         .filter { row -> genre == null || row.item.genreNames.any { it.normalizedSmartPlaylistText() == genre } }
     checkLease()
     var scores = AmsSmartPlaylistScores()
@@ -413,7 +493,8 @@ internal suspend fun previewAmsSmartPlaylist(
         ratingIds = nativeRatingIds
         Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "smart_playlist_ams_preview_v1",
             metadata = mapOf("cachedTracks" to refs.size.toString(), "identityChecks" to checkRefs.size.toString(),
-                "nativeRatingRows" to scores.values.size.toString()))
+                "nativeRatingRows" to scores.values.size.toString(), "nativeRatingInputs" to rated.size.toString(),
+                "metadataRequested" to requested.size.toString(), "metadataReturned" to fetched.size.toString()))
     }
     val byId = members.associateBy { it.reference.externalId }
     val evaluated = SmartPlaylistV2RuleEngine().preview(
@@ -459,7 +540,8 @@ internal suspend fun previewAmsSmartPlaylist(
             member.reference, member.track.title, member.track.credit.orEmpty(),
             member.track.artworkUri, member.track.durationMs,
             ratingIds[match.recordingId] ?: match.recordingId,
-            amsHeldPreviewSong(member.track.copy(hasAudioPreview = match.recordingId in snapshot.previewTrackIds ||
+            amsHeldPreviewSong(member.track.copy(hasAudioPreview = member.track.hasAudioPreview ||
+                match.recordingId in snapshot.previewTrackIds ||
                 (match.recordingId !in universe && retained[match.recordingId]?.first?.hasPreview == true)),
                 member.parent.scopedId),
         )
@@ -546,7 +628,7 @@ internal suspend fun promoteAmsPreparedRatings(
 ): AmsPreparedRatingPromotionResult = withContext(Dispatchers.IO) {
     val db = listeningDatabase ?: ListeningEventDatabase.get(context)
     val dao = db.preparedCatalogRatingDao()
-    if (!current() || albums.size !in 1..AMS_RATED_GENRE_MAX_ALBUMS) {
+    if (!current() || albums.size !in 1..AMS_ARCHIVE_RELEASE_BATCH) {
         return@withContext AmsPreparedRatingPromotionResult(0, 0)
     }
     val releases = albums.mapNotNull { it.admittedProjection() }

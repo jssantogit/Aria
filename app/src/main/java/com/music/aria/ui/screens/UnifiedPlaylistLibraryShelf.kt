@@ -846,6 +846,9 @@ private fun UnifiedPlaylistCompactRow(
                     customCoverUri = card.explicitCoverUri(),
                 )
             })
+            card is LibraryPlaylistCard.Smart && card.definition.query.rules.selectsOnlineCatalog() -> ({
+                AmsSavedPlaylistCoverArt(card.definition, Modifier.fillMaxSize())
+            })
             canonicalCover.isNotEmpty() -> ({
                 CanonicalPlaylistCoverArt(canonicalCover, Modifier.fillMaxSize())
             })

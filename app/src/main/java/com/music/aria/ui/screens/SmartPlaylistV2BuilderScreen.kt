@@ -1055,7 +1055,12 @@ internal fun SmartPlaylistV2BuilderScreen(
                                 scope.launch {
                                     try {
                                         withContext(Dispatchers.IO) { repo.save(definition) }
-                                        if (editorEpoch == epoch) onBack()
+                                        if (editorEpoch == epoch) {
+                                            if (previewQuery == parsed) {
+                                                preview?.let { AmsSavedPlaylistCover.remember(definition, it) }
+                                            }
+                                            onBack()
+                                        }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {

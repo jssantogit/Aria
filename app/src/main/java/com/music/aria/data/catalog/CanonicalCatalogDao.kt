@@ -8,6 +8,8 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+internal data class RatedAmsSourceLink(val entityId: String, val externalId: String)
+
 /**
  * Ephemeral asset candidates for conservative Spotify metadata matching.
  * The query is read-only and intentionally never records an identity claim.
@@ -1185,6 +1187,23 @@ internal interface CanonicalCatalogDao {
         """,
     )
     suspend fun mediaAsset(provider: String, sourceKey: String): MediaAssetEntity?
+
+    /** Reverse only independently verified AMS edges from already rated native rows. */
+    @Query("""
+        SELECT entityId, externalId FROM catalog_external_identity
+        WHERE provider = 'apple_music_web' AND entityType = 'recording' AND entityId IN (:ids)
+        UNION
+        SELECT asset.recordingId AS entityId, evidence.externalId AS externalId
+        FROM catalog_media_asset asset
+        JOIN catalog_local_recording_identity_evidence evidence ON evidence.mediaAssetId = asset.id
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId IN (:ids) AND asset.provider = 'local-mediastore'
+          AND evidence.kind = 'verified-provider:apple_music_web'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        LIMIT :limit
+    """)
+    suspend fun ratedAmsSourceLinks(ids: List<String>, limit: Int): List<RatedAmsSourceLink>
 
     @Query("""
         SELECT externalId FROM catalog_external_identity

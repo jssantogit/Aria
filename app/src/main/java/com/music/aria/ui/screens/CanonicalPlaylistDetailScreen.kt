@@ -777,6 +777,7 @@ internal fun CanonicalPlaylistDetailScreen(
                     is LibraryPlaylistCard.Smart -> if (onlineCatalog) {
                         previewAmsSmartPlaylist(context, card.definition.query,
                             allowRatingDiscovery = allowRatingDiscovery).map(AmsSmartPlaylistRow::displayRow)
+                            .also { AmsSavedPlaylistCover.remember(card.definition, it) }
                     } else {
                         val ids = withContext(Dispatchers.IO) {
                             // Building the rule evaluator can read Room configuration.

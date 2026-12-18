@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.music.aria.data.catalog.AmsSmartPlaylistCatalog
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.ExternalIdentityEntity
+import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebAlbum
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
@@ -134,56 +136,119 @@ class AmsSmartPlaylistRoomTest {
         } finally { listening.close(); catalogDb.close() }
     }
 
-    @Test fun coldContainsReviewMaterializesVerifiedRatingsWithoutWarmingAnyAlbum() = runTest {
+    @Test fun coldRatingFirstFindsNativeManualAndLinkedImportThenAppliesTheWholeRule() = runTest {
         val catalogDb = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
         val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
         try {
             val index = AmsSmartPlaylistCatalog(catalogDb, access) { 42L }
-            val original = album()
-            val clearTrack = original.tracks.first().copy(id = "104", title = "Cove", trackNumber = 4)
-            val album = original.copy(identity = original.identity.copy(trackCount = 4),
-                tracks = original.tracks + clearTrack)
-            val data = ParsedRatings(listOf(
-                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/01 Island.mp3")),
-                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/02 Mountain.mp3")),
-                PortableRating("RECORDING", 4.0, paths = listOf("$archiveFolder/03 Baseline.mp3")),
-                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/04 Cove.mp3")),
-            ), symfonium = true)
-            assertEquals(4, RatingsBackup.apply(listening, data,
-                RatingsBackupFormat.LocalIndex(emptyList())).catalogPrepared)
-            assertTrue(index.read().albums.isEmpty())
-            listening.recordingRatingDao().setRating(clearTrack.scopedId, 3.0, 1)
-            listening.recordingRatingDao().clearRating(clearTrack.scopedId, 2)
-            val rule = query.rules as SmartPlaylistRule.Group
-            val contains = query.copy(rules = rule.copy(children = rule.children.map { condition ->
-                if (condition is SmartPlaylistRule.Comparison && condition.field == SmartPlaylistRuleField.GENRE)
-                    condition.copy(operator = SmartPlaylistRuleOperator.CONTAINS)
-                else condition
-            }))
-            val refresh = AmsPlaylistRatingRefresh { 42L }
-            var reads = 0
-            val discovery: AmsRatedAlbumDiscovery = { _, market, genre, choose ->
-                reads++
-                assertEquals("br", market)
-                assertEquals("k-pop", genre)
-                assertEquals(listOf("33"), choose(listOf(album.tracks.first(),
-                    album.tracks.first().copy(id = "205", storefront = "us", albumId = "34"))))
-                listOf(album)
+            val base = album()
+            val imported = base.tracks.first()
+            val noGenre = base.tracks[1]
+            val low = base.tracks[2]
+            val manual = low.copy(id = "104", title = "Manual Harbor", trackNumber = 4)
+            val clear = manual.copy(id = "105", title = "Cleared Cape", trackNumber = 5)
+            val unrated = manual.copy(id = "106", title = "Unrated Shore", trackNumber = 6)
+            val art = "https://is1-ssl.mzstatic.com/image/thumb/Music1/v4/aa/bb/art.jpg/{w}x{h}bb.jpg"
+            val available = listOf(imported, noGenre, low, manual, clear, unrated).map { it.copy(artworkUrl = art) }
+            val dao = listening.recordingRatingDao()
+            val prepared = requireNotNull(SymfoniumCatalogRatingEvidence.fromVerifiedPath(
+                "$archiveFolder/01 Island.mp3", 5.0))
+            listening.preparedCatalogRatingDao().insert(listOf(prepared))
+            assertEquals(1, applyAmsPreparedRatingPromotions(listening, listOf(
+                AmsPreparedRatingPromotion(imported.scopedId, null, prepared)), { true }, 1L).saved)
+            dao.setRating(noGenre.scopedId, 5.0, 2)
+            dao.setRating(low.scopedId, 4.0, 3)
+            val canonical = catalogDb.catalogDao()
+            suspend fun claim(track: AppleMusicWebItem, owner: String) {
+                canonical.upsertRecording(RecordingEntity(owner, track.title, requireNotNull(track.artistName),
+                    track.durationMillis))
+                canonical.upsertExternalIdentity(ExternalIdentityEntity("apple_music_web", "recording",
+                    track.scopedId, owner))
             }
-            suspend fun preview(network: Boolean = true) = previewAmsSmartPlaylist(
-                context, contains, index, listening, catalogDb, currentGate = access::currentGateOrNull,
-                ratingDiscovery = discovery, ratingRefresh = refresh, allowRatingDiscovery = network,
+            claim(manual, "native-linked-manual")
+            claim(clear, "native-linked-clear")
+            dao.setRating("native-linked-manual", 5.0, 4)
+            dao.setRating(clear.scopedId, 5.0, 5)
+            dao.setRating("native-linked-clear", 4.0, 5)
+            dao.clearRating("native-linked-clear", 6)
+            dao.setRating("apple_music_web:us:song:250", 5.0, 7)
+            dao.setRating("local-with-no-ams-identity", 5.0, 8)
+            assertTrue(index.read().albums.isEmpty())
+            val requested = mutableListOf<List<String>>()
+            val source: AmsRatedMetadataReader = { _, market, ids, allowed ->
+                assertEquals("br", market)
+                assertTrue(allowed)
+                requested += ids
+                available.filter { it.id in ids }.associateBy { it.id }
+            }
+            val clauses = (query.rules as SmartPlaylistRule.Group).children.map { condition ->
+                if (condition is SmartPlaylistRule.Comparison && condition.field == SmartPlaylistRuleField.GENRE)
+                    condition.copy(operator = SmartPlaylistRuleOperator.CONTAINS) else condition
+            }
+            suspend fun preview(q: SmartPlaylistV2Query) = previewAmsSmartPlaylist(
+                context, q, index, listening, catalogDb, currentGate = access::currentGateOrNull,
+                activeSample = { error("No discovery for ratings") }, ratedMetadataReader = source,
             )
-            assertTrue(preview(network = false).isEmpty()) // No cached genre/ratings to find.
-            val row = preview().single()
-            assertEquals(album.tracks.first().scopedId, row.reference.externalId)
-            assertEquals(5.0, listening.recordingRatingDao().current(row.ratingId)?.ratingValue)
-            assertNull(listening.recordingRatingDao().current(clearTrack.scopedId))
-            assertEquals(5.0, listening.recordingRatingDao().current(album.tracks[1].scopedId)?.ratingValue)
-            assertTrue(index.read().albums.isEmpty()) // Durable limited anchors, not warmed browsing cache.
-            assertEquals(row.ratingId, preview().single().ratingId)
-            assertEquals(1, reads)
+            val rows = preview(query.copy(rules = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, clauses)))
+            assertEquals(setOf(imported.scopedId, manual.scopedId), rows.map { it.reference.externalId }.toSet())
+            assertTrue(rows.all { it.artwork?.startsWith("https://is1-ssl.mzstatic.com/") == true })
+            assertEquals(setOf("101", "102", "103", "104", "105"), requested.single().toSet())
+            assertEquals("native-linked-manual", rows.single { it.reference.externalId == manual.scopedId }.ratingId)
+            val other = SmartPlaylistRule.Comparison(SmartPlaylistRuleField.TITLE,
+                SmartPlaylistRuleOperator.CONTAINS, textValue = "harbor")
+            val limited = preview(query.copy(rules = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, clauses + other), limit = 1))
+            assertEquals(manual.scopedId, limited.single().reference.externalId)
+            assertNull(dao.current("native-linked-clear"))
+            assertEquals(5.0, dao.current(clear.scopedId)?.ratingValue)
+            assertTrue(index.read().albums.isEmpty())
         } finally { listening.close(); catalogDb.close() }
+    }
+
+    @Test fun mixedOrStillFindsAnUnratedOnlineMemberAndNotStillFindsAnExplicitClear() = runTest {
+        val catalogDb = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        try {
+            val index = AmsSmartPlaylistCatalog(catalogDb, access) { 42L }
+            val album = album()
+            index.remember(album)
+            val rated = album.tracks.first()
+            val unrated = album.tracks[1]
+            val cleared = album.tracks[2]
+            listening.recordingRatingDao().setRating(rated.scopedId, 5.0, 1)
+            listening.recordingRatingDao().setRating(cleared.scopedId, 4.0, 2)
+            listening.recordingRatingDao().clearRating(cleared.scopedId, 3)
+            val source = (query.rules as SmartPlaylistRule.Group).children.first()
+            val five = SmartPlaylistRule.Comparison(SmartPlaylistRuleField.EXPLICIT_RATING,
+                SmartPlaylistRuleOperator.EQUAL, value = 5.0)
+            val title = SmartPlaylistRule.Comparison(SmartPlaylistRuleField.TITLE,
+                SmartPlaylistRuleOperator.EQUAL, textValue = unrated.title)
+            suspend fun preview(rule: SmartPlaylistRule): Set<String> {
+                val filtered = query.copy(rules = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(source, rule)))
+                return previewAmsSmartPlaylist(context, filtered, index, listening, catalogDb,
+                    currentGate = access::currentGateOrNull).map { it.reference.externalId }.toSet()
+            }
+            assertEquals(setOf(rated.scopedId, unrated.scopedId),
+                preview(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ANY, listOf(five, title))))
+            assertEquals(setOf(cleared.scopedId), preview(SmartPlaylistRule.Not(SmartPlaylistRule.Comparison(
+                SmartPlaylistRuleField.EXPLICIT_RATING, SmartPlaylistRuleOperator.IS_PRESENT))))
+        } finally { listening.close(); catalogDb.close() }
+    }
+
+    @Test fun ratingPruningNeverEliminatesAnOrOrNotBranchThatCouldAcceptAnUnratedSong() {
+        fun rating(op: SmartPlaylistRuleOperator) = SmartPlaylistRule.Comparison(
+            SmartPlaylistRuleField.EXPLICIT_RATING, op, value = 5.0,
+        )
+        val genre = SmartPlaylistRule.Comparison(SmartPlaylistRuleField.GENRE,
+            SmartPlaylistRuleOperator.CONTAINS, textValue = "K-Pop")
+        val positive = rating(SmartPlaylistRuleOperator.EQUAL)
+        val missing = rating(SmartPlaylistRuleOperator.IS_MISSING)
+        assertTrue(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(positive, genre)).requiresCurrentNativeRating())
+        assertTrue(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ANY, listOf(positive,
+            rating(SmartPlaylistRuleOperator.LESS_THAN))).requiresCurrentNativeRating())
+        assertFalse(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ANY, listOf(positive, genre)).requiresCurrentNativeRating())
+        assertFalse(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ANY, listOf(positive, missing)).requiresCurrentNativeRating())
+        assertFalse(SmartPlaylistRule.Not(positive).requiresCurrentNativeRating())
+        assertFalse(missing.requiresCurrentNativeRating())
     }
 
     @Test fun receiptAndNativeWriteRollbackTogetherAndManualWinsAfterProof() = runTest {
