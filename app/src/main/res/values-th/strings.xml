@@ -1422,6 +1422,9 @@
     <string name="backup_restore_subtitle">Validate an Aria backup or Symfonium user_data.json before choosing what to restore</string>
 
     <string name="backup_automatic">Automatic backup</string>
+    <string name="backup_auto_configure_title">ตั้งค่าการสำรองข้อมูลอัตโนมัติ</string>
+    <string name="backup_auto_no_success">ยังไม่มีการสำรองข้อมูลอัตโนมัติที่เสร็จสิ้น</string>
+    <string name="backup_auto_last_success_at">สำรองข้อมูลล่าสุด: %1$s %2$s</string>
 
     <string name="backup_auto_folder">โฟลเดอร์</string>
 

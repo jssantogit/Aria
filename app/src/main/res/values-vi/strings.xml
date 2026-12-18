@@ -1356,6 +1356,9 @@
     <string name="backup_restore_subtitle">Validate an Aria backup or Symfonium user_data.json before choosing what to restore</string>
 
     <string name="backup_automatic">Automatic backup</string>
+    <string name="backup_auto_configure_title">Cấu hình sao lưu tự động</string>
+    <string name="backup_auto_no_success">Chưa có bản sao lưu tự động nào hoàn tất</string>
+    <string name="backup_auto_last_success_at">Sao lưu gần nhất: %1$s, %2$s</string>
 
     <string name="backup_auto_folder">Thư mục</string>
 

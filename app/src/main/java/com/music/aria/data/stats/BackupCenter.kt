@@ -243,11 +243,17 @@ internal object BackupCenter {
     }
 
     /** Automatic files are created only after snapshot/validation succeeded. */
-    suspend fun createAutomatic(context: Context, directory: Uri, authorized: () -> Boolean): Result<Unit> =
+    suspend fun createAutomatic(
+        context: Context,
+        directory: Uri,
+        selected: Set<BackupComponent>,
+        authorized: () -> Boolean,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             operations.withLock {
                 attempt {
-                    val bytes = snapshot(context, BackupComponent.all)
+                    require(authorized()) { "Automatic backup is no longer authorized" }
+                    val bytes = snapshot(context, selected)
                     require(authorized()) { "Automatic backup is no longer authorized" }
                     val resolver = context.contentResolver
                     val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(

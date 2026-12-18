@@ -26,6 +26,7 @@ internal object AutomaticBackup {
     private const val DIRECTORY = "directory"
     private const val HOURS = "hours"
     private const val CHOSEN_HOURS = "chosen_hours"
+    private const val COMPONENTS = "selected_components"
     private const val SUCCESS = "last_success"
     private const val FAILURE = "last_failed"
     private const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -40,6 +41,7 @@ internal object AutomaticBackup {
         val lastSuccess: Long,
         val failed: Boolean,
         val grantValid: Boolean,
+        val selected: Set<BackupComponent>,
     ) {
         val enabled: Boolean get() = AutomaticBackupSchedule.activeHours(hours > 0, grantValid, frequency) > 0
     }
@@ -48,13 +50,18 @@ internal object AutomaticBackup {
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun state(context: Context): State {
-        val prefs = preferences(context)
-        val directory = prefs.getString(DIRECTORY, null)?.let(Uri::parse)
-        val hours = prefs.getInt(HOURS, 0).takeIf { it in frequencies } ?: 0
-        val frequency = AutomaticBackupSchedule.frequency(hours, prefs.getInt(CHOSEN_HOURS, 0))
+        // Snapshot authorization and selection together under SharedPreferences' read lock.
+        val prefs = preferences(context).all
+        val directory = (prefs[DIRECTORY] as? String)?.let(Uri::parse)
+        val hours = (prefs[HOURS] as? Int)?.takeIf { it in frequencies } ?: 0
+        val frequency = AutomaticBackupSchedule.frequency(hours, prefs[CHOSEN_HOURS] as? Int)
         val grantValid = hasTreeGrant(context, directory)
-        return State(directory, hours, frequency, prefs.getString(GENERATION, "").orEmpty(),
-            prefs.getLong(SUCCESS, 0L), prefs.getBoolean(FAILURE, false), grantValid)
+        val saved = prefs[COMPONENTS] as? Set<*>
+        val selected = if (COMPONENTS !in prefs) BackupComponent.all
+        else BackupComponent.entries.filterTo(linkedSetOf()) { it.name in saved.orEmpty() }
+            .takeIf { saved != null && it.size == saved.size }.orEmpty()
+        return State(directory, hours, frequency, (prefs[GENERATION] as? String).orEmpty(),
+            prefs[SUCCESS] as? Long ?: 0L, prefs[FAILURE] as? Boolean ?: false, grantValid, selected)
     }
 
     suspend fun selectDirectory(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -82,6 +89,18 @@ internal object AutomaticBackup {
     suspend fun setFrequency(context: Context, hours: Int): Boolean = update(context) {
         require(hours in frequencies && it.enabled)
         configure(context, it.directory, enabled = true, preferredHours = hours)
+    }
+
+    /**
+     * Only future runs pick up this setting. Neither WorkManager's original
+     * cadence nor an already-authorized worker's snapshot is changed.
+     */
+    suspend fun setSelection(context: Context, selected: Set<BackupComponent>): Boolean {
+        val snapshot = selected.toSet()
+        return update(context) {
+            require(snapshot.isNotEmpty() && BackupComponent.all.containsAll(snapshot))
+            check(preferences(context).edit().putStringSet(COMPONENTS, snapshot.mapTo(linkedSetOf()) { it.name }).commit())
+        }
     }
 
     private suspend fun update(context: Context, change: (State) -> Unit): Boolean = withContext(Dispatchers.IO) {
@@ -131,12 +150,12 @@ internal object AutomaticBackup {
     }
 
     internal fun authorized(context: Context, generation: String): State? =
-        state(context).takeIf { it.generation == generation && it.enabled }
+        state(context).takeIf { generation.isNotBlank() && it.generation == generation && it.enabled }
 
     internal suspend fun finish(context: Context, generation: String, success: Boolean) {
         configLock.withLock {
             val current = state(context)
-            if (current.generation != generation) return@withLock
+            if (generation.isBlank() || current.generation != generation) return@withLock
             preferences(context).edit().apply {
                 putBoolean(FAILURE, !success)
                 if (success) putLong(SUCCESS, System.currentTimeMillis())
@@ -144,22 +163,29 @@ internal object AutomaticBackup {
         }
     }
 
+    /** null is a stale/unauthorized request; false is a failed write. */
+    internal suspend fun runScheduled(
+        context: Context,
+        generation: String,
+        write: suspend (Context, Uri, Set<BackupComponent>, () -> Boolean) -> Result<Unit> = BackupCenter::createAutomatic,
+    ): Boolean? {
+        val configured = authorized(context, generation)
+        if (configured == null || configured.selected.isEmpty()) {
+            finish(context, generation, false)
+            return null
+        }
+        val result = write(context, requireNotNull(configured.directory), configured.selected) {
+            authorized(context, generation) != null
+        }
+        finish(context, generation, result.isSuccess)
+        return result.isSuccess
+    }
+
     internal fun generation(params: Data): String = params.getString(GENERATION).orEmpty()
 }
 
 class AutomaticBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val generation = AutomaticBackup.generation(inputData)
-        val configured = AutomaticBackup.authorized(applicationContext, generation)
-        if (configured == null) {
-            AutomaticBackup.finish(applicationContext, generation, false)
-            return Result.success()
-        }
-        val directory = requireNotNull(configured.directory)
-        val result = BackupCenter.createAutomatic(applicationContext, directory) {
-            AutomaticBackup.authorized(applicationContext, generation) != null
-        }
-        AutomaticBackup.finish(applicationContext, generation, result.isSuccess)
-        return if (result.isSuccess) Result.success() else Result.failure()
-    }
+    override suspend fun doWork(): Result =
+        if (AutomaticBackup.runScheduled(applicationContext, AutomaticBackup.generation(inputData)) == false)
+            Result.failure() else Result.success()
 }

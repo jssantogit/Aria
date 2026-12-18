@@ -58,6 +58,7 @@ class SettingsNavigationTest {
     @Test fun backupPagesReturnToTheirParent() {
         assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_CREATE))
         assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_RESTORE))
+        assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_AUTOMATIC_CONFIG))
         assertEquals(SettingsSection.YOUR_DATA, SettingsNavigation.parent(SettingsSection.BACKUP))
         assertEquals(null, SettingsNavigation.parent(SettingsSection.YOUR_DATA))
     }

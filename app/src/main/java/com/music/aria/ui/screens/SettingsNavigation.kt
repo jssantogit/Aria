@@ -66,6 +66,7 @@ internal enum class SettingsSection(@StringRes val titleRes: Int, val icon: Imag
     BACKUP(R.string.backup_center_title, Icons.Rounded.Storage, R.string.backup_center_subtitle),
     BACKUP_CREATE(R.string.backup_create_title, Icons.Rounded.Storage, R.string.backup_create_subtitle),
     BACKUP_RESTORE(R.string.backup_restore_title, Icons.Rounded.Storage, R.string.backup_restore_subtitle),
+    BACKUP_AUTOMATIC_CONFIG(R.string.backup_auto_configure_title, Icons.Rounded.Storage, R.string.backup_center_subtitle),
     PERFORMANCE(R.string.performance, Icons.Rounded.BarChart, R.string.settings_nav_desc_performance),
     MISCELLANEOUS(R.string.settings_nav_controls, Icons.Rounded.Tune, R.string.settings_nav_desc_misc),
     LANGUAGE(R.string.language, Icons.Rounded.Language, R.string.settings_nav_desc_language),
@@ -96,11 +97,15 @@ internal object SettingsNavigation {
         SettingsSection.LOCAL_MUSIC,
     )
 
-    val nestedSections = setOf(SettingsSection.BACKUP, SettingsSection.BACKUP_CREATE, SettingsSection.BACKUP_RESTORE)
+    val nestedSections = setOf(
+        SettingsSection.BACKUP, SettingsSection.BACKUP_CREATE, SettingsSection.BACKUP_RESTORE,
+        SettingsSection.BACKUP_AUTOMATIC_CONFIG,
+    )
 
     fun parent(section: SettingsSection?): SettingsSection? = when (section) {
         SettingsSection.BACKUP -> SettingsSection.YOUR_DATA
-        SettingsSection.BACKUP_CREATE, SettingsSection.BACKUP_RESTORE -> SettingsSection.BACKUP
+        SettingsSection.BACKUP_CREATE, SettingsSection.BACKUP_RESTORE,
+        SettingsSection.BACKUP_AUTOMATIC_CONFIG -> SettingsSection.BACKUP
         else -> null
     }
 

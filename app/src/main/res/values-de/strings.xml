@@ -1439,6 +1439,9 @@
     <string name="backup_restore_subtitle">Validate an Aria backup or Symfonium user_data.json before choosing what to restore</string>
 
     <string name="backup_automatic">Automatic backup</string>
+    <string name="backup_auto_configure_title">Automatische Sicherung konfigurieren</string>
+    <string name="backup_auto_no_success">Noch keine automatische Sicherung abgeschlossen</string>
+    <string name="backup_auto_last_success_at">Letzte Sicherung: %1$s, %2$s</string>
 
     <string name="backup_auto_folder">Ordner</string>
 

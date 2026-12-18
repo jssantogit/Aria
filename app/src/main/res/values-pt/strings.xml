@@ -1444,6 +1444,9 @@
     <string name="backup_restore_title">Restaurar backup</string>
     <string name="backup_restore_subtitle">Valide um backup do Aria ou user_data.json do Symfonium antes de escolher o que restaurar</string>
     <string name="backup_automatic">Backup automático</string>
+    <string name="backup_auto_configure_title">Configurar backup automático</string>
+    <string name="backup_auto_no_success">Nenhum backup automático concluído</string>
+    <string name="backup_auto_last_success_at">Último backup: %1$s às %2$s</string>
     <string name="backup_auto_folder">Pasta</string>
     <string name="backup_auto_no_folder">Pasta não definida</string>
     <string name="backup_auto_folder_revoked">Acesso à pasta revogado. Selecione novamente.</string>

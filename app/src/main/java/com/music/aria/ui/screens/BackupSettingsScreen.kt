@@ -2,6 +2,7 @@ package com.music.aria.ui.screens
 
 import android.content.SharedPreferences
 import android.provider.DocumentsContract
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +76,7 @@ import com.music.aria.ui.components.appleSettingsSwitchColors
 import com.music.aria.ui.theme.ariaAccentColor
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
+import java.util.Date
 
 @Composable
 internal fun BackupSettingsContent(
@@ -81,6 +85,10 @@ internal fun BackupSettingsContent(
     scrollToProgress: suspend () -> Unit = {},
     transfer: BackupOperationViewModel = viewModel(),
 ) {
+    if (section == SettingsSection.BACKUP_AUTOMATIC_CONFIG) {
+        AutomaticBackupConfiguration { navigate(SettingsSection.BACKUP) }
+        return
+    }
     val state by transfer.state.collectAsStateWithLifecycle()
     var confirmRestore by remember { mutableStateOf(false) }
     val createPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), transfer::create)
@@ -116,7 +124,7 @@ internal fun BackupSettingsContent(
                 modifier = Modifier.testTag("backup-restore-file"),
             )
         }
-        AutomaticBackupSettings()
+        AutomaticBackupSettings { navigate(SettingsSection.BACKUP_AUTOMATIC_CONFIG) }
         return
     }
 
@@ -200,7 +208,48 @@ internal fun BackupSettingsContent(
 }
 
 @Composable
-private fun AutomaticBackupSettings() {
+private fun AutomaticBackupConfiguration(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedMask by rememberSaveable {
+        mutableStateOf(AutomaticBackup.state(context).selected.fold(0) { mask, component -> mask or component.bit })
+    }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+
+    BackupComponentSelection(BackupComponent.all, selectedMask, { selectedMask = it }, saving)
+    val selected = BackupComponent.selection(selectedMask)
+    if (saveFailed) BackupNotice(stringResource(R.string.backup_auto_config_error))
+    BackupAction(
+        label = stringResource(R.string.save),
+        enabled = selected.isNotEmpty() && !saving,
+        onClick = {
+            if (selected.isNotEmpty() && !saving) {
+                saving = true
+                saveFailed = false
+                scope.launch {
+                    try {
+                        if (AutomaticBackup.setSelection(context, selected)) onClose()
+                        else saveFailed = true
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
+        },
+        tag = "backup-auto-save-selection",
+    )
+    TextButton(
+        onClick = onClose,
+        enabled = !saving,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("backup-auto-cancel-selection"),
+    ) {
+        Text(stringResource(R.string.cancel))
+    }
+}
+
+@Composable
+private fun AutomaticBackupSettings(onConfigure: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -248,6 +297,14 @@ private fun AutomaticBackupSettings() {
     }
 
     val automaticLabel = stringResource(R.string.backup_automatic)
+    val lastBackup = if (auto.lastSuccess > 0L) {
+        val completed = Date(auto.lastSuccess)
+        stringResource(
+            R.string.backup_auto_last_success_at,
+            DateFormat.getDateFormat(context).format(completed),
+            DateFormat.getTimeFormat(context).format(completed),
+        )
+    } else stringResource(R.string.backup_auto_no_success)
     SettingsGroup {
         SettingsRow(
             icon = Icons.Rounded.Folder,
@@ -260,7 +317,10 @@ private fun AutomaticBackupSettings() {
         RowDivider()
         SettingsRow(
             title = automaticLabel,
+            subtitle = lastBackup,
             enabled = !busy,
+            onClick = onConfigure,
+            modifier = Modifier.testTag("backup-auto-configure-route"),
             trailing = {
                 Switch(
                     checked = auto.enabled, enabled = !busy,
