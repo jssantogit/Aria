@@ -27,7 +27,7 @@ jobs:
 
       - name: Pin and verify approved code parent
         env:
-          APPROVED_PARENT: 2385c62c9177d461d9e7dee5fb06a889d97b2ca6
+          APPROVED_PARENT: 07ab8efa052475ce5a0440049493805293526dee
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -62,7 +62,7 @@ jobs:
 
       - name: Prepare APK and SHA-256 manifest
         env:
-          APPROVED_PARENT: 2385c62c9177d461d9e7dee5fb06a889d97b2ca6
+          APPROVED_PARENT: 07ab8efa052475ce5a0440049493805293526dee
         run: |
           set -euo pipefail
           mkdir -p aria-pr249-smoke
