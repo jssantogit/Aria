@@ -167,9 +167,14 @@ internal object RatingsBackup {
         // (including explicitly cleared recordings) always win over an import.
         listening.withTransaction {
             if (pending.isNotEmpty()) {
-                val inserted = listening.preparedCatalogRatingDao().insert(pending)
+                val preparedDao = listening.preparedCatalogRatingDao()
+                val consumed = pending.map { it.matchKey }.distinct().chunked(400)
+                    .flatMap { preparedDao.receiptsByKeys(it) }
+                    .mapTo(hashSetOf()) { it.matchKey to it.pathKey }
+                val fresh = pending.filter { (it.matchKey to it.pathKey) !in consumed }
+                val inserted = if (fresh.isEmpty()) emptyList() else preparedDao.insert(fresh)
                 catalogPrepared = inserted.count { it != -1L }
-                catalogAlreadyPrepared = inserted.size - catalogPrepared
+                catalogAlreadyPrepared = pending.size - catalogPrepared
             }
             if (parsed.symfonium && parsed.preparedCatalogReleases.isNotEmpty()) {
                 listening.preparedCatalogReleaseDao().upsert(parsed.preparedCatalogReleases)

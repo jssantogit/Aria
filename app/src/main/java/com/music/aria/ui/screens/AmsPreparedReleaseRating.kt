@@ -160,7 +160,20 @@ internal fun AmsPreparedReleaseRating.project(
     explicit: Set<String>,
     vocalFolders: List<PreparedCatalogRelease> = emptyList(),
     exactVocalFolders: List<PreparedCatalogRelease> = emptyList(),
-): Map<String, Double> {
+): Map<String, Double> = evidence(references, folders, exactFolders, exactRows, aliasRows, identities,
+    explicit, vocalFolders, exactVocalFolders).mapValues { it.value.ratingValue }
+
+internal fun AmsPreparedReleaseRating.evidence(
+    references: List<CatalogLibraryTrackReference>,
+    folders: List<PreparedCatalogRelease>,
+    exactFolders: List<PreparedCatalogRelease>,
+    exactRows: List<PreparedCatalogRating>,
+    aliasRows: List<PreparedCatalogRating>,
+    identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
+    explicit: Set<String>,
+    vocalFolders: List<PreparedCatalogRelease>,
+    exactVocalFolders: List<PreparedCatalogRelease>,
+): Map<String, PreparedCatalogRating> {
     if (exactFolders.isNotEmpty() || exactVocalFolders.isNotEmpty() || exactRows.isNotEmpty()) return emptyMap()
     if (references.map { it.externalId } != orderedTrackIds) return emptyMap()
     // An observed full inventory always wins. Ambiguous/malformed full evidence
@@ -190,6 +203,6 @@ internal fun AmsPreparedReleaseRating.project(
             row.matchKey == aliasKey && row.trackNumber == ref.trackNumber &&
                 (row.discNumber ?: 1) == ref.discNumber
         } ?: return@mapIndexedNotNull null
-        ref.externalId to score.ratingValue
+        ref.externalId to score
     }.toMap()
 }

@@ -85,7 +85,17 @@ internal fun CanonicalMetadataRecordingRatingDialog(
                             writeRating = {
                                 val now = System.currentTimeMillis()
                                 if (value == 0.0) dao.clearRating(recordingId, now)
-                                else dao.setRating(recordingId, value, now)
+                                else {
+                                    dao.setRating(recordingId, value, now)
+                                    try {
+                                        retainMetadataForRatedAmsSong(context, recordingId)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        // The native rating already committed; optional cached
+                                        // metadata cannot turn this explicit write into a failure.
+                                    }
+                                }
                             },
                         )
                     } catch (cancelled: CancellationException) { throw cancelled }

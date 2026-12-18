@@ -100,6 +100,8 @@ import com.music.aria.data.listening.SmartPlaylistRuleOperator
 import com.music.aria.data.listening.SmartPlaylistV2DefinitionRepository
 import com.music.aria.data.listening.SmartPlaylistV2Query
 import com.music.aria.data.listening.SmartPlaylistV2Sort
+import com.music.aria.data.listening.NEW_SMART_PLAYLIST_LIMIT
+import com.music.aria.data.listening.selectsOnlineCatalog
 import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.playback.CanonicalCollectionIntentPlanner
 import com.music.aria.sharedui.resources.Res
@@ -248,6 +250,7 @@ internal data class V2DisplayRow(
     val localArtworkUri: String? = null,
     val remoteMediaAssetId: String? = null,
     val remoteArtworkRevision: String? = null,
+    val onlineRatingId: String? = null,
 )
 
 /** Choose an exact rating rendition only if the current account has ONE
@@ -365,7 +368,7 @@ internal fun SmartPlaylistV2BuilderScreen(
     // The AST needs one child; never treat this seed as a chosen rule.
     var hasConfiguredRules by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(SmartPlaylistV2Sort.RATING_DESC) }
-    var limit by remember { mutableStateOf("100") }
+    var limit by remember { mutableStateOf(NEW_SMART_PLAYLIST_LIMIT.toString()) }
     var seed by remember { mutableStateOf("0") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -454,7 +457,7 @@ internal fun SmartPlaylistV2BuilderScreen(
         rule = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(newRule()))
         hasConfiguredRules = false
         sort = SmartPlaylistV2Sort.RATING_DESC
-        limit = "100"
+        limit = NEW_SMART_PLAYLIST_LIMIT.toString()
         seed = "0"
         preview = null
         previewQuery = null
@@ -740,6 +743,9 @@ internal fun SmartPlaylistV2BuilderScreen(
         parsed: SmartPlaylistV2Query,
         ownerId: String? = editingId,
     ): List<V2DisplayRow> = withContext(Dispatchers.IO) {
+            if (parsed.rules.selectsOnlineCatalog()) return@withContext previewAmsSmartPlaylist(
+                context, parsed,
+            ).map(AmsSmartPlaylistRow::displayRow)
             val matched = evaluator.preview(parsed, ownerId)
             val ids = matched.map { it.recordingId }
             val accountId = SharedPrefsOpenSubsonicAccountPersistence(
@@ -789,6 +795,31 @@ internal fun SmartPlaylistV2BuilderScreen(
     var lastReferenceSnapshot by remember { mutableStateOf<List<SavedSmartPlaylistV2Definition>?>(null) }
     LaunchedEffect(previewQuery, catalogDatabase, listeningDatabase, accountPersistence, saved) {
         val active = previewQuery ?: return@LaunchedEffect
+        if (active.rules.selectsOnlineCatalog()) {
+            var initial = true
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                amsSmartPlaylistEvidenceChanges(listeningDatabase).collectLatest {
+                    if (initial) {
+                        initial = false
+                        return@collectLatest
+                    }
+                    try {
+                        val rows = loadPreviewRows(active)
+                        if (previewQuery == active) { preview = rows; error = null }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (previewQuery == active) {
+                            preview = null
+                            error = (failure as? AmsSmartPlaylistUnavailableException)?.reason
+                                ?.let(::amsSmartPlaylistUnavailableText)
+                                ?: "Não foi possível atualizar a prévia do catálogo."
+                        }
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
         val referencesChanged = lastReferenceSnapshot != null &&
             lastReferenceSnapshot != saved && active.rules.referencedPlaylistIds().isNotEmpty()
         lastReferenceSnapshot = saved
@@ -866,10 +897,12 @@ internal fun SmartPlaylistV2BuilderScreen(
                 error = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 preview = null
                 previewQuery = null
-                error = "Não foi possível avaliar a playlist; verifique regras e fontes."
+                error = if (failure is AmsSmartPlaylistUnavailableException)
+                    amsSmartPlaylistUnavailableText(failure.reason)
+                else "Não foi possível avaliar a playlist; verifique regras e fontes."
             } finally {
                 loading = false
             }

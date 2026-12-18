@@ -58,3 +58,11 @@ internal fun smartPlaylistReferenceDefinitionChanges(
     .createFlow("smart_playlist_v2_definition")
     .debounce(200L)
     .map { Unit }
+
+
+/** Online preview refreshes only on changed ratings/verified anchors; no
+ * local files, history scans, provider requests or unevaluated draft edits. */
+@OptIn(FlowPreview::class)
+internal fun amsSmartPlaylistEvidenceChanges(listening: ListeningEventDatabase): Flow<Unit> =
+    listening.invalidationTracker.createFlow("recording_rating_current", "ams_rated_catalog_track")
+        .debounce(200L).map { Unit }

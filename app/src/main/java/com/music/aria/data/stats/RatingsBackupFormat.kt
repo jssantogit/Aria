@@ -66,6 +66,32 @@ internal object RatingsBackupFormat {
         }
     }
 
+    /** Metadata-only pass for explicitly opened archives. Ratings and SAF URIs do not leave here. */
+    fun symfoniumPlaylistHints(text: String): List<SymfoniumCatalogRatingEvidence.PlaylistHint> {
+        val providers = json.parseToJsonElement(text) as? JsonArray
+            ?: error("Not a Symfonium archive")
+        require(providers.isNotEmpty() && providers.size <= 32)
+        var count = 0
+        val verified = mutableListOf<Pair<String, Boolean>>()
+        for (element in providers) {
+            val provider = element as? JsonObject ?: error("Invalid Symfonium provider")
+            require(provider.integer("providerId") != null && !provider.string("providerUuid").isNullOrBlank() &&
+                listOf("songs", "albums", "artists", "genres").all { provider[it] is JsonArray })
+            val songs = provider.getValue("songs") as JsonArray
+            require(songs.size <= MAX_RATINGS - count)
+            count += songs.size
+            // Unverifiable rows could conceal another candidate or member. Do not
+            // draw a release proof from the remainder of such a provider.
+            val paths = songs.map { raw ->
+                val song = raw as? JsonObject ?: error("Invalid Symfonium song")
+                val rated = symfoniumScore(song) != null
+                symfoniumPath(song)?.let { it to rated }
+            }
+            if (paths.none { it == null }) verified += paths.filterNotNull()
+        }
+        return SymfoniumCatalogRatingEvidence.playlistHints(verified)
+    }
+
     private fun decodeSymfonium(providers: JsonArray): ParsedRatings {
         require(providers.isNotEmpty()) { "Empty Symfonium backup" }
         val ratings = mutableListOf<PortableRating>()

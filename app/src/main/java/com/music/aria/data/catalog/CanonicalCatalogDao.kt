@@ -1186,6 +1186,18 @@ internal interface CanonicalCatalogDao {
     )
     suspend fun mediaAsset(provider: String, sourceKey: String): MediaAssetEntity?
 
+    @Query("""
+        SELECT externalId FROM catalog_external_identity
+        WHERE provider = 'apple_music_web' AND entityType = 'recording' AND externalId IN (:ids)
+    """)
+    suspend fun linkedAmsRecordingIds(ids: List<String>): List<String>
+
+    @Query("""
+        SELECT DISTINCT externalId FROM catalog_local_recording_identity_evidence
+        WHERE kind = :kind AND externalId IN (:values)
+    """)
+    suspend fun knownLocalRecordingEvidenceValues(kind: String, values: List<String>): List<String>
+
     @Query(
         """
         SELECT entityId FROM catalog_external_identity

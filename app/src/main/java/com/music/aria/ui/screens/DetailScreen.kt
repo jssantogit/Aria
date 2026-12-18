@@ -1222,9 +1222,12 @@ internal fun DetailScreen(
                         key = { _, original -> "canonical:track:$original" },
                     ) { index, originalIndex ->
                         val row = canonicalTracks[originalIndex]
-                        val canPlay = isVerifiedCatalogRecordingId(row.musicBrainzId) &&
-                            onCanonicalTrackPlay != null
                         val hasMetadataActions = isVerifiedCatalogRecordingId(row.musicBrainzId)
+                        val canPlay = hasMetadataActions && onCanonicalTrackPlay != null
+                        val trackRating = if (hasMetadataActions) {
+                            com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+                                .byRecordingId[row.musicBrainzId]
+                        } else null
                         NativeDetailTrackRowLayout(
                             onClick = if (canPlay) ({
                                 if (page.type == BrowseType.ALBUM && onCanonicalCollectionPlay != null)
@@ -1265,8 +1268,8 @@ internal fun DetailScreen(
                                     )
                                 }
                             },
-                            rating = {},
-                            showRatingSlot = false,
+                            rating = { CanonicalRatingStars(trackRating, color = palette.onBackground) },
+                            showRatingSlot = trackRating != null,
                             actions = {},
 
                         )

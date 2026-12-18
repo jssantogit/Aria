@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.listening.SavedSmartPlaylistV2Definition
+import com.music.aria.data.listening.SMART_PLAYLIST_ONLINE_SOURCE
 import com.music.aria.data.listening.SmartPlaylistRule
 import com.music.aria.data.listening.SmartPlaylistRuleField
 import com.music.aria.data.listening.SmartPlaylistRuleJoin
@@ -135,8 +136,8 @@ internal fun playlistWizardArrivalKey(
     return "wizard:$depth:${page.name}:$slot:$scope"
 }
 
-/** Only known audio-source providers are selectable. iTunes/MusicBrainz
- * metadata must never masquerade as playable catalog endpoints here. */
+/** Manual playlists admit existing audio sources only. Smart catalog membership
+ * is independent of whether a verified catalog track can be played. */
 internal fun playlistWizardSourceChoices(
     normalMode: Boolean,
     availableSourceKeys: List<String>,
@@ -169,7 +170,11 @@ internal fun playlistWizardSourceChoices(
             caption = "Músicas disponíveis neste servidor configurado.",
             icon = PlaylistEditorIcons.Audio,
         )
-    } else listOf(all, local) +
+    } else listOf(all, local, PlaylistWizardSourceChoice(
+        value = SMART_PLAYLIST_ONLINE_SOURCE, title = "Catálogo online",
+        caption = "Faixas já identificadas no Apple Music, inclusive sem download.",
+        icon = PlaylistEditorIcons.Globe,
+    )) +
         if (servers.isEmpty()) emptyList()
         else listOf(PlaylistWizardSourceChoice(
             value = "opensubsonic", title = "Navidrome",
@@ -987,6 +992,9 @@ internal fun SmartPlaylistV2WizardUi(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
+                            if (!normalMode && selected == SMART_PLAYLIST_ONLINE_SOURCE) {
+                                AmsSmartPlaylistArchiveControls()
+                            }
                             if (!normalMode && selected == "opensubsonic" &&
                                 availableSourceKeys.none { it.startsWith("opensubsonic:") }) {
                                 Text(
@@ -1235,7 +1243,8 @@ internal fun SmartPlaylistV2WizardUi(
                                             value = limit,
                                             onValueChange = onLimitChange,
                                             label = "Máximo de músicas",
-                                            hint = "De 1 a 10.000",
+                                            hint = if (smartRuleGlobalSource(rule) == SMART_PLAYLIST_ONLINE_SOURCE)
+                                                "Até 1.000 no catálogo online" else "De 1 a 10.000",
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             emphasized = true,
                                         )
@@ -1748,6 +1757,7 @@ internal fun SmartPlaylistV2WizardUi(
                                 when (smartRuleGlobalSource(rule)) {
                                     "local" -> "Somente música local"
                                     "opensubsonic" -> "Somente servidor atual (Navidrome)"
+                                    SMART_PLAYLIST_ONLINE_SOURCE -> "Catálogo online"
                                     else -> "Todas as fontes (respeitando as condições configuradas)"
                                 },
                                 onClick = { page = WizardStep.IDENTITY },

@@ -185,6 +185,11 @@ internal fun buildCanonicalRatingPresentation(
             val display = RatingDisplay(localValue=score)
             byRecording[id] = display
             bySong[id] = display
+        } else if (id !in byRecording && isVerifiedCatalogRecordingId(id) &&
+            score.isFinite() && score in 1.0..5.0 && score * 2 == (score * 2).toInt().toDouble()) {
+            // An exact MusicBrainz RecordingId may carry a native note before
+            // any MediaAsset exists. Do not create a Song key or a playable asset.
+            byRecording[id] = RatingDisplay(localValue = score)
         }
     }
     return CanonicalRatingDisplaySnapshot(

@@ -46,6 +46,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.music.aria.data.listening.ListeningEventDatabase
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -91,6 +96,7 @@ import com.music.aria.ui.components.NativeDetailTrackRatingSlot
 import com.music.aria.ui.components.NativeTrackRowText
 import com.music.aria.ui.components.CanonicalRatingStars
 import com.music.aria.ui.components.LocalCanonicalRatingDisplay
+import com.music.aria.data.listening.selectsOnlineCatalog
 import com.music.aria.ui.components.CanonicalRatingDisplaySnapshot
 import com.music.aria.ui.components.RatingDisplay
 import com.music.aria.ui.theme.rememberArtworkPalette
@@ -395,7 +401,8 @@ internal fun V2DisplayRow.isAvailablePlaylistMember(): Boolean =
  * The playback layer independently validates each eligible asset at queue time. */
 internal fun canonicalPlaylistHasPlayableRows(rows: List<V2DisplayRow>?): Boolean =
     rows != null &&
-        rows.size <= CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE &&
+        (rows.size <= CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE ||
+            rows.all { it.onlineRatingId != null }) &&
         rows.any(V2DisplayRow::isAvailablePlaylistMember)
 
 /** Remove by exact RecordingId, keeping source, artwork and every other member. */
@@ -425,7 +432,7 @@ internal fun canonicalPlaylistAlbumForRecording(
 internal fun V2DisplayRow.canonicalPlaylistRating(
     snapshot: CanonicalRatingDisplaySnapshot,
 ): RatingDisplay? = remoteMediaAssetId?.let(snapshot.byMediaAssetId::get)
-    ?: snapshot.byRecordingId[id]
+    ?: snapshot.byRecordingId[onlineRatingId ?: id]
 
 internal fun canonicalTrackDuration(durationMs: Long?): String? =
     durationMs?.takeIf { it > 0 }?.let { ms ->
@@ -684,6 +691,8 @@ internal fun CanonicalPlaylistDetailScreen(
     var pendingSuggestionId by remember(card.id) { mutableStateOf<String?>(null) }
     var suggestionError by remember(card.id) { mutableStateOf(false) }
     var trackLoadFailed by remember(card.id) { mutableStateOf(false) }
+    var onlineLoadFailure by remember(card.id) { mutableStateOf<AmsSmartPlaylistUnavailable?>(null) }
+    val onlineCatalog = (card as? LibraryPlaylistCard.Smart)?.definition?.query?.rules?.selectsOnlineCatalog() == true
     val source = (card as? LibraryPlaylistCard.CanonicalNormal)?.definition?.sourceProviderKey
     val availableSuggestions by produceState(
         initialValue = emptyList<V2DisplayRow>(), key1 = card.id, key2 = source,
@@ -755,31 +764,45 @@ internal fun CanonicalPlaylistDetailScreen(
         }
     }
     val rows by produceState<List<V2DisplayRow>?>(initialValue = null, key1 = card.id, key2 = card) {
-        value = try {
-            trackLoadFailed = false
-            when (card) {
-                is LibraryPlaylistCard.CanonicalNormal ->
-                    canonicalNormalPlaylistSelectedRows(
-                        context, card.definition.recordingIds, card.definition.sourceProviderKey,
-                    )
-                is LibraryPlaylistCard.Smart -> {
-                    val ids = withContext(Dispatchers.IO) {
-                        // Building the rule evaluator can read Room configuration.
-                        // Keep it away from the main thread, especially in a lazy shelf.
-                        persistentSmartPlaylistPreview(context)
-                            .preview(card.definition.query, card.definition.id)
-                            .map { it.recordingId }
+        suspend fun refresh() {
+            value = try {
+                trackLoadFailed = false
+                onlineLoadFailure = null
+                when (card) {
+                    is LibraryPlaylistCard.CanonicalNormal ->
+                        canonicalNormalPlaylistSelectedRows(
+                            context, card.definition.recordingIds, card.definition.sourceProviderKey,
+                        )
+                    is LibraryPlaylistCard.Smart -> if (onlineCatalog) {
+                        previewAmsSmartPlaylist(context, card.definition.query).map(AmsSmartPlaylistRow::displayRow)
+                    } else {
+                        val ids = withContext(Dispatchers.IO) {
+                            // Building the rule evaluator can read Room configuration.
+                            // Keep it away from the main thread, especially in a lazy shelf.
+                            persistentSmartPlaylistPreview(context)
+                                .preview(card.definition.query, card.definition.id)
+                                .map { it.recordingId }
+                        }
+                        canonicalNormalPlaylistSelectedRows(context, ids)
                     }
-                    canonicalNormalPlaylistSelectedRows(context, ids)
+                    is LibraryPlaylistCard.Normal -> emptyList()
                 }
-                is LibraryPlaylistCard.Normal -> emptyList()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                trackLoadFailed = true
+                onlineLoadFailure = (failure as? AmsSmartPlaylistUnavailableException)?.reason
+                emptyList()
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            trackLoadFailed = true
-            emptyList()
         }
+        if (onlineCatalog) {
+            val listening = ListeningEventDatabase.get(context)
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The initial emission registers the observer before reading,
+                // so an edit between launch and the first read is not missed.
+                amsSmartPlaylistEvidenceChanges(listening).collectLatest { refresh() }
+            }
+        } else refresh()
     }
     val metadataCovers = rememberVerifiedPlaylistMetadataCovers(rows)
     LaunchedEffect(card.id, rows) {
@@ -1026,7 +1049,8 @@ internal fun CanonicalPlaylistDetailScreen(
             if (trackLoadFailed) {
                 item(key = "playlist-detail-load-error") {
                     Text(
-                        "Não foi possível consultar as músicas desta playlist.",
+                        onlineLoadFailure?.let(::amsSmartPlaylistUnavailableText)
+                            ?: "Não foi possível consultar as músicas desta playlist.",
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1170,6 +1194,9 @@ internal fun CanonicalPlaylistDetailScreen(
                 modifier = Modifier.padding(start = 80.dp),
                 thickness = 0.5.dp, color = palette.divider,
             )
+        }
+        if (onlineCatalog && rows != null && !trackLoadFailed) item(key = "playlist-ams-coverage") {
+            NativePlaylistDetailFooter(AMS_SMART_PLAYLIST_COVERAGE, palette)
         }
         if (query.isBlank()) {
             val summary = if (card is LibraryPlaylistCard.Normal) {

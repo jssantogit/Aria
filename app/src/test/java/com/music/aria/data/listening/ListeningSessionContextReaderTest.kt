@@ -85,9 +85,9 @@ class ListeningSessionContextReaderTest {
     fun `session context remains compatible with canonical entity rating migration`() {
         database = openDatabase()
 
-        // V6 adds prepared release evidence while retaining separate
+        // V7 adds a promotion receipt while retaining separate
         // canonical Artist/Release ratings in the same listening database.
-        assertEquals(6, requireNotNull(database).openHelper.readableDatabase.version)
+        assertEquals(7, requireNotNull(database).openHelper.readableDatabase.version)
         assertNotNull(requireNotNull(database).canonicalEntityRatingDao())
         assertNotNull(requireNotNull(database).preparedCatalogRatingDao())
         assertNotNull(requireNotNull(database).preparedCatalogReleaseDao())

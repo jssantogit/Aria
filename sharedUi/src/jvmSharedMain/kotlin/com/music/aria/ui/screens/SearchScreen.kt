@@ -1716,6 +1716,7 @@ private fun LazyListScope.canonicalMusicBrainzResults(
                 // presentation data, and playback stays evidence-gated.
                 NativeSearchResultRow(
                     row = canonicalNativeSearchRowUi(row, kind),
+                    recordingRatingId = row.musicBrainzId.takeIf { row.kind == CanonicalSearchKind.RECORDING },
                     onLongPress = onLongPress?.let { held -> { held(row) } },
                     onClick = when {
                         row.kind != CanonicalSearchKind.RECORDING -> ({ onOpen(row) })

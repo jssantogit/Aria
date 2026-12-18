@@ -51,6 +51,16 @@ internal interface RecordingRatingDao {
     """)
     fun observeExplicitRatingIds(): Flow<List<String>>
 
+    @Query("""
+        SELECT recordingId FROM recording_rating_current WHERE recordingId IN (:ids)
+        UNION
+        SELECT h.recordingId FROM recording_rating_history AS h
+        WHERE h.recordingId IN (:ids) AND h.operation = 'CLEAR'
+          AND NOT EXISTS (SELECT 1 FROM recording_rating_history AS newer
+                          WHERE newer.recordingId = h.recordingId AND newer.sequence > h.sequence)
+    """)
+    suspend fun explicitRatingIdsFor(ids: List<String>): List<String>
+
     /** Read-only all-current batch for UI badges; Room invalidates on local edits. */
     @Query("SELECT * FROM recording_rating_current")
     fun observeAllCurrentRatings(): Flow<List<RecordingRatingCurrentEntity>>
@@ -79,6 +89,9 @@ internal interface RecordingRatingDao {
 
     @Query("DELETE FROM recording_rating_current WHERE recordingId = :recordingId")
     suspend fun deleteCurrent(recordingId: String): Int
+
+    @Query("DELETE FROM ams_rated_catalog_track WHERE ratingId = :recordingId")
+    suspend fun deleteAmsRatedMetadata(recordingId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertHistory(entity: RecordingRatingHistoryEntity): Long
@@ -117,6 +130,7 @@ internal interface RecordingRatingDao {
             ),
         )
         deleteCurrent(recordingId)
+        deleteAmsRatedMetadata(recordingId)
     }
 
     @Transaction

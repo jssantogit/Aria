@@ -337,10 +337,13 @@ class RatingsBackupRoomTest {
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { v4 ->
                 v4.execSQL("DROP TABLE prepared_catalog_rating")
                 v4.execSQL("DROP TABLE prepared_catalog_release")
+                v4.execSQL("DROP TABLE prepared_catalog_rating_receipt")
+                v4.execSQL("DROP TABLE ams_rated_catalog_track")
                 v4.version = 4
             }
             val migrated = Room.databaseBuilder(context, ListeningEventDatabase::class.java, name)
-                .addMigrations(ListeningEventDatabase.MIGRATION_4_5, ListeningEventDatabase.MIGRATION_5_6).build()
+                .addMigrations(ListeningEventDatabase.MIGRATION_4_5, ListeningEventDatabase.MIGRATION_5_6,
+                    ListeningEventDatabase.MIGRATION_6_7).build()
             try {
                 val recording = migrated.recordingRatingDao().current("retained")!!
                 assertEquals(3.5, recording.ratingValue, 0.0)

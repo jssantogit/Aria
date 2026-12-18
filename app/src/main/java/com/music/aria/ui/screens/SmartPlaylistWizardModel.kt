@@ -1,5 +1,6 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.listening.SMART_PLAYLIST_ONLINE_SOURCE
 import com.music.aria.data.listening.SmartPlaylistRule
 import com.music.aria.data.listening.SmartPlaylistRuleField
 import com.music.aria.data.listening.SmartPlaylistRuleJoin
@@ -447,17 +448,17 @@ private fun SmartPlaylistRule.isGlobalSourceComparison(): Boolean =
     this is SmartPlaylistRule.Comparison &&
         field == SmartPlaylistRuleField.SOURCE_KIND &&
         operator == SmartPlaylistRuleOperator.EQUAL &&
-        textValue in setOf("local", "opensubsonic")
+        textValue?.trim()?.lowercase(Locale.ROOT) in setOf("local", "opensubsonic", SMART_PLAYLIST_ONLINE_SOURCE)
 
 internal fun smartRuleGlobalSource(rule: SmartPlaylistRule): String? =
     when (rule) {
         is SmartPlaylistRule.Group ->
             if (rule.join == SmartPlaylistRuleJoin.ALL) {
                 (rule.children.firstOrNull { it.isGlobalSourceComparison() }
-                    as? SmartPlaylistRule.Comparison)?.textValue
+                    as? SmartPlaylistRule.Comparison)?.textValue?.trim()?.lowercase(Locale.ROOT)
             } else null
         is SmartPlaylistRule.Comparison -> if (rule.isGlobalSourceComparison())
-            rule.textValue else null
+            rule.textValue?.trim()?.lowercase(Locale.ROOT) else null
         else -> null
     }
 
@@ -469,7 +470,7 @@ internal fun smartRuleGlobalSource(rule: SmartPlaylistRule): String? =
 internal fun smartRuleWithGlobalSource(
     rule: SmartPlaylistRule, source: String?, hasConfiguredRules: Boolean,
 ): SmartPlaylistRule? {
-    require(source == null || source == "local" || source == "opensubsonic")
+    require(source in setOf(null, "local", "opensubsonic", SMART_PLAYLIST_ONLINE_SOURCE))
     val existing: SmartPlaylistRule? = if (!hasConfiguredRules) null else when (rule) {
         is SmartPlaylistRule.Group ->
             if (rule.join == SmartPlaylistRuleJoin.ALL) {
@@ -508,6 +509,7 @@ internal fun smartRuleSourceSummary(rule: SmartPlaylistRule): String {
                 mentioned += when (node.textValue?.lowercase(Locale.ROOT)) {
                     "local" -> "músicas locais"
                     "opensubsonic" -> "OpenSubsonic (conta ativa)"
+                    SMART_PLAYLIST_ONLINE_SOURCE -> "catálogo online"
                     else -> "origem não identificada"
                 }
             }

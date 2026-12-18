@@ -16,8 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CanonicalEntityRatingEntity::class,
         PreparedCatalogRating::class,
         PreparedCatalogRelease::class,
+        PreparedCatalogRatingReceipt::class,
+        AmsRatedCatalogTrack::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 internal abstract class ListeningEventDatabase : RoomDatabase() {
@@ -26,6 +28,7 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
     abstract fun canonicalEntityRatingDao(): CanonicalEntityRatingDao
     abstract fun preparedCatalogRatingDao(): PreparedCatalogRatingDao
     abstract fun preparedCatalogReleaseDao(): PreparedCatalogReleaseDao
+    abstract fun amsRatedCatalogTrackDao(): AmsRatedCatalogTrackDao
 
     internal companion object {
         const val DATABASE_NAME = "listening-events.db"
@@ -128,6 +131,43 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS prepared_catalog_rating_receipt (
+                        matchKey TEXT NOT NULL,
+                        pathKey TEXT NOT NULL,
+                        PRIMARY KEY(matchKey, pathKey)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ams_rated_catalog_track (
+                        sourceId TEXT NOT NULL PRIMARY KEY,
+                        ratingId TEXT NOT NULL,
+                        storefront TEXT NOT NULL,
+                        albumId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        albumTitle TEXT NOT NULL,
+                        albumArtist TEXT,
+                        date TEXT,
+                        durationMs INTEGER,
+                        trackNumber INTEGER NOT NULL,
+                        discNumber INTEGER NOT NULL,
+                        isrc TEXT,
+                        genres TEXT NOT NULL,
+                        hasPreview INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ams_rated_catalog_track_storefront ON ams_rated_catalog_track(storefront)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ams_rated_catalog_track_ratingId ON ams_rated_catalog_track(ratingId)")
+            }
+        }
+
         @Volatile
         private var instance: ListeningEventDatabase? = null
 
@@ -137,7 +177,7 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
                     context.applicationContext,
                     ListeningEventDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { instance = it }
             }

@@ -24,7 +24,16 @@ internal data class AmsPortablePreparedRating(val members: Map<String, Member>) 
         aliasRows: List<PreparedCatalogRating>,
         identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
         explicit: Set<String>,
-    ): Map<String, Double> {
+    ): Map<String, Double> = evidence(references, exactRows, aliasRows, identities, explicit)
+        .mapValues { it.value.ratingValue }
+
+    fun evidence(
+        references: List<CatalogLibraryTrackReference>,
+        exactRows: List<PreparedCatalogRating>,
+        aliasRows: List<PreparedCatalogRating>,
+        identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
+        explicit: Set<String>,
+    ): Map<String, PreparedCatalogRating> {
         val preferredRows = (exactRows.asSequence() + aliasRows.asSequence()).mapTo(hashSetOf()) { it.matchKey }
         val notes = aliasRows.groupBy { it.matchKey }
         return unambiguousAmsRatingReferences(references).mapNotNull { reference ->
@@ -41,7 +50,7 @@ internal data class AmsPortablePreparedRating(val members: Map<String, Member>) 
             val candidate = member.drafts.flatMap { it.portableKey()?.let(notes::get).orEmpty() }.singleOrNull()?.takeIf {
                 it.trackNumber == source.trackNumber && (it.discNumber ?: 1) == source.discNumber
             } ?: return@mapNotNull null
-            reference.externalId to candidate.ratingValue
+            reference.externalId to candidate
         }.toMap()
     }
 }
@@ -50,7 +59,7 @@ private fun CatalogLibraryTrackReference.portableKey() =
     SymfoniumCatalogRatingEvidence.matchKey(title, artist, albumTitle)
 
 // Bounded variants of the observed filesystem spellings, not punctuation stripping.
-private fun portableSpellings(text: String): Set<String> {
+internal fun portableSpellings(text: String): Set<String> {
     val pathSafe = text.map { if (it in "<>/:") '_' else it }.joinToString("")
     return setOf(text, pathSafe, pathSafe.replace('’', '\''))
 }

@@ -76,7 +76,16 @@ internal fun AmsIndividualReleaseRating.project(
     aliasRows: List<PreparedCatalogRating>,
     identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
     explicit: Set<String>,
-): Map<String, Double> {
+): Map<String, Double> = evidence(references, exactRows, aliasRows, identities, explicit)
+    .mapValues { it.value.ratingValue }
+
+internal fun AmsIndividualReleaseRating.evidence(
+    references: List<CatalogLibraryTrackReference>,
+    exactRows: List<PreparedCatalogRating>,
+    aliasRows: List<PreparedCatalogRating>,
+    identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
+    explicit: Set<String>,
+): Map<String, PreparedCatalogRating> {
     val exact = exactRows.mapTo(hashSetOf()) { it.matchKey }
     val pending = aliasRows.groupBy { it.matchKey }
     return unambiguousAmsRatingReferences(references).mapNotNull { row ->
@@ -96,6 +105,6 @@ internal fun AmsIndividualReleaseRating.project(
         val note = pending[aliasKey]?.singleOrNull()?.takeIf {
             it.trackNumber == member.trackNumber && (it.discNumber ?: 1) == member.discNumber
         } ?: return@mapNotNull null
-        row.externalId to note.ratingValue
+        row.externalId to note
     }.toMap()
 }

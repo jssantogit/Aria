@@ -45,6 +45,7 @@ class MusicBrainzEnrichmentMigrationTest {
                 CanonicalCatalogDatabase.MIGRATION_16_17,
                 CanonicalCatalogDatabase.MIGRATION_17_18,
                 CanonicalCatalogDatabase.MIGRATION_18_19,
+                CanonicalCatalogDatabase.MIGRATION_19_20,
             )
             .allowMainThreadQueries()
             .build()

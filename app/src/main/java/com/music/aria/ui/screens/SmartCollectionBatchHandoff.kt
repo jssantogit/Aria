@@ -1,5 +1,11 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.listening.selectsOnlineCatalog
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderRuntime
+
 import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
@@ -121,6 +127,7 @@ internal fun canonicalSavedPlaylistOrder(
 
 internal sealed interface SmartCollectionBatchResult {
     data object Submitted : SmartCollectionBatchResult
+    data class OnlineBatchLimited(val limit: Int) : SmartCollectionBatchResult
     data object Unavailable : SmartCollectionBatchResult
     data object Empty : SmartCollectionBatchResult
     data object LimitExceeded : SmartCollectionBatchResult
@@ -602,6 +609,91 @@ private suspend fun submitCanonicalBatch(
     }
 }
 
+private data class OnlinePlaylistAction(
+    val query: SmartPlaylistV2Query,
+    val selectedTrack: String? = null,
+    val includeFollowing: Boolean = true,
+    val shuffle: Boolean = false,
+)
+
+private suspend fun onlinePlaylistAction(
+    context: Context, source: SmartCollectionActionSource,
+): OnlinePlaylistAction? {
+    if (source is SmartCollectionActionSource.PreviewV2Query) {
+        return source.query.takeIf { it.rules.selectsOnlineCatalog() }?.let(::OnlinePlaylistAction)
+    }
+    val id = when (source) {
+        is SmartCollectionActionSource.SavedV2Definition -> source.id
+        is SmartCollectionActionSource.SavedV2PlaylistFromTrack -> source.id
+        else -> return null
+    }
+    val definition = SmartPlaylistV2DefinitionRepository(
+        SmartPlaylistDefinitionDatabase.get(context).v2DefinitionDao(),
+    ).find(id) ?: return null
+    val query = definition.query.takeIf { it.rules.selectsOnlineCatalog() } ?: return null
+    return when (source) {
+        is SmartCollectionActionSource.SavedV2Definition ->
+            OnlinePlaylistAction(query, shuffle = source.shuffle)
+        is SmartCollectionActionSource.SavedV2PlaylistFromTrack ->
+            OnlinePlaylistAction(query, source.recordingId, source.includeFollowing)
+        else -> null
+    }
+}
+
+internal data class OnlinePlaylistQueueWindow<T>(val rows: List<T>, val limited: Boolean)
+
+/** Use the clicked slot before the queue cap, never a new position in the
+ * capped list. Single-row queue actions do not append the suffix. */
+internal fun <T> onlinePlaylistQueueWindow(
+    rows: List<T>, selectedIndex: Int?, includeFollowing: Boolean, shuffle: Boolean,
+    limit: Int = CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE,
+): OnlinePlaylistQueueWindow<T>? {
+    require(limit > 0)
+    val selected = when {
+        selectedIndex == null -> rows
+        selectedIndex !in rows.indices -> return null
+        includeFollowing -> rows.drop(selectedIndex)
+        else -> listOf(rows[selectedIndex])
+    }
+    val limited = selected.size > limit
+    return OnlinePlaylistQueueWindow(
+        (if (limited && shuffle) selected.shuffled() else selected).take(limit), limited,
+    )
+}
+
+private suspend fun executeOnlinePlaylistAction(
+    context: Context,
+    controller: MediaController?,
+    action: OnlinePlaylistAction,
+    intent: CanonicalCollectionIntent,
+): SmartCollectionBatchResult {
+    val owner = ProviderRuntime.gateOrNull()
+    val lease = ProviderReadLease.acquire(owner, listOf(
+        ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+    )) ?: return SmartCollectionBatchResult.Unavailable
+    val rows = previewAmsSmartPlaylist(context, action.query)
+    val window = onlinePlaylistQueueWindow(
+        rows, action.selectedTrack?.let { track -> rows.indexOfFirst { it.reference.externalId == track } },
+        action.includeFollowing, action.shuffle,
+    ) ?: return SmartCollectionBatchResult.Unavailable
+    if (window.rows.isEmpty()) return SmartCollectionBatchResult.Empty
+    val planLimit = CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+    if (!lease.isCurrent() || ProviderRuntime.gateOrNull() !== owner)
+        return SmartCollectionBatchResult.Unavailable
+    val plan = catalogLibraryPlaybackGate(context).planCollection(
+        references = window.rows.map { it.reference }, intent = intent,
+        // An unavailable entry is omitted, never replaced. Play from a
+        // clicked row moves forward; a queue action still selects only that row.
+        requireFirst = false, shuffle = action.shuffle && !window.limited,
+        amsPreviews = if (amsPreviewPlaybackAllowed(owner)) window.rows.mapNotNull { it.preview } else emptyList(),
+    )?.plan ?: return SmartCollectionBatchResult.Unavailable
+    if (!lease.isCurrent() || ProviderRuntime.gateOrNull() !== owner)
+        return SmartCollectionBatchResult.Unavailable
+    if (!submitCanonicalBatch(controller, plan)) return SmartCollectionBatchResult.ExecutionFailed
+    return if (window.limited) SmartCollectionBatchResult.OnlineBatchLimited(planLimit)
+        else SmartCollectionBatchResult.Submitted
+}
+
 /** Serialized user intent; duplicate rapid taps cannot submit twice. */
 @Composable
 internal fun rememberSmartCollectionBatchAction(
@@ -680,8 +772,16 @@ internal fun rememberSmartCollectionBatchAction(
         if (!working.value) {
             working.value = true
             scope.launch {
+                var onlineFailure: AmsSmartPlaylistUnavailable? = null
                 val outcome = try {
-                    withContext(Dispatchers.IO) { handoff.execute(source, intent) }
+                    withContext(Dispatchers.IO) {
+                        val online = onlinePlaylistAction(context, source)
+                        if (online == null) handoff.execute(source, intent)
+                        else executeOnlinePlaylistAction(context, controller, online, intent)
+                    }
+                } catch (failure: AmsSmartPlaylistUnavailableException) {
+                    onlineFailure = failure.reason
+                    SmartCollectionBatchResult.Unavailable
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -695,7 +795,9 @@ internal fun rememberSmartCollectionBatchAction(
                     SmartCollectionBatchResult.Submitted ->
                         if (intent == CanonicalCollectionIntent.PLAY_NOW) null else added
                     SmartCollectionBatchResult.Empty -> empty
-                    else -> failed
+                    is SmartCollectionBatchResult.OnlineBatchLimited ->
+                        "A playlist continua completa. Cada comando de reprodução admite até ${outcome.limit} faixas."
+                    else -> onlineFailure?.let(::amsSmartPlaylistUnavailableText) ?: failed
                 }
                 if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }

@@ -43,6 +43,7 @@ internal object PreparedAmsRatingProjection {
     internal data class Projection(
         val ratings: Map<String, Double>,
         val outcomes: Map<Outcome, Int>,
+        val evidence: Map<String, PreparedCatalogRating> = emptyMap(),
     ) {
         val ambiguous: Int get() =
             (outcomes[Outcome.AMBIGUOUS_SOURCE_PATHS] ?: 0) + (outcomes[Outcome.AMBIGUOUS_CATALOG_ROWS] ?: 0)
@@ -86,7 +87,7 @@ internal object PreparedAmsRatingProjection {
         // No catalog identity is written; ambiguous matches are rejected across the whole batch.
         val usedBy = candidates.flatMap { (id, rows) -> rows.map { it to id } }
             .groupBy({ it.first }, { it.second })
-        val ratings = candidates.mapNotNull { (id, rows) ->
+        val evidence = candidates.mapNotNull { (id, rows) ->
             val row = rows.singleOrNull()
             val identity = identities[id]
             val outcome = when {
@@ -99,8 +100,8 @@ internal object PreparedAmsRatingProjection {
                 else -> Outcome.ELIGIBLE
             }
             count(outcome)
-            row?.takeIf { outcome == Outcome.ELIGIBLE }?.let { id to it.ratingValue }
+            row?.takeIf { outcome == Outcome.ELIGIBLE }?.let { id to it }
         }.toMap()
-        return Projection(ratings, outcomes)
+        return Projection(evidence.mapValues { it.value.ratingValue }, outcomes, evidence)
     }
 }

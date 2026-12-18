@@ -45,6 +45,9 @@ internal interface SmartPlaylistV2DefinitionDao {
     @Query("SELECT * FROM smart_playlist_v2_definition ORDER BY name COLLATE NOCASE ASC, id ASC")
     suspend fun all(): List<SmartPlaylistV2DefinitionEntity>
 
+    @Query("SELECT * FROM smart_playlist_v2_definition WHERE id = :id LIMIT 1")
+    suspend fun find(id: String): SmartPlaylistV2DefinitionEntity?
+
     @Query("SELECT * FROM smart_playlist_v2_definition ORDER BY name COLLATE NOCASE ASC, id ASC")
     fun observe(): Flow<List<SmartPlaylistV2DefinitionEntity>>
 
@@ -91,6 +94,8 @@ internal class SmartPlaylistV2DefinitionRepository(
     }
 
     suspend fun list(): List<SavedSmartPlaylistV2Definition> = dao.all().map { it.toDomain() }
+
+    suspend fun find(id: String): SavedSmartPlaylistV2Definition? = dao.find(id)?.toDomain()
 
     fun observe(): Flow<List<SavedSmartPlaylistV2Definition>> =
         dao.observe().map { rows -> rows.map { it.toDomain() } }

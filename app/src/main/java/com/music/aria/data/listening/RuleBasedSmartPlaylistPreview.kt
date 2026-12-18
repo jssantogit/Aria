@@ -120,6 +120,7 @@ internal data class RuleBasedRecordingCandidate(
     val discNumberEvidenceUnknown: Boolean = true,
     val releaseGroupTypes: List<String> = emptyList(),
     val releaseGroupTypeEvidenceUnknown: Boolean = true,
+    val listeningEvidenceUnknown: Boolean = false,
 )
 
 internal data class RuleBasedSmartPlaylistQuery(
@@ -338,6 +339,9 @@ internal class CanonicalRuleBasedSmartPlaylistPreview(
         // entire preview, including under NOT/ANY, instead of returning false.
         val graph = if (query.rules.referencedPlaylistIds().isEmpty()) emptyList()
             else resolveSmartPlaylistReferences(query, savedReferences(), ownerId)
+        require(!query.rules.selectsOnlineCatalog() && graph.none { it.query.rules.selectsOnlineCatalog() }) {
+            "Online catalog and library playlist snapshots cannot be mixed"
+        }
         val queries = graph.map { it.query } + query
         val needsRemote = queries.any { q ->
             q.rules.needsExplicitRating() || q.sort == SmartPlaylistV2Sort.RATING_ASC ||

@@ -66,6 +66,7 @@ class CanonicalCatalogArtistMigrationTest {
                 CanonicalCatalogDatabase.MIGRATION_16_17,
                 CanonicalCatalogDatabase.MIGRATION_17_18,
                 CanonicalCatalogDatabase.MIGRATION_18_19,
+                CanonicalCatalogDatabase.MIGRATION_19_20,
             )
             .allowMainThreadQueries()
             .build()
@@ -106,7 +107,7 @@ class CanonicalCatalogArtistMigrationTest {
         }
         sql.query("PRAGMA user_version").use { cursor ->
             assertTrue(cursor.moveToFirst())
-            assertEquals(19, cursor.getInt(0))
+            assertEquals(20, cursor.getInt(0))
         }
         sql.query("SELECT COUNT(*) FROM catalog_artist").use { cursor ->
             assertTrue(cursor.moveToFirst())

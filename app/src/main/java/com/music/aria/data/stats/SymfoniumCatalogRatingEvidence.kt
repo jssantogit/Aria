@@ -32,16 +32,39 @@ internal object SymfoniumCatalogRatingEvidence {
         val track: Int, val disc: Int?, val pathKey: String,
     )
 
+    // Ephemeral names only. Neither a filesystem path nor a score is exposed.
+    internal data class PlaylistHint(
+        val artist: String,
+        val album: String,
+        val tracks: List<TrackPosition>,
+    ) {
+        override fun toString(): String = "PlaylistHint(tracks=${tracks.size})"
+    }
+
+    fun playlistHints(verifiedPaths: List<Pair<String, Boolean>>): List<PlaylistHint> =
+        verifiedPaths.groupBy { folderOf(it.first) }.values.mapNotNull { files ->
+            if (files.size !in 1..250 || files.none { it.second }) return@mapNotNull null
+            val rows = files.map { folderTrack(it.first) ?: return@mapNotNull null }
+            val first = rows.first()
+            if (rows.any { it.disc == null } && rows.any { it.disc != null }) return@mapNotNull null
+            val tracks = rows.map { TrackPosition(it.title, it.disc ?: 1, it.track) }
+                .sortedWith(compareBy({ it.disc }, { it.track }))
+            if (tracks.distinctBy { it.disc to it.track }.size != tracks.size ||
+                tracks.any { matchKey(it.title, first.artist, first.album) == null }) return@mapNotNull null
+            PlaylistHint(first.artist, first.album, tracks)
+        }.groupBy { identityText(it.artist) to identityText(it.album) }.values.mapNotNull { it.singleOrNull() }
+
+    private fun folderOf(path: String): String {
+        val directory = path.substringBeforeLast('/')
+        return if (numberedDisc.matches(directory.substringAfterLast('/')))
+            directory.substringBeforeLast('/') else directory
+    }
+
     /** The input set contains independently verified file paths, rated or not. */
     fun prepareReleases(paths: Collection<String>): List<PreparedCatalogRelease> {
         // Group by physical directory before validating a track. An unsupported
         // filename in that directory must veto the whole folder, not disappear
         // and leave an apparently complete ordered subset.
-        fun folderOf(path: String): String {
-            val directory = path.substringBeforeLast('/')
-            return if (numberedDisc.matches(directory.substringAfterLast('/')))
-                directory.substringBeforeLast('/') else directory
-        }
         return paths.distinct().groupBy(::folderOf).values.mapNotNull { folderPaths ->
             if (folderPaths.size !in 1..250) return@mapNotNull null
             val rows = folderPaths.map { folderTrack(it) ?: return@mapNotNull null }
