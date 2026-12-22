@@ -233,6 +233,7 @@ internal data class AppleMusicWebEditorialUiState(
     val genres: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
     val paging: Map<String?,AmsEditorialPaging> = emptyMap(),
     val nativeGenres: List<AppleMusicWebGenre> = emptyList(),
+    val genreArtwork: Map<String, String> = emptyMap(),
 )
 
 /** ViewModel-owned state for existing Home/Explore. The BR storefront matches
@@ -248,6 +249,8 @@ internal class AppleMusicWebEditorialUiSession(
         { ProviderCallResult.Denied },
     private val readTaxonomy: suspend (String) -> ProviderCallResult<List<AppleMusicWebGenre>> =
         { ProviderCallResult.Denied },
+    private val readGenreArtwork: suspend (CanonicalExploreGenre) -> ProviderCallResult<String?> =
+        { ProviderCallResult.Denied },
 ) {
     private data class Read(
         val owner: ProviderPolicyGate, val lease: ProviderReadLease,
@@ -258,6 +261,9 @@ internal class AppleMusicWebEditorialUiSession(
     )
     private val reads = mutableMapOf<String?, Read>()
     private var taxonomyRead: Read? = null
+    private var coverLease: ProviderReadLease? = null
+    private var coverOwner: ProviderPolicyGate? = null
+    private val coverAttempts = mutableMapOf<String, Long>()
     private val _state = MutableStateFlow(AppleMusicWebEditorialUiState())
     val state = _state.asStateFlow()
 
@@ -303,6 +309,41 @@ internal class AppleMusicWebEditorialUiSession(
         job.start()
     }
 
+    fun currentGenreArtwork(): Map<String, String> =
+        if (coverOwner === gate() && coverLease?.isCurrent() == true) _state.value.genreArtwork else emptyMap()
+
+    /** Called by the visible category surface. Serial requests, negative TTL,
+     * and independent cache avoid warming whole native editorial landings. */
+    suspend fun loadGenreArtwork(categories: List<CanonicalExploreGenre>) {
+        purgeRevoked()
+        val owner = gate() ?: return
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val lease = coverLease ?: ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to key,
+            ProviderCapability.CATALOG_SEARCH to key,
+        ))?.also { coverLease = it; coverOwner = owner } ?: return
+        val landingCovers = amsExploreGenreCoverMap(_state.value.genres)
+        for (category in categories.distinctBy { it.tag }) {
+            if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) return
+            if (category.tag in landingCovers || category.tag in _state.value.genreArtwork ||
+                coverAttempts[category.tag]?.let { now() - it in 0L until 15L*60L*1000L } == true) continue
+            val result = try { readGenreArtwork(category) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return }
+            if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) return
+            when (result) {
+                is ProviderCallResult.Success -> {
+                    coverAttempts[category.tag] = now()
+                    result.value?.let { url ->
+                        _state.value = _state.value.copy(genreArtwork = _state.value.genreArtwork + (category.tag to url))
+                    }
+                }
+                else -> return // Back off on authorization, transport or rate-limit failure.
+            }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+
     fun loadHome(force: Boolean = false) = load(null, force)
     fun loadGenre(tag: String, force: Boolean = false) {
         val id = com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)
@@ -318,6 +359,9 @@ internal class AppleMusicWebEditorialUiSession(
     fun clear() {
         val old = reads.values.toList() + listOfNotNull(taxonomyRead)
         taxonomyRead = null
+        coverLease = null
+        coverOwner = null
+        coverAttempts.clear()
         reads.clear()
         _state.value = AppleMusicWebEditorialUiState()
         old.forEach { it.job.cancel() }
@@ -325,6 +369,12 @@ internal class AppleMusicWebEditorialUiSession(
 
     fun purgeRevoked() {
         val current = gate()
+        if (coverLease != null && (coverOwner !== current || coverLease?.isCurrent() != true)) {
+            coverLease = null
+            coverOwner = null
+            coverAttempts.clear()
+            _state.value = _state.value.copy(genreArtwork = emptyMap())
+        }
         taxonomyRead?.takeIf { it.owner !== current || !it.lease.isCurrent() }?.let {
             taxonomyRead = null
             it.job.cancel()
