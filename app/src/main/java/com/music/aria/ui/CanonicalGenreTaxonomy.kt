@@ -331,6 +331,7 @@ internal fun canonicalGenreBrowseId(genre: CanonicalExploreGenre): String =
 internal fun canonicalExploreGenreRelationsShelf(
     genre: CanonicalExploreGenre,
     discovered: List<CanonicalExploreGenre> = emptyList(),
+    covers: Map<String, String> = emptyMap(),
 ): HomeShelf? {
     val categories = (canonicalAllExploreGenres + discovered).distinctBy { it.tag }
     // Resolve again against the current snapshot, not an obsolete navigation object.
@@ -348,7 +349,7 @@ internal fun canonicalExploreGenreRelationsShelf(
         ShelfItem(
             title = related.title,
             subtitle = "",
-            thumbnailUrl = null,
+            thumbnailUrl = covers[related.tag],
             videoId = null,
             browseId = canonicalGenreBrowseId(related),
         )
@@ -368,6 +369,7 @@ internal fun canonicalExploreGenreSearchHits(
     query: String,
     limit: Int = 6,
     discovered: List<CanonicalExploreGenre> = emptyList(),
+    covers: Map<String, String> = emptyMap(),
 ): List<ShelfItem> {
     val term = normalizedGenreQuery(query)
     if (term.length < 2) return emptyList()
@@ -400,7 +402,7 @@ internal fun canonicalExploreGenreSearchHits(
                 // Their taxonomy relationship lives on the genre page,
                 // not in a second gray label in Apple-style Search.
                 subtitle = "Categoria",
-                thumbnailUrl = null,
+                thumbnailUrl = covers[genre.tag],
                 videoId = null,
                 browseId = canonicalGenreBrowseId(genre),
             )
