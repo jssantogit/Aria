@@ -5517,6 +5517,8 @@ private fun AriaApp(
                             },
                         ) { HomeScreen(
                             state = canonicalHomeState,
+                            amsArtwork = com.music.aria.ui.rememberAmsSupplementalShelfArtwork(
+                                viewModel.appleMusicWebNativeCatalog, pageRouteKey == "$TAB_KEY$TAB_HOME"),
                             catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
                                 active = pageRouteKey == "$TAB_KEY$TAB_HOME",
                             ),
@@ -5622,6 +5624,9 @@ private fun AriaApp(
                             )
                         } else HomeScreen(
                             state = canonicalGenreState,
+                            amsArtwork = com.music.aria.ui.rememberAmsSupplementalShelfArtwork(
+                                viewModel.appleMusicWebNativeCatalog, pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
+                                    activeCanonicalGenre?.tag == visibleGenre.tag),
                             catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
                                 active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
                                     activeCanonicalGenre?.tag == visibleGenre.tag,
