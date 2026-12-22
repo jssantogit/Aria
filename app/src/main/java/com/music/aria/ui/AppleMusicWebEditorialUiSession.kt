@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 
 /** Explicitly labelled video-only playlists are not audio collections.
  * Do not reject a mixed playlist, an album title, or a song containing "video".
@@ -318,28 +319,48 @@ internal class AppleMusicWebEditorialUiSession(
         purgeRevoked()
         val owner = gate() ?: return
         val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val optionalMb = (musicBrainzIndexGenreDiscoveryCapabilities() + listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to mb,
+            ProviderCapability.IDENTITY to mb,
+        )).filter { (capability, provider) -> owner.open(capability, provider) != null }
         val lease = coverLease ?: ProviderReadLease.acquire(owner, listOf(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to key,
             ProviderCapability.CATALOG_SEARCH to key,
-        ))?.also { coverLease = it; coverOwner = owner } ?: return
-        for (category in categories.distinctBy { it.tag }) {
-            if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) return
-            if (category.tag in _state.value.genreArtwork ||
-                coverAttempts[category.tag]?.let { now() - it in 0L until 15L*60L*1000L } == true) continue
-            val result = try { readGenreArtwork(category) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { return }
-            if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) return
-            when (result) {
-                is ProviderCallResult.Success -> {
-                    coverAttempts[category.tag] = now()
-                    result.value?.let { url ->
-                        _state.value = _state.value.copy(genreArtwork = _state.value.genreArtwork + (category.tag to url))
+        ) + optionalMb)?.also { coverLease = it; coverOwner = owner } ?: return
+        // Independent workers prevent a sparse/slow genre from blocking all
+        // the cards behind it. The transport still owns provider rate limits.
+        coroutineScope {
+            val pending = categories.distinctBy { it.tag }
+            var next = 0
+            var stopped = false
+            repeat(minOf(3, pending.size)) {
+                launch {
+                    while (!stopped && next < pending.size) {
+                        if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) break
+                        val category = pending[next++]
+                        if (category.tag in _state.value.genreArtwork ||
+                            coverAttempts[category.tag]?.let { now() - it in 0L until 15L*60L*1000L } == true) continue
+                        val result = try { readGenreArtwork(category) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                        if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) break
+                        when (result) {
+                            is ProviderCallResult.Success -> {
+                                coverAttempts[category.tag] = now()
+                                result.value?.let { url ->
+                                    _state.value = _state.value.copy(genreArtwork = _state.value.genreArtwork + (category.tag to url))
+                                }
+                            }
+                            ProviderCallResult.Denied, ProviderCallResult.Stale -> stopped = true
+                            is ProviderCallResult.Failed -> if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+                                stopped = true
+                            null -> Unit
+                        }
+                        kotlinx.coroutines.delay(250)
                     }
                 }
-                else -> return // Back off on authorization, transport or rate-limit failure.
             }
-            kotlinx.coroutines.delay(250)
         }
     }
 
