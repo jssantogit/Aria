@@ -949,7 +949,7 @@ internal fun CatalogEditorialTrackRow(
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
     val ams = LocalAmsSupplementalArtwork.current(item)
     val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
-    val model = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: ams ?: item.thumbnailUrl)
+    val model = editorialTrackArtworkModel(item.browseId, ams ?: proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
     CompactTrackRow(
         title = item.title,
         subtitle = item.subtitle,
@@ -991,7 +991,7 @@ internal fun CatalogEssentialAlbumRow(
         val shape = RoundedCornerShape(7.dp)
         Box(Modifier.size(if (featured) 112.dp else 88.dp).clip(shape).thumbnailBorder(shape)) {
             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
-            val model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl) ?: ams
+            val model = ams ?: nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
             AsyncImage(
                 model = model,
                 onState = observeCatalogCardArtwork(item, model, "essential_row") ?: {},
@@ -1537,9 +1537,9 @@ private fun HeroCard(
             item.browseId?.startsWith("apple_music_web:") == true
         val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
         val ams = LocalAmsSupplementalArtwork.current(item)
-        val prominent = nativeShelfArtworkModel(
+        val prominent = ams ?: nativeShelfArtworkModel(
             item.browseId, proof?.artworkUrl ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
-        ) ?: ams
+        )
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
         )
@@ -2009,8 +2009,8 @@ internal fun ShelfCard(
                             modifier = Modifier.size(44.dp))
                         val nativePortrait = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl)
                         val ams = LocalAmsSupplementalArtwork.current(item)
-                        val portrait = nativePortrait ?: nativeShelfArtworkModel(item.browseId,
-                            LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)) ?: ams
+                        val portrait = ams ?: nativePortrait ?: nativeShelfArtworkModel(item.browseId,
+                            LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl))
                         val portraitModel = if (ams != null || item.browseId?.startsWith("apple_music_web:") == true)
                             portrait else portrait.artworkAt(CARD_ART_PX)
                         val observedPortrait = observeCatalogCardArtwork(item, portraitModel, "artist_portrait")
@@ -2041,7 +2041,7 @@ internal fun ShelfCard(
                     val prominent = ams ?: nativeShelfArtworkModel(
                         item.browseId, proof?.artworkUrl
                             ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
-                    ) ?: ams
+                    )
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),
                     )

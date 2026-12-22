@@ -340,7 +340,7 @@ internal class AppleMusicWebEditorialUiSession(
                         if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) break
                         val category = pending[next++]
                         if (category.tag in _state.value.genreArtwork ||
-                            coverAttempts[category.tag]?.let { now() - it in 0L until 15L*60L*1000L } == true) continue
+                            coverAttempts[category.tag]?.let { now() - it in 0L until 30L*1000L } == true) continue
                         val result = try { readGenreArtwork(category) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { null }

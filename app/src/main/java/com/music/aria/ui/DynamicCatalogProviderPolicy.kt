@@ -53,8 +53,9 @@ internal fun rememberDynamicCatalogGenreCovers(
     LaunchedEffect(enabled, policy, categories) {
         session.purgeRevoked()
         if (enabled && categories.isNotEmpty()) {
-            delay(300)
-            session.loadGenreArtwork(categories)
+            delay(100)
+            val nativePortraits = amsExploreGenreCoverMap(ams.genres, artistsOnly = true)
+            session.loadGenreArtwork(categories.filterNot { it.tag in nativePortraits })
         }
     }
     if (!enabled) return emptyMap()
@@ -70,7 +71,7 @@ internal fun rememberDynamicCatalogGenreCovers(
  * never a cross-provider identity assertion or a change to item actions. */
 internal fun amsSupplementalArtworkKind(card: com.music.aria.data.model.ShelfItem):
     com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind? {
-    if (card.videoId != null || !card.thumbnailUrl.isNullOrBlank()) return null
+    if (card.videoId != null || safeAppleArtwork(card.thumbnailUrl) != null) return null
     val route = card.browseId.orEmpty()
     return when {
         route.startsWith("catalog:ARTIST:") -> com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST
@@ -89,17 +90,19 @@ internal fun amsSupplementalArtwork(
     if (amsSupplementalArtworkKind(card) != kind) return null
     fun key(value: String?) = java.text.Normalizer.normalize(value.orEmpty().trim(),
         java.text.Normalizer.Form.NFC).lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
-    val title = key(card.title)
+    val title = if (kind == AppleMusicWebKind.ALBUM) artworkReleaseTitle(card.title) else key(card.title)
     val artist = key(card.subtitle)
     val isrc = card.recordingIsrc?.let { com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(it) }
     val matches = rows.filter { row ->
-        row.storefront == "br" && row.kind == kind && title.isNotBlank() && key(row.title) == title &&
+        row.storefront == "br" && row.kind == kind && title.isNotBlank() && (if (kind == AppleMusicWebKind.ALBUM) artworkReleaseTitle(row.title) else key(row.title)) == title &&
             (if (kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST)
                 AppleMusicWebNativeRoute.parse(row.scopedId)?.kind == kind
             else artist.isNotBlank() && key(row.artistName) == artist &&
                 (if (kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.SONG)
                     amsSongStorefront(row.scopedId) == "br" &&
-                        (isrc == null || com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(row.isrc.orEmpty()) == isrc)
+                        (isrc == null || com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(row.isrc.orEmpty()) == isrc) &&
+                        (card.recordingDurationMs == null || row.durationMillis == null ||
+                            kotlin.math.abs(card.recordingDurationMs!! - row.durationMillis) <= 3000)
                 else AppleMusicWebNativeRoute.parse(row.scopedId)?.kind == kind))
     }.distinct()
     if (matches.groupBy { it.scopedId }.values.any { it.size != 1 }) return null
@@ -107,12 +110,21 @@ internal fun amsSupplementalArtwork(
     // recordings may share the same source image, never conflicting images.
     if (kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST && matches.size != 1)
         return null
+    // Multiple editions of the same explicitly identified recording may have
+    // different images; prefer the oldest dated edition, never another ISRC.
+    if (kind == AppleMusicWebKind.SONG && (isrc != null ||
+        (matches.isNotEmpty() && matches.map { normalizedRecordingIsrc(it.isrc.orEmpty()) }.distinct().singleOrNull() != null))) {
+        return matches.sortedWith(compareBy<AppleMusicWebItem> { it.releaseDate.orEmpty().ifBlank { "9999" } }
+            .thenBy { it.id }).firstNotNullOfOrNull {
+                safeAppleArtwork(appleMusicWebArtworkUrl(it.artworkUrl))
+            }
+    }
     return matches.map { com.music.aria.data.catalog.metadata.safeAppleArtwork(
         appleMusicWebArtworkUrl(it.artworkUrl))
     }.distinct().singleOrNull()
 }
 
-private val amsSupplementalArtworkWorkers = kotlinx.coroutines.sync.Semaphore(3)
+private val amsSupplementalArtworkWorkers = kotlinx.coroutines.sync.Semaphore(4)
 
 @Composable
 internal fun rememberAmsSupplementalShelfArtwork(
@@ -123,24 +135,24 @@ internal fun rememberAmsSupplementalShelfArtwork(
     val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
     val editorial = gate?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, provider)
     val search = gate?.open(ProviderCapability.CATALOG_SEARCH, provider)
-    val cache = remember(session, gate, policy) { mutableMapOf<com.music.aria.data.model.ShelfItem, String?>() }
+    
     return { card ->
         if (!active || gate == null || editorial == null || search == null ||
             !gate.accept(editorial) || !gate.accept(search) || amsSupplementalArtworkKind(card) == null) null
         else androidx.compose.runtime.key(card, gate, policy) {
-            val image = androidx.compose.runtime.produceState<String?>(cache[card], card) {
+            val image = androidx.compose.runtime.produceState<String?>(session.cachedShelfArtwork(card), card) {
                 fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(editorial) && gate.accept(search)
-                if (!cache.containsKey(card)) {
+                repeat(2) { attempt ->
                     val result = amsSupplementalArtworkWorkers.withPermit {
                         if (!authorized()) com.music.aria.data.providers.ProviderCallResult.Denied
                         else session.supplementalShelfArtwork(card)
                     }
-                    if (authorized() && result is com.music.aria.data.providers.ProviderCallResult.Success) {
-                        if (cache.size >= 512) cache.remove(cache.keys.first())
-                        cache[card] = result.value
-                    }
+                    if (!authorized() || result !is com.music.aria.data.providers.ProviderCallResult.Success)
+                        return@produceState
+                    value = result.value
+                    if (value != null) return@produceState
+                    if (attempt == 0) delay(12_000)
                 }
-                if (authorized()) value = cache[card]
             }.value
             image
         }
@@ -241,4 +253,54 @@ internal fun amsIdentityArtworkRows(
         candidates.filter { it.durationMillis != null && kotlin.math.abs(evidence.durationMs - it.durationMillis) <= 2000 }
     else candidates
     return fallback.takeIf { it.size == 1 }.orEmpty()
+}
+
+/** Exact MB ID lookup, not an artist search by genre label. The signed shard
+ * supplies membership and AMS supplies the visual, never an action identity. */
+internal suspend fun readAmsIndexArtistName(mbid: java.util.UUID): String? {
+    val gate = ProviderRuntime.gateOrNull() ?: return null
+    val ticket = gate.open(ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ) ?: return null
+    val raw = try { MusicBrainzClient().get("artist/$mbid", mapOf("fmt" to "json"),
+        capability = ProviderCapability.IDENTITY) }
+    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+    catch (_: Exception) { return null }
+    if (ProviderRuntime.gateOrNull() !== gate || !gate.accept(ticket)) return null
+    return parseAmsIndexArtistName(raw, mbid.toString())
+}
+
+internal fun parseAmsIndexArtistName(raw: String, mbid: String): String? = runCatching {
+    val root = Json.parseToJsonElement(raw).jsonObject
+    if (!root.artString("id").equals(mbid, true)) null
+    else root.artString("name")?.trim()?.takeIf { it.isNotBlank() && it.length <= 240 && it.none(Char::isISOControl) }
+}.getOrNull()
+
+/** Reviewed visual nominations for common styles, never source genre identity,
+ * chart evidence or playback. Exact AMS artist resolution is still required. */
+internal fun amsGenrePortraitNominations(tag: String): List<String> = when (tag) {
+    "classical" -> listOf("Yo-Yo Ma", "Lang Lang", "Martha Argerich")
+    "ambient" -> listOf("Brian Eno", "Stars of the Lid")
+    "folk" -> listOf("Joni Mitchell", "Bob Dylan")
+    "country" -> listOf("Dolly Parton", "Johnny Cash")
+    "funk" -> listOf("James Brown", "Parliament")
+    "disco" -> listOf("Donna Summer", "Chic")
+    "rnb" -> listOf("Usher", "Alicia Keys")
+    "heavy metal" -> listOf("Judas Priest", "Iron Maiden")
+    "thrash metal" -> listOf("Metallica", "Megadeth", "Slayer")
+    "death metal" -> listOf("Death", "Cannibal Corpse")
+    "black metal" -> listOf("Emperor", "Immortal")
+    "doom metal" -> listOf("Candlemass", "Saint Vitus")
+    "progressive metal" -> listOf("Dream Theater", "Opeth", "Haken")
+    "djent" -> listOf("Meshuggah", "Tesseract", "Periphery")
+    "power metal" -> listOf("Blind Guardian", "Helloween")
+    "groove metal" -> listOf("Pantera", "Lamb of God")
+    "metalcore" -> listOf("Killswitch Engage", "Architects")
+    "deathcore" -> listOf("Whitechapel", "Suicide Silence")
+    "symphonic metal" -> listOf("Nightwish", "Epica")
+    "nu metal" -> listOf("Korn", "Linkin Park")
+    "bebop" -> listOf("Charlie Parker", "Dizzy Gillespie")
+    "cool jazz" -> listOf("Miles Davis", "Chet Baker")
+    "jazz fusion" -> listOf("Herbie Hancock", "Weather Report")
+    "smooth jazz" -> listOf("George Benson", "Kenny G")
+    "v-pop" -> listOf("Sơn Tùng M-TP", "Mỹ Tâm")
+    else -> emptyList()
 }

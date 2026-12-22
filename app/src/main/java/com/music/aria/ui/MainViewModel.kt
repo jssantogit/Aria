@@ -42,6 +42,7 @@ import com.music.aria.data.catalog.metadata.listenBrainzSitewideSnapshotIsCurren
 import com.music.aria.data.catalog.metadata.MusicBrainzMetadataEnrichmentProvider
 import com.music.aria.data.catalog.metadata.MetadataLookupResult
 import com.music.aria.data.catalog.metadata.RecordingMetadataEnrichment
+import com.music.aria.data.catalog.metadata.discoveryDescriptor
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogIndex
 import com.music.aria.data.catalog.metadata.MusicBrainzCachedSearchRepository
 import com.music.aria.data.catalog.metadata.MusicBrainzCachedSearchLimits
@@ -849,56 +850,100 @@ data class MusicBrainzGenreDiscoverySession(
             readTaxonomy = appleMusicWebNativeCatalog::nativeGenreDirectory,
             readGenreArtwork = ::readAmsIndexEnrichedGenreArtwork)
     }
-    /** MusicBrainz supplies verified genre membership; AMS supplies the portrait/cover.
-     * Independent short-lived index read: never changes the active community shelf route. */
+    // Cache authenticated candidate shards for image nominations only. Unlike
+    // editorial card actions, a category illustration needs no live audio-release proof.
+    private val amsGenreSeedMutex = Mutex()
+    private var amsGenreSeedBundle: com.music.aria.data.catalog.metadata.MusicBrainzManifestBundleAdmission.Available? = null
+    private var amsGenreSeedConfig: com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.Configuration? = null
+
+    private suspend fun amsGenreIndexArtists(category: CanonicalExploreGenre, authorized: () -> Boolean):
+        List<java.util.UUID> = withContext(Dispatchers.IO) {
+        amsGenreSeedMutex.withLock {
+            val config = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.current()
+                ?: return@withLock emptyList()
+            if (!authorized()) return@withLock emptyList()
+            val now = System.currentTimeMillis() / 1000L
+            val label = musicBrainzGenreQuery(category.tag)?.trim()?.lowercase(java.util.Locale.ROOT)
+                ?: return@withLock emptyList()
+            val mbid = com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(category.tag)?.let {
+                runCatching { java.util.UUID.fromString(it) }.getOrNull()
+            }
+            var bundle = amsGenreSeedBundle?.takeIf {
+                amsGenreSeedConfig === config && config.store.isCurrent(it.manifest.floor)
+            }
+            if (bundle == null) {
+                bundle = config.store.readCurrent(now, Long.MAX_VALUE, authorized)
+                    as? com.music.aria.data.catalog.metadata.MusicBrainzManifestBundleAdmission.Available
+                if (bundle == null) {
+                    config.prepareManifest(now, Long.MAX_VALUE, authorized)
+                    bundle = config.store.readCurrent(now, Long.MAX_VALUE, authorized)
+                        as? com.music.aria.data.catalog.metadata.MusicBrainzManifestBundleAdmission.Available
+                }
+                if (!authorized()) return@withLock emptyList()
+                amsGenreSeedBundle = bundle
+                amsGenreSeedConfig = config
+            }
+            val verified = bundle ?: return@withLock emptyList()
+            val descriptor = verified.manifest.discoveryDescriptor(label, mbid) ?: return@withLock emptyList()
+            val candidates = verified.shards.singleOrNull { it.shard.descriptor == descriptor }
+                ?.shard?.candidates.orEmpty()
+            val artists = candidates.asSequence().sortedByDescending { it.netVotes }
+                .mapNotNull { it.orderedArtistMbids.singleOrNull() }.distinct().take(5).toList()
+            artists.takeIf { authorized() && config.store.isCurrent(verified.manifest.floor) }.orEmpty()
+        }
+    }
+
+    /** Prefer artist portraits from AMS, then an exact MB index artist -> AMS,
+     * then reviewed representative portraits, then native album/song art. */
     private suspend fun readAmsIndexEnrichedGenreArtwork(category: CanonicalExploreGenre): ProviderCallResult<String?> {
-        val direct = appleMusicWebNativeCatalog.genreArtwork(category)
+        val artistKind = com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST
+        val direct = appleMusicWebNativeCatalog.genreArtwork(category, listOf(artistKind))
         if (direct == ProviderCallResult.Denied) return ProviderCallResult.Denied
         if (direct == ProviderCallResult.Stale) return ProviderCallResult.Stale
         if (direct is ProviderCallResult.Failed) return direct
-        val native = (direct as? ProviderCallResult.Success)?.value
-        if (native?.portrait == true) return ProviderCallResult.Success(native.url)
-        val gate = ProviderRuntime.gateOrNull() ?: return ProviderCallResult.Success(native?.url)
+        (direct as? ProviderCallResult.Success)?.value?.url?.let { return ProviderCallResult.Success(it) }
+
+        val gate = ProviderRuntime.gateOrNull() ?: return ProviderCallResult.Stale
         val lease = ProviderReadLease.acquire(gate, listOf(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
             ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB,
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
-        ) + musicBrainzIndexGenreDiscoveryCapabilities()) ?: return ProviderCallResult.Success(native?.url)
-        val label = musicBrainzGenreQuery(category.tag)?.trim()?.lowercase(java.util.Locale.ROOT)
-            ?: return ProviderCallResult.Success(native?.url)
-        val mbid = com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(category.tag)?.let {
-            runCatching { java.util.UUID.fromString(it) }.getOrNull()
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+        ) + musicBrainzIndexGenreDiscoveryCapabilities())
+        fun authorized() = ProviderRuntime.gateOrNull() === gate && lease?.isCurrent() == true
+        val nominations = amsGenrePortraitNominations(category.tag)
+        val ids = if (authorized()) amsGenreIndexArtists(category, ::authorized) else emptyList()
+        // Try a signed-index representative first; if MB is overloaded, the
+        // reviewed nominations keep common cards from waiting on the service.
+        suspend fun indexedPortrait(id: java.util.UUID): String? {
+            if (!authorized()) return null
+            val name = kotlinx.coroutines.withTimeoutOrNull(3_000L) { readAmsIndexArtistName(id) } ?: return null
+            if (!authorized()) return null
+            val result = appleMusicWebNativeCatalog.namedArtistArtwork(name)
+            return (result as? ProviderCallResult.Success)?.value?.takeIf { authorized() }
         }
-        fun authorized() = ProviderRuntime.gateOrNull() === gate && lease.isCurrent()
-        val session = MusicBrainzIndexCatalogSession()
-        session.setVisibleRoute(category.tag)
-        try {
-            val resolution = kotlinx.coroutines.withTimeoutOrNull(30_000) {
-                session.refresh(category.tag,label,mbid,0L,::authorized)
-            } ?: session.currentResolutionForAction(category.tag)
-            if (!authorized()) return ProviderCallResult.Stale
-            val candidates = resolution?.candidates.orEmpty().take(6)
-            for (candidate in candidates.distinctBy { it.candidate.orderedArtistMbids.firstOrNull() }.take(4)) {
-                if (!authorized()) return ProviderCallResult.Stale
-                val artistId = candidate.candidate.orderedArtistMbids.singleOrNull() ?: continue
-                val card = ShelfItem(candidate.artistDisplay,"",null,null,"catalog:ARTIST:$artistId")
-                val result = appleMusicWebNativeCatalog.supplementalShelfArtwork(card)
-                if (result is ProviderCallResult.Success && result.value != null)
-                    return ProviderCallResult.Success(result.value)
+        for (id in ids.take(if (nominations.isEmpty()) 3 else 1)) {
+            indexedPortrait(id)?.let { return ProviderCallResult.Success(it) }
+        }
+        for (name in nominations.take(3)) {
+            when (val result = appleMusicWebNativeCatalog.namedArtistArtwork(name)) {
+                is ProviderCallResult.Success -> result.value?.let { return ProviderCallResult.Success(it) }
+                ProviderCallResult.Denied -> return ProviderCallResult.Denied
+                ProviderCallResult.Stale -> return ProviderCallResult.Stale
+                is ProviderCallResult.Failed -> return result
             }
-            if (native != null) return ProviderCallResult.Success(native.url)
-            for (candidate in candidates.take(3)) {
-                if (!authorized()) return ProviderCallResult.Stale
-                val card = ShelfItem(candidate.title,candidate.artistDisplay,null,null,
-                    "catalog:RECORDING:${candidate.candidate.recordingMbid}",
-                    recordingArtworkReleaseMbid = candidate.officialAudioRelease.toString())
-                val result = appleMusicWebNativeCatalog.supplementalShelfArtwork(card)
-                if (result is ProviderCallResult.Success && result.value != null)
-                    return ProviderCallResult.Success(result.value)
-            }
-            return ProviderCallResult.Success(null)
-        } finally {
-            session.clearVisibleRoute(category.tag)
+        }
+        for (id in ids.drop(if (nominations.isEmpty()) 3 else 1).take(2)) {
+            indexedPortrait(id)?.let { return ProviderCallResult.Success(it) }
+        }
+        return when (val fallback = appleMusicWebNativeCatalog.genreArtwork(category, listOf(
+            com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
+            com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.SONG,
+        ))) {
+            is ProviderCallResult.Success -> ProviderCallResult.Success(fallback.value?.url)
+            is ProviderCallResult.Failed -> fallback
+            ProviderCallResult.Denied -> ProviderCallResult.Denied
+            ProviderCallResult.Stale -> ProviderCallResult.Stale
         }
     }
 

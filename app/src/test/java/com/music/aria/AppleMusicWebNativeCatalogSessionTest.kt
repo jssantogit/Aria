@@ -392,4 +392,34 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertNotNull(com.music.aria.ui.amsGenreSearchArtwork(uncovered,
             listOf(item.copy(genreNames=listOf("Brega Calypso"))),"br",AppleMusicWebKind.ALBUM))
     }
+
+    @Test fun artworkFastPathAcceptsAppleSingleSuffixAndPreservesCredit() {
+        val card = com.music.aria.data.model.ShelfItem("Supernatural", "NewJeans",
+            "https://coverartarchive.org/release/example/front", null, "catalog:RELEASE_GROUP:abc")
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val row = AppleMusicWebItem("123", AppleMusicWebKind.ALBUM, "br", "Supernatural - Single",
+            artistName = "NewJeans", artworkUrl = art)
+        assertEquals(art, com.music.aria.ui.amsSupplementalArtwork(card, listOf(row), AppleMusicWebKind.ALBUM))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card, listOf(row.copy(artistName="Other")), AppleMusicWebKind.ALBUM))
+    }
+
+    @Test fun artworkFastPathUsesRecordingIsrcAcrossMultipleEditions() {
+        val card = com.music.aria.data.model.ShelfItem("Orion", "Metallica", null, null,
+            "catalog:RECORDING:abc", recordingIsrc = "USEE18600033", recordingDurationMs = 508000)
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val row = AppleMusicWebItem("123", AppleMusicWebKind.SONG, "br", "Orion", artistName="Metallica",
+            isrc="USEE18600033", durationMillis=508100, artworkUrl=art, releaseDate="1986-03-03")
+        val later = row.copy(id="456", artworkUrl=art.replace("album","compilation"), releaseDate="2020-01-01")
+        assertEquals(art, com.music.aria.ui.amsSupplementalArtwork(card,listOf(later,row),AppleMusicWebKind.SONG))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card,listOf(row.copy(isrc="USEE18600034")),AppleMusicWebKind.SONG))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card,listOf(row.copy(durationMillis=300000)),AppleMusicWebKind.SONG))
+    }
+
+    @Test fun indexArtistNameMustBelongToExactArtistMbid() {
+        val id = "b2df2a25-7994-4b77-a5f4-bbeb4cb89788"
+        val json = """{"id":"$id","name":"Dream Theater"}"""
+        assertEquals("Dream Theater", com.music.aria.ui.parseAmsIndexArtistName(json,id))
+        assertNull(com.music.aria.ui.parseAmsIndexArtistName(json,"wrong"))
+        assertTrue(com.music.aria.ui.amsGenrePortraitNominations("thrash metal").contains("Metallica"))
+    }
 }

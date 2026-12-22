@@ -1064,7 +1064,9 @@ internal class AppleMusicWebNativeCatalogSession(
     }
 
     /** Independent category image lookup; the caller can supplement from verified MB index membership. */
-    suspend fun genreArtwork(category: CanonicalExploreGenre): ProviderCallResult<AmsCategoryArtwork?> =
+    suspend fun genreArtwork(category: CanonicalExploreGenre,
+        kinds: List<AppleMusicWebKind> = listOf(AppleMusicWebKind.ARTIST, AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG),
+    ): ProviderCallResult<AmsCategoryArtwork?> =
         admitted(editorial) { gateway ->
             val market = "br"
             val query = when (category.tag) {
@@ -1073,7 +1075,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 else -> if (category.tag.contains(':')) category.title else category.tag
             }
             var fallback: AmsCategoryArtwork? = null
-            for (kind in listOf(AppleMusicWebKind.ARTIST, AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG)) {
+            for (kind in kinds) {
                 when (val result = gateway.search(kind, query, market, limit = 25)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
@@ -1118,33 +1120,95 @@ internal class AppleMusicWebNativeCatalogSession(
         return art.takeIf { authorized() }
     }
 
-    /** Link an exact MB card to AMS visual evidence, never change its action identity. */
-    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> =
+    /** A genre nomination already established by the editorial taxonomy or signed MB index.
+     * Exact artist name in the same AMS storefront; no album is used as a portrait. */
+    suspend fun namedArtistArtwork(name: String): ProviderCallResult<String?> =
         admitted(editorial) { gateway ->
-            val kind = amsSupplementalArtworkKind(card) ?: return@admitted ProviderCallResult.Success(null)
-            if (kind == AppleMusicWebKind.ARTIST) {
-                mbLinkedArtistArtwork(card, gateway)?.let { return@admitted ProviderCallResult.Success(it) }
-            }
-            val evidence = if (kind != AppleMusicWebKind.ARTIST) readAmsMbArtworkEvidence(card) else null
-            val title = evidence?.title ?: card.title
-            val credit = evidence?.credit ?: card.subtitle
-            val query = (if (kind == AppleMusicWebKind.ARTIST) title else "$title $credit").take(120)
-            if (query.isBlank()) return@admitted ProviderCallResult.Success(null)
-            when (val result = gateway.search(kind, query, "br", limit = 25)) {
+            when (val result = gateway.search(AppleMusicWebKind.ARTIST, name, "br", limit = 25)) {
                 is ProviderCallResult.Success -> {
                     val rows = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
-                    val identified = evidence?.let { amsIdentityArtworkRows(it, rows, kind) }.orEmpty()
-                    val resolved = identified.firstNotNullOfOrNull(::amsCover)
-                    // A pinned ISRC/UPC mismatch cannot be overridden by a text match.
-                    val hasStrongEvidence = evidence?.let { it.isrcs.isNotEmpty() || it.barcodes.isNotEmpty() } == true
-                    ProviderCallResult.Success(resolved ?: if (hasStrongEvidence) null
-                        else amsSupplementalArtwork(card, rows, kind))
+                    val artist = rows.filter { it.kind == AppleMusicWebKind.ARTIST && it.storefront == "br" &&
+                        AppleMusicWebNativeRoute.parse(it.scopedId)?.kind == AppleMusicWebKind.ARTIST &&
+                        it.title.trim().equals(name.trim(), true) }.distinct().singleOrNull()
+                    ProviderCallResult.Success(artist?.let { amsCover(it) ?: linkedArtworkPortrait(gateway,it.id) })
                 }
                 is ProviderCallResult.Failed -> result
                 ProviderCallResult.Denied -> ProviderCallResult.Denied
                 ProviderCallResult.Stale -> ProviderCallResult.Stale
             }
         }
+
+    private data class ShelfArtworkMemo(val lease: ProviderReadLease, val owner: ProviderPolicyGate,
+        val art: String?, val created: Long)
+    private val shelfArtworkMemo = LinkedHashMap<ShelfItem, ShelfArtworkMemo>()
+    private val mbArtworkWorker = kotlinx.coroutines.sync.Semaphore(1)
+
+    @Synchronized private fun shelfArtworkEntry(card: ShelfItem): ShelfArtworkMemo? {
+        val memo = shelfArtworkMemo[card] ?: return null
+        val age = System.nanoTime() - memo.created
+        if (currentGate() !== memo.owner || !memo.lease.isCurrent() ||
+            age !in 0L until (if (memo.art == null) 10_000_000_000L else 3_600_000_000_000L)) {
+            shelfArtworkMemo.remove(card)
+            return null
+        }
+        return memo
+    }
+
+    fun cachedShelfArtwork(card: ShelfItem): String? = shelfArtworkEntry(card)?.art
+
+    @Synchronized private fun rememberShelfArtwork(card: ShelfItem, memo: ShelfArtworkMemo) {
+        if (shelfArtworkMemo.size >= 1024) shelfArtworkMemo.remove(shelfArtworkMemo.keys.first())
+        shelfArtworkMemo[card] = memo
+    }
+
+    /** Use the already admitted MB card as the search nomination; live MB is
+     * only needed for ambiguous/unresolved matches. Never change its action ID. */
+    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> {
+        val gate = currentGate() ?: return ProviderCallResult.Denied
+        val optionalMb = listOf(ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ)
+            .filter { (capability, provider) -> gate.open(capability, provider) != null }
+        val lease = ProviderReadLease.acquire(gate, listOf(editorial to provider,
+            ProviderCapability.CATALOG_SEARCH to provider) + optionalMb) ?: return ProviderCallResult.Denied
+        shelfArtworkEntry(card)?.let { return ProviderCallResult.Success(it.art) }
+        val result: ProviderCallResult<String?> = admitted(editorial) { gateway ->
+            val kind = amsSupplementalArtworkKind(card) ?: return@admitted ProviderCallResult.Success(null)
+            val query = (if (kind == AppleMusicWebKind.ARTIST) card.title else "${card.title} ${card.subtitle}").take(120)
+            if (query.isBlank()) return@admitted ProviderCallResult.Success(null)
+            when (val response = gateway.search(kind, query, "br", limit = 25)) {
+                is ProviderCallResult.Success -> {
+                    val rows = (response.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
+                    amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
+                    if (kind == AppleMusicWebKind.ARTIST) {
+                        val exact = rows.filter { it.kind == kind && it.storefront == "br" &&
+                            it.title.trim().equals(card.title.trim(), true) }.distinct().singleOrNull()
+                        exact?.id?.let { linkedArtworkPortrait(gateway,it) }?.let {
+                            return@admitted ProviderCallResult.Success(it)
+                        }
+                    }
+                    // A bounded optional lookup must not hold all AMS workers during MB overload.
+                    if (!mbArtworkWorker.tryAcquire()) return@admitted ProviderCallResult.Success(null)
+                    try {
+                        val fallback = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                            if (kind == AppleMusicWebKind.ARTIST) mbLinkedArtistArtwork(card, gateway)
+                            else {
+                                val evidence = readAmsMbArtworkEvidence(card) ?: return@withTimeoutOrNull null
+                                val identified = amsIdentityArtworkRows(evidence, rows, kind)
+                                identified.firstNotNullOfOrNull(::amsCover)
+                            }
+                        }
+                        ProviderCallResult.Success(fallback)
+                    } finally { mbArtworkWorker.release() }
+                }
+                is ProviderCallResult.Failed -> response
+                ProviderCallResult.Denied -> ProviderCallResult.Denied
+                ProviderCallResult.Stale -> ProviderCallResult.Stale
+            }
+        }
+        if (currentGate() !== gate || !lease.isCurrent()) return ProviderCallResult.Stale
+        if (result is ProviderCallResult.Success)
+            rememberShelfArtwork(card, ShelfArtworkMemo(lease,gate,result.value,System.nanoTime()))
+        return result
+    }
 
     suspend fun nativeGenreDirectory(storefront: String):
         ProviderCallResult<List<AppleMusicWebGenre>> = admitted(editorial) { gateway ->
