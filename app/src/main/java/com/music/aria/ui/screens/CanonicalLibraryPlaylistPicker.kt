@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -33,12 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.music.aria.data.listening.CanonicalStaticPlaylistRepository
-import com.music.aria.data.listening.SavedCanonicalStaticPlaylist
-import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,16 +52,8 @@ internal fun CanonicalLibraryPlaylistPicker(
     onDismiss: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext
-    val repo = remember(app) {
-        CanonicalStaticPlaylistRepository(
-            SmartPlaylistDefinitionDatabase.get(app).staticPlaylistDao(),
-        )
-    }
-    val existing by produceState<List<SavedCanonicalStaticPlaylist>?>(
-        initialValue = null, key1 = repo,
-    ) {
-        repo.observe().collectLatest { value = it }
-    }
+    val repo = rememberCanonicalPlaylistRepository(app)
+    val existing by rememberCanonicalSavedPlaylists(repo)
     var searching by remember { mutableStateOf("") }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }

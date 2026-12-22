@@ -41,4 +41,21 @@ class CatalogMetadataRecordingLabelTest {
             metadataOnlyUnavailablePlaylistRow(id, CatalogMetadataRecordingLabel(
                 "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Wrong", "Artist")).title)
     }
+    @Test fun singleAndBatchWritesUseTheSameValidatedMerge() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val first = CatalogMetadataRecordingLabel(id, "First", "Artist")
+        val updated = first.copy(title = "Updated")
+        val other = CatalogMetadataRecordingLabel("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Other", "Artist")
+        val a = CatalogMetadataRecordingLabelRepository(context.getSharedPreferences("single-label-test", 0))
+        val b = CatalogMetadataRecordingLabelRepository(context.getSharedPreferences("batch-label-test", 0))
+        assertTrue(a.rememberLabel(first))
+        assertTrue(a.rememberLabel(other))
+        assertTrue(a.rememberLabel(updated))
+        assertTrue(b.rememberLabels(listOf(first, other)))
+        assertTrue(b.rememberLabels(listOf(updated)))
+        assertEquals(listOf(other, updated), a.labels.value)
+        assertEquals(a.labels.value, b.labels.value)
+        assertFalse(a.rememberLabel(updated.copy(title = "")))
+        assertEquals(b.labels.value, a.labels.value)
+    }
 }

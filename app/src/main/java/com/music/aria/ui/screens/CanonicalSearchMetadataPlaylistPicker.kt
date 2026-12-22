@@ -26,12 +26,8 @@ import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistClient
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogGraph
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogGraphResult
 import com.music.aria.data.catalog.metadata.MusicBrainzReleaseHit
-import com.music.aria.data.listening.CanonicalStaticPlaylistRepository
-import com.music.aria.data.listening.SavedCanonicalStaticPlaylist
-import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,21 +77,24 @@ internal fun CanonicalSearchMetadataPlaylistPicker(
     onDismiss: () -> Unit,
     loadSourceLabels: (suspend () -> List<CatalogMetadataRecordingLabel>?)?,
     isCurrent: () -> Boolean = { true },
+) = CanonicalMetadataPlaylistPicker(target, onDismiss, loadSourceLabels, isCurrent)
+
+/** Shared metadata-only destination picker and persistence pipeline. */
+@Composable
+internal fun CanonicalMetadataPlaylistPicker(
+    target: CatalogSearchPlaylistTarget,
+    onDismiss: () -> Unit,
+    loadSourceLabels: (suspend () -> List<CatalogMetadataRecordingLabel>?)? = null,
+    isCurrent: () -> Boolean = { true },
 ) {
     val latestCurrent by rememberUpdatedState(isCurrent)
     val app = LocalContext.current.applicationContext
-    val repository = remember(app) {
-        CanonicalStaticPlaylistRepository(
-            SmartPlaylistDefinitionDatabase.get(app).staticPlaylistDao(),
-        )
-    }
+    val repository = rememberCanonicalPlaylistRepository(app)
     val labelRepository = remember(app) { CatalogMetadataRecordingLabelRepository.get(app) }
     val graph = remember { MusicBrainzCatalogGraph() }
     val publicClient = remember { ListenBrainzPublicPlaylistClient() }
     val scope = rememberCoroutineScope()
-    val playlists by produceState<List<SavedCanonicalStaticPlaylist>?>(
-        initialValue = null, key1 = repository,
-    ) { repository.observe().collectLatest { value = it } }
+    val playlists by rememberCanonicalSavedPlaylists(repository)
     val editions by produceState<List<MusicBrainzReleaseHit>?>(
         initialValue = null, key1 = target,
     ) {
@@ -221,7 +220,11 @@ internal fun CanonicalSearchMetadataPlaylistPicker(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(target.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (target.kind == CanonicalSearchKind.RECORDING && target.artist.isNotBlank())
+                    "${target.title} · ${target.artist}" else target.title,
+                style = MaterialTheme.typography.titleMedium,
+            )
             val loadedEditions = editions
             if (target.kind == CanonicalSearchKind.RELEASE_GROUP &&
                 chosenEdition == null && loadedEditions != null && loadedEditions.size > 1) {
@@ -292,9 +295,12 @@ internal fun CanonicalSearchMetadataPlaylistPicker(
                                                     repository.save(actual.copy(recordingIds = planned))
                                                 changed
                                             }
-                                            Toast.makeText(app, if (added > 0)
-                                                "${added} faixas adicionadas à playlist"
-                                                else "Estas faixas já estão na playlist",
+                                            Toast.makeText(app, when {
+                                                added == 1 -> "Faixa adicionada à playlist"
+                                                added > 1 -> "$added faixas adicionadas à playlist"
+                                                state.labels.size == 1 -> "A faixa já consta nesta playlist"
+                                                else -> "Estas faixas já estão na playlist"
+                                            },
                                                 Toast.LENGTH_SHORT).show()
                                             onDismiss()
                                         } catch (cancelled: CancellationException) { throw cancelled }

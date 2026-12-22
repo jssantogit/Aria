@@ -79,15 +79,8 @@ internal class CatalogMetadataRecordingLabelRepository(private val preferences: 
         return true
     }
 
-    @Synchronized fun rememberLabel(label: CatalogMetadataRecordingLabel): Boolean {
-        if (!validCatalogMetadataRecordingLabel(label)) return false
-        val updated = (labels.value.filterNot { it.recordingId == label.recordingId } + label)
-            .takeLast(1200)
-        if (!preferences.edit().putString(KEY, encodeCatalogMetadataRecordingLabels(updated))
-                .commit()) return false
-        labels.value = updated
-        return true
-    }
+    fun rememberLabel(label: CatalogMetadataRecordingLabel): Boolean =
+        rememberLabels(listOf(label))
 
     companion object {
         private const val KEY = "catalog_metadata_recording_labels_v1"
