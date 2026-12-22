@@ -55,6 +55,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -341,8 +343,12 @@ fun SearchScreen(
     // Search keeps one list state while its contents change. Reset it for each
     // new request so choosing a recent search cannot inherit the history's
     // previous scroll position (or a previous result page's position).
-    LaunchedEffect(scrollResetTrigger) {
-        if (scrollResetTrigger > 0) listState.scrollToItem(0)
+    var appliedScrollReset by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(scrollResetTrigger, listState) {
+        if (scrollResetTrigger > 0 && scrollResetTrigger != appliedScrollReset) {
+            listState.scrollToItem(0)
+        }
+        appliedScrollReset = scrollResetTrigger
     }
     // A non-empty suggestion list means the field is mid-edit — see
     // MainViewModel.suggestions. Nothing below it is worth showing while it is
@@ -356,8 +362,8 @@ fun SearchScreen(
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
     // Compact General results first, and reveal already fetched Apple products
     // before spending a separate source-specific paging request.
-    var appleGeneralVisibleRows by remember(query) { mutableIntStateOf(18) }
-    var discogsGeneralVisibleRows by remember(query) { mutableIntStateOf(18) }
+    var appleGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(18) } }
+    var discogsGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(18) } }
     val pinnedMixedMore = searchingCanonical && searchCommitted &&
         filter == SearchFilter.ALL && canonicalDetail == null && query.isNotBlank()
     val discogsMixedMore = pinnedMixedMore && !catalogSearchMusicBrainzVisible &&
