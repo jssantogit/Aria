@@ -338,6 +338,29 @@ class AppleMusicWebNativeCatalogSessionTest {
             emptyList(),alternate,covers).isEmpty())
     }
 
+    @Test fun categoryArtworkPrioritizesArtistOverAlbumAndTrack() {
+        val artistArt = "https://is1-ssl.mzstatic.com/image/thumb/portrait/600x600bb.jpg"
+        val albumArt = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val album = com.music.aria.data.model.ShelfItem("Album","Artist",albumArt,null,"apple_music_web:br:album:123")
+        val artist = album.copy(title="Artist", thumbnailUrl=artistArt, browseId="apple_music_web:br:artist:456")
+        val shelves = com.music.aria.data.model.UiState.Success(listOf(
+            com.music.aria.data.model.HomeShelf("Albums",listOf(album,artist))))
+        assertEquals(artistArt,com.music.aria.ui.amsExploreGenreCoverMap(mapOf("metal" to shelves))["metal"])
+        assertEquals(artistArt,com.music.aria.ui.amsExploreGenreCoverMap(mapOf("metal" to shelves), artistsOnly=true)["metal"])
+    }
+
+    @Test fun supplementRequiresExactCreditAndUnambiguousArt() {
+        val card = com.music.aria.data.model.ShelfItem("Release","Artist",null,null,"catalog:RELEASE_GROUP:abc")
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val item = AppleMusicWebItem("123",AppleMusicWebKind.ALBUM,"br","Release",artistName="Artist",artworkUrl=art)
+        fun cover(vararg rows: AppleMusicWebItem) = com.music.aria.ui.amsSupplementalArtwork(card,rows.toList(),AppleMusicWebKind.ALBUM)
+        assertNotNull(cover(item))
+        assertNull(cover(item.copy(artistName="Other")))
+        assertNull(cover(item.copy(storefront="us")))
+        assertNull(cover(item,item.copy(id="456",artworkUrl=art.replace("album","other"))))
+        assertNull(com.music.aria.ui.amsSupplementalArtworkKind(card.copy(thumbnailUrl=art)))
+    }
+
     @Test fun genreArtworkSearchRequiresExactSourceStyleAndMarket() {
         val category = com.music.aria.ui.CanonicalExploreGenre("death metal", "Death Metal", "metal")
         val url = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
