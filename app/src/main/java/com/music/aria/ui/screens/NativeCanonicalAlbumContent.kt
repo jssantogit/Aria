@@ -1,19 +1,16 @@
 package com.music.aria.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.catalog.CanonicalBrowseTrack
 import com.music.aria.data.catalog.provider.opensubsonic.OpenSubsonicArtworkLoader
@@ -41,12 +38,13 @@ internal fun NativeAlbumDetailFrame(
     allowOverscroll: Boolean = true,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    LazyColumn(
-        state = listState,
-        overscrollEffect = if (allowOverscroll) rememberOverscrollEffect() else null,
-        modifier = modifier.fillMaxSize().background(palette.background)
-            .testTag("native-album-detail-frame"),
+    NativeCollectionDetailFrame(
+        palette = palette,
+        listState = listState,
         contentPadding = contentPadding,
+        modifier = modifier,
+        allowOverscroll = allowOverscroll,
+        testTag = "native-album-detail-frame",
         content = content,
     )
 }
