@@ -677,6 +677,37 @@ class AppleMusicWebEditorialUiSessionTest {
             paging.copy(additionalByHeading=mapOf("Lançamentos" to listOf(extra)))))
     }
 
+    @Test fun returningToPartialHomeRetriesSilentlyAndRetainsCursorWithoutRenewingAge(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                if (++calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                    AmsEditorialPage(listOf(shelf),listOf(request)),AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                else ProviderCallResult.Failed(java.io.IOException("temporary"))
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 30_000L
+        session.loadHome()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        yield()
+        assertEquals(listOf(request),session.state.value.paging[null]!!.pending)
+        assertTrue(session.state.value.paging[null]!!.failed)
+        session.loadHome(); yield()
+        assertEquals(2,calls)
+        clock += 30_000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        clock = 1000L + 15L*60L*1000L
+        session.loadHome(); yield()
+        assertEquals(4,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertNull(session.state.value.paging[null])
+    }
+
     @Test fun coldPartialLandingRetriesSoonAndCannotMasqueradeAsCompleteSnapshot(): Unit = runBlocking {
         val g = gate()
         var clock = 1000L
