@@ -999,7 +999,7 @@ internal fun LazyListScope.canonicalCategorySearchRows(
     onOpen: (ShelfItem) -> Unit,
 ) {
     items(categories, key = { "genre-result:" + it.browseId }) { category ->
-        val artwork = appleProminentArtworkOrNull(category.thumbnailUrl)
+        val artwork = nativeShelfArtworkModel("apple_music_web:", category.thumbnailUrl)
         NativeSearchResultRow(
             row = NativeSearchRowUi(
                 title = category.title,
