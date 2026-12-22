@@ -2,7 +2,6 @@ package com.music.aria.playback
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.music.aria.data.model.ArtistRef
 import com.music.aria.data.model.PlaybackSourceType
 import com.music.aria.data.model.QueueTier
 import com.music.aria.data.model.Song
@@ -333,7 +332,7 @@ internal fun encodeLegacySnapshotForTesting(state: State): String? = runCatching
             if (schemaVersion != SCHEMA_VERSION) return null
             if (context.contextToken.isBlank() || context.sourceKey.isBlank()) return null
 
-            val contextSongs = context.songs.map { it.toSong() ?: return null }
+            val contextSongs = context.songs.map { it.toSong(includeExtendedMetadata = false) ?: return null }
 
             val continuationState = context.continuationState.toContinuationState() ?: return null
             val diagnostic = context.diagnostic?.toContinuationDiagnostic() ?:
@@ -380,7 +379,7 @@ internal fun encodeLegacySnapshotForTesting(state: State): String? = runCatching
         val sourceTitle: String,
         val sourceType: String,
         val sourceId: String?,
-        val songs: List<StoredSong>,
+        val songs: List<LegacyQueueSongSnapshot>,
         val continuationToken: String?,
         val continuationState: String,
         val diagnostic: String? = null,
@@ -394,7 +393,7 @@ internal fun encodeLegacySnapshotForTesting(state: State): String? = runCatching
                 sourceTitle = source.title,
                 sourceType = source.type.name,
                 sourceId = source.id,
-                songs = snapshot.songs.map(StoredSong::from),
+                songs = snapshot.songs.map { LegacyQueueSongSnapshot.from(it, includeExtendedMetadata = false) },
                 continuationToken = snapshot.continuationToken,
                 continuationState = snapshot.continuationState.name,
                 diagnostic = snapshot.diagnostic?.name,
@@ -466,12 +465,12 @@ internal fun encodeLegacySnapshotForTesting(state: State): String? = runCatching
 
     @Serializable
     private data class StoredEntry(
-        val song: StoredSong,
+        val song: LegacyQueueSongSnapshot,
         val canonicalIndex: Int?,
         val cycleId: Long?,
     ) {
         fun toEntry(contextSongs: List<Song>): Entry? {
-            val resolvedSong = song.toSong() ?: return null
+            val resolvedSong = song.toSong(includeExtendedMetadata = false) ?: return null
             val index = canonicalIndex
             if (index != null) {
                 if (index !in contextSongs.indices) return null
@@ -485,110 +484,9 @@ internal fun encodeLegacySnapshotForTesting(state: State): String? = runCatching
 
         companion object {
             fun from(entry: Entry) = StoredEntry(
-                song = StoredSong.from(entry.song),
+                song = LegacyQueueSongSnapshot.from(entry.song, includeExtendedMetadata = false),
                 canonicalIndex = entry.canonicalIndex,
                 cycleId = entry.cycleId,
-            )
-        }
-    }
-
-    @Serializable
-    private data class StoredArtist(
-        val name: String,
-        val browseId: String?,
-    )
-
-    @Serializable
-    private data class StoredSong(
-        val videoId: String,
-        val title: String,
-        val artist: String,
-        val thumbnailUrl: String?,
-        val durationText: String? = null,
-        val artistId: String? = null,
-        val artists: List<StoredArtist> = emptyList(),
-        val albumId: String? = null,
-        val albumName: String? = null,
-        val isVideo: Boolean = false,
-        val isVideoOrigin: Boolean = false,
-        val setVideoId: String? = null,
-        val queueTier: String = QueueTier.CONTEXT.name,
-        val queueEntryId: String? = null,
-        val radioName: String? = null,
-        val localUri: String? = null,
-        val downloadFormat: String? = null,
-        val localPath: String? = null,
-        val localDateAddedSeconds: Long? = null,
-        val localDateModifiedSeconds: Long? = null,
-        val sourceQuality: String? = null,
-        val isExplicit: Boolean? = null,
-        val playbackSource: String? = null,
-        val playbackSourceType: String? = null,
-        val playbackSourceId: String? = null,
-    ) {
-        fun toSong(): Song? {
-            if (videoId.isBlank()) return null
-            val tier = runCatching { QueueTier.valueOf(queueTier) }.getOrNull() ?: return null
-            val sourceType = playbackSourceType?.let {
-                runCatching { PlaybackSourceType.valueOf(it) }.getOrNull()
-            }
-            if (playbackSourceType != null && sourceType == null) return null
-            return Song(
-                videoId = videoId,
-                title = title,
-                artist = artist,
-                thumbnailUrl = thumbnailUrl,
-                durationText = durationText,
-                artistId = artistId,
-                artists = artists.map { ArtistRef(it.name, it.browseId) },
-                albumId = albumId,
-                albumName = albumName,
-                isVideo = isVideo,
-                isVideoOrigin = isVideoOrigin,
-                setVideoId = setVideoId,
-                queueTier = tier,
-                queueEntryId = queueEntryId,
-                radioName = radioName,
-                localUri = localUri,
-                downloadFormat = downloadFormat,
-                localPath = localPath,
-                localDateAddedSeconds = localDateAddedSeconds,
-                localDateModifiedSeconds = localDateModifiedSeconds,
-                sourceQuality = sourceQuality,
-                isExplicit = isExplicit,
-                playbackSource = playbackSource,
-                playbackSourceType = sourceType,
-                playbackSourceId = playbackSourceId,
-            )
-        }
-
-        companion object {
-            fun from(song: Song) = StoredSong(
-                videoId = song.videoId,
-                title = song.title,
-                artist = song.artist,
-                thumbnailUrl = song.thumbnailUrl,
-                durationText = song.durationText,
-                artistId = song.artistId,
-                artists = song.artists.map { StoredArtist(it.name, it.browseId) },
-                albumId = song.albumId,
-                albumName = song.albumName,
-                isVideo = song.isVideo,
-                isVideoOrigin = song.isVideoOrigin,
-                setVideoId = song.setVideoId,
-                queueTier = song.queueTier.name,
-                queueEntryId = song.queueEntryId,
-                radioName = song.radioName,
-                localUri = song.localUri,
-                downloadFormat = song.downloadFormat,
-                localPath = song.localPath,
-                localDateAddedSeconds = song.localDateAddedSeconds,
-                localDateModifiedSeconds = song.localDateModifiedSeconds,
-                sourceQuality = song.sourceQuality,
-                isExplicit = song.isExplicit,
-                playbackSource = song.playbackSource,
-                playbackSourceType = song.playbackSourceType?.name,
-                playbackSourceId = song.playbackSourceId,
             )
         }
     }
