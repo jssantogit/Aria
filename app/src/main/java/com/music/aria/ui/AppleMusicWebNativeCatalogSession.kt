@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import kotlinx.coroutines.sync.withLock
+
 import android.content.Context
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.provider.applemusicweb.*
@@ -778,10 +780,10 @@ internal fun amsExploreGenreCoverMap(
 }.toMap()
 
 /** Exact AMS metadata only; a search term on its own is never genre evidence. */
-internal fun amsGenreSearchArtwork(
+internal fun amsGenreSearchRows(
     category: CanonicalExploreGenre, rows: List<AppleMusicWebItem>, storefront: String,
     kind: AppleMusicWebKind,
-): String? {
+): List<AppleMusicWebItem> {
     fun label(value: String) = com.music.aria.data.catalog.metadata.nativeGenreLabelKey(value)
     val labels = setOfNotNull(label(category.tag), label(category.title))
     return rows.asSequence().filter { it.kind == kind && it.storefront == storefront && it.title.isNotBlank() }
@@ -797,9 +799,15 @@ internal fun amsGenreSearchArtwork(
                     amsVerifiedProfessionalStylePlaylist(row, category.tag, storefront))
             if (kind == AppleMusicWebKind.PLAYLIST && !verifiedPlaylist ||
                 kind != AppleMusicWebKind.PLAYLIST && !exact) return@mapNotNull null
-            safeAppleArtwork(appleMusicWebArtworkUrl(row.artworkUrl))
-        }.firstOrNull()
+            row
+        }.toList()
 }
+
+internal fun amsGenreSearchArtwork(
+    category: CanonicalExploreGenre, rows: List<AppleMusicWebItem>, storefront: String,
+    kind: AppleMusicWebKind,
+): String? = amsGenreSearchRows(category,rows,storefront,kind)
+    .firstNotNullOfOrNull { safeAppleArtwork(appleMusicWebArtworkUrl(it.artworkUrl)) }
 
 /** Select existing verified covers by configured Apple provider order.
  * No cross-source identity merge; the selected image is just genre art.
@@ -1085,21 +1093,33 @@ internal class AppleMusicWebNativeCatalogSession(
                     }
                     is ProviderCallResult.Success -> {
                         val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value ?: continue
-                        val art = amsGenreSearchArtwork(category, page.items, market, kind) ?: continue
-                        if (kind == AppleMusicWebKind.ARTIST) return@admitted ProviderCallResult.Success(AmsCategoryArtwork(art, true))
-                        if (fallback == null) fallback = AmsCategoryArtwork(art, false)
-                        val matching = page.items.filter { row ->
-                            amsGenreSearchArtwork(category, listOf(row), market, kind) != null
-                        }.take(3)
-                        for (row in matching) {
-                            val linked = row.artistId?.let { linkedArtworkPortrait(gateway, it) }
-                            if (linked != null) return@admitted ProviderCallResult.Success(AmsCategoryArtwork(linked,true))
-                            val credit = row.artistName?.takeIf { it.isNotBlank() } ?: continue
-                            val artistResult = gateway.search(AppleMusicWebKind.ARTIST, credit, market, limit = 15)
-                            val artists = ((artistResult as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
-                            val exactArtist = artists.filter { it.kind == AppleMusicWebKind.ARTIST && it.storefront == market &&
-                                it.title.trim().equals(credit.trim(), true) }.distinct().singleOrNull()
-                            exactArtist?.let(::amsCover)?.let { return@admitted ProviderCallResult.Success(AmsCategoryArtwork(it,true)) }
+                        val matching = amsGenreSearchRows(category,page.items,market,kind)
+                        if (matching.isEmpty()) continue
+                        val art = matching.firstNotNullOfOrNull(::amsCover)
+                        if (kind == AppleMusicWebKind.ARTIST && art != null)
+                            return@admitted ProviderCallResult.Success(AmsCategoryArtwork(art,true))
+                        // Use exact artist relationships in one batch, independent of the album/track artwork.
+                        val artistIds = matching.mapNotNull {
+                            if (kind == AppleMusicWebKind.ARTIST) it.id else it.artistId
+                        }.distinct().take(12)
+                        if (artistIds.isNotEmpty()) {
+                            val linked = gateway.linkedArtistMetadata(artistIds,market)
+                            val linkedRows = ((linked as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                            val portrait = artistIds.firstNotNullOfOrNull { id ->
+                                linkedRows.filter { it.id == id && it.kind == AppleMusicWebKind.ARTIST &&
+                                    it.storefront == market }.distinct().singleOrNull()?.let(::amsCover)
+                            }
+                            if (portrait != null) return@admitted ProviderCallResult.Success(AmsCategoryArtwork(portrait,true))
+                        }
+                        if (kind == AppleMusicWebKind.ARTIST) continue
+                        if (art != null && fallback == null) fallback = AmsCategoryArtwork(art, false)
+                        for (credit in matching.mapNotNull { it.artistName?.takeIf(String::isNotBlank) }.distinct().take(8)) {
+                            val portrait = lookupNamedArtistArtwork(gateway,credit,category)
+                            if (portrait is ProviderCallResult.Success) portrait.value?.let {
+                                return@admitted ProviderCallResult.Success(AmsCategoryArtwork(it,true))
+                            }
+                            if (portrait == ProviderCallResult.Denied || portrait == ProviderCallResult.Stale)
+                                return@admitted if (portrait == ProviderCallResult.Denied) ProviderCallResult.Denied else ProviderCallResult.Stale
                         }
                     }
                 }
@@ -1122,20 +1142,27 @@ internal class AppleMusicWebNativeCatalogSession(
 
     /** A genre nomination already established by the editorial taxonomy or signed MB index.
      * Exact artist name in the same AMS storefront; no album is used as a portrait. */
-    suspend fun namedArtistArtwork(name: String): ProviderCallResult<String?> =
-        admitted(editorial) { gateway ->
-            when (val result = gateway.search(AppleMusicWebKind.ARTIST, name, "br", limit = 25)) {
-                is ProviderCallResult.Success -> {
-                    val rows = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
-                    val artist = rows.filter { it.kind == AppleMusicWebKind.ARTIST && it.storefront == "br" &&
-                        AppleMusicWebNativeRoute.parse(it.scopedId)?.kind == AppleMusicWebKind.ARTIST &&
-                        it.title.trim().equals(name.trim(), true) }.distinct().singleOrNull()
-                    ProviderCallResult.Success(artist?.let { amsCover(it) ?: linkedArtworkPortrait(gateway,it.id) })
+    suspend fun namedArtistArtwork(name: String, category: CanonicalExploreGenre? = null): ProviderCallResult<String?> =
+        admitted(editorial) { gateway -> lookupNamedArtistArtwork(gateway,name,category) }
+
+    private suspend fun lookupNamedArtistArtwork(gateway: AppleMusicWebEditorialGateway,
+        name: String, category: CanonicalExploreGenre?): ProviderCallResult<String?> =
+        when (val result = gateway.search(AppleMusicWebKind.ARTIST, name, "br", limit = 25)) {
+            is ProviderCallResult.Success -> {
+                val rows = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
+                fun key(value: String) = java.text.Normalizer.normalize(value.trim(),java.text.Normalizer.Form.NFKC)
+                    .lowercase(java.util.Locale.ROOT)
+                val exact = rows.filter { it.kind == AppleMusicWebKind.ARTIST && it.storefront == "br" &&
+                    AppleMusicWebNativeRoute.parse(it.scopedId)?.kind == AppleMusicWebKind.ARTIST &&
+                    key(it.title) == key(name) }.distinct()
+                val artist = exact.singleOrNull() ?: category?.let {
+                    amsGenreSearchRows(it,exact,"br",AppleMusicWebKind.ARTIST).singleOrNull()
                 }
-                is ProviderCallResult.Failed -> result
-                ProviderCallResult.Denied -> ProviderCallResult.Denied
-                ProviderCallResult.Stale -> ProviderCallResult.Stale
+                ProviderCallResult.Success(artist?.let { amsCover(it) ?: linkedArtworkPortrait(gateway,it.id) })
             }
+            is ProviderCallResult.Failed -> result
+            ProviderCallResult.Denied -> ProviderCallResult.Denied
+            ProviderCallResult.Stale -> ProviderCallResult.Stale
         }
 
     private data class ShelfArtworkMemo(val lease: ProviderReadLease, val owner: ProviderPolicyGate,
@@ -1163,7 +1190,14 @@ internal class AppleMusicWebNativeCatalogSession(
 
     /** Use the already admitted MB card as the search nomination; live MB is
      * only needed for ambiguous/unresolved matches. Never change its action ID. */
-    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> {
+    private val shelfArtworkLocks = Array(32) { kotlinx.coroutines.sync.Mutex() }
+
+    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> =
+        shelfArtworkLocks[(card.hashCode() and Int.MAX_VALUE) % shelfArtworkLocks.size].withLock {
+            resolveSupplementalShelfArtwork(card)
+        }
+
+    private suspend fun resolveSupplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> {
         val gate = currentGate() ?: return ProviderCallResult.Denied
         val optionalMb = listOf(ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ)
             .filter { (capability, provider) -> gate.open(capability, provider) != null }
@@ -1176,8 +1210,20 @@ internal class AppleMusicWebNativeCatalogSession(
             if (query.isBlank()) return@admitted ProviderCallResult.Success(null)
             when (val response = gateway.search(kind, query, "br", limit = 25)) {
                 is ProviderCallResult.Success -> {
-                    val rows = (response.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
+                    var rows = (response.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
                     amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
+                    if (kind == AppleMusicWebKind.SONG) {
+                        // A title-only query can recover tracks hidden behind long or joined credits.
+                        val alternate = card.title.take(120)
+                        if (alternate.isNotBlank() && alternate != query) {
+                            val retry = gateway.search(kind, alternate, "br", limit = 25)
+                            if (retry == ProviderCallResult.Denied || retry == ProviderCallResult.Stale)
+                                return@admitted if (retry == ProviderCallResult.Denied) ProviderCallResult.Denied else ProviderCallResult.Stale
+                            val additional = ((retry as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
+                            rows = (rows + additional).distinct()
+                            amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
+                        }
+                    }
                     if (kind == AppleMusicWebKind.ARTIST) {
                         val exact = rows.filter { it.kind == kind && it.storefront == "br" &&
                             it.title.trim().equals(card.title.trim(), true) }.distinct().singleOrNull()

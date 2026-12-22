@@ -3,6 +3,9 @@ package com.music.aria.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.UiState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.data.providers.ProviderCapability
@@ -50,12 +53,18 @@ internal fun rememberDynamicCatalogGenreCovers(
         }
         cards.mapNotNull { canonicalExploreGenreForBrowseId(it.browseId, discovered) }
     }
-    LaunchedEffect(enabled, policy, categories) {
+    val context = LocalContext.current.applicationContext
+    val indexed = remember(context) {
+        runCatching { context.assets.open("ams-genre-portraits.tsv").bufferedReader().use {
+            parseAmsGenrePortraitIndex(it.readText())
+        } }.getOrDefault(emptyMap())
+    }
+    LaunchedEffect(enabled, policy, categories, ams.genres, indexed) {
         session.purgeRevoked()
         if (enabled && categories.isNotEmpty()) {
             delay(100)
             val nativePortraits = amsExploreGenreCoverMap(ams.genres, artistsOnly = true)
-            session.loadGenreArtwork(categories.filterNot { it.tag in nativePortraits })
+            session.loadGenreArtwork(categories.filterNot { it.tag in nativePortraits || it.tag in indexed })
         }
     }
     if (!enabled) return emptyMap()
@@ -63,7 +72,7 @@ internal fun rememberDynamicCatalogGenreCovers(
     val searched = remember(ams.genreArtwork, policy) { session.currentGenreArtwork() }
     val landing = remember(ams.genres) { amsExploreGenreCoverMap(ams.genres) }
     val portraits = remember(ams.genres) { amsExploreGenreCoverMap(ams.genres, artistsOnly = true) }
-    return landing + searched + portraits
+    return landing + searched + portraits + indexed
 }
 
 
@@ -129,13 +138,31 @@ private val amsSupplementalArtworkWorkers = kotlinx.coroutines.sync.Semaphore(4)
 @Composable
 internal fun rememberAmsSupplementalShelfArtwork(
     session: AppleMusicWebNativeCatalogSession, active: Boolean,
+    state: UiState<List<HomeShelf>>? = null,
 ): @Composable (com.music.aria.data.model.ShelfItem) -> String? {
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate = ProviderRuntime.gateOrNull()
     val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
     val editorial = gate?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, provider)
     val search = gate?.open(ProviderCapability.CATALOG_SEARCH, provider)
-    
+    val community = remember(state) {
+        (state as? UiState.Success)?.data.orEmpty()
+            .filter { it.catalogRole?.name == "GENRE_COMMUNITY_SONGS" }
+            .flatMap { it.items }.filter { amsSupplementalArtworkKind(it) != null }.distinct().take(6)
+    }
+    // Warm only a small bounded group, reserving the other workers for mounted cards.
+    LaunchedEffect(session, active, gate, policy, community) {
+        if (active && gate != null && editorial != null && search != null) {
+            delay(150)
+            for (card in community) {
+                if (!gate.accept(editorial) || !gate.accept(search) || ProviderRuntime.gateOrNull() !== gate) break
+                if (session.cachedShelfArtwork(card) != null) continue
+                if (!amsSupplementalArtworkWorkers.tryAcquire()) break
+                try { session.supplementalShelfArtwork(card) }
+                finally { amsSupplementalArtworkWorkers.release() }
+            }
+        }
+    }
     return { card ->
         if (!active || gate == null || editorial == null || search == null ||
             !gate.accept(editorial) || !gate.accept(search) || amsSupplementalArtworkKind(card) == null) null

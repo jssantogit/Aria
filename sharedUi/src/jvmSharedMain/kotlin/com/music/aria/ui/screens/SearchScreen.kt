@@ -159,6 +159,8 @@ data class CanonicalCatalogSearchRow(
     val editorialGenreTags: List<String> = emptyList(),
     /** Source recording title without presentation-only track numbering. */
     val recordingTitle: String? = null,
+    /** Exact recording identifier observed in the source response, for visual matching. */
+    val recordingIsrc: String? = null,
 )
 
 /**

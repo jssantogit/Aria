@@ -33,6 +33,8 @@ internal fun musicBrainzShardGenreDiscoveryRows(
             title = verified.title,
             subtitle = verified.artistDisplay,
             artworkUri = null,
+            durationMs = verified.recordingDurationMs,
+            recordingIsrc = verified.recordingIsrc,
             // Exact Official audio edition already proved by the live shard
             // adapter. Retain the target, not a URL or an artwork grant.
             coverReleaseMbid = verified.officialAudioRelease

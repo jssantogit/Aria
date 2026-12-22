@@ -47,6 +47,9 @@ internal class MusicBrainzIndexCatalogSession(
     @Volatile private var published: Published? = null
     private val mutex = Mutex()
     private var lastAttempt: MusicBrainzIndexRetryWindow? = null
+    // Accessed under refresh mutex; retain only completed, lease-checked proofs.
+    private val retained = LinkedHashMap<String, Published>()
+    private var retainedRuntime: Any? = null
 
     /** Called by the mounted genre surface, not by every background source. */
     @Synchronized fun setVisibleRoute(route: String?) {
@@ -97,18 +100,28 @@ internal class MusicBrainzIndexCatalogSession(
                 lease.isCurrent() && MusicBrainzIndexAndroidRuntime.current() === config
             if (!authorized()) return miss("authorization_or_generation_changed")
 
-            val previous = published?.takeIf {
-                it.visibility == visible && it.editorialGeneration == editorialGeneration
+            if (retainedRuntime !== config) {
+                retained.clear()
+                retainedRuntime = config
+            }
+            val previous = (published?.takeIf { it.visibility == visible } ?: retained[route])?.takeIf {
+                it.editorialGeneration == editorialGeneration &&
+                    it.session.session.request.descriptor.exactTag == exactTag &&
+                    (nativeGenreMbid == null || it.session.session.request.descriptor.genreMbid == nativeGenreMbid)
             }
             if (previous != null) {
+                val request = previous.session.session.request
+                fun activeRetainedRequest() = request.takeIf { authorized() }
                 val current = previous.coordinator.currentResolution(
-                    previous.session, previous.currentRequest, wallClock(), LIVE_PROOF_SECONDS,
+                    previous.session, ::activeRetainedRequest, wallClock(), LIVE_PROOF_SECONDS,
                 )
                 if (!authorized()) return miss("authorization_or_generation_changed")
                 if (current?.candidates?.isNotEmpty() == true) {
+                    published = previous.copy(visibility = visible, currentRequest = ::activeRetainedRequest)
                     observed("reused_current_resolution", current)
                     return current
                 }
+                retained.remove(route)
             }
             published = null
             val now = monotonicClock()
@@ -162,8 +175,14 @@ internal class MusicBrainzIndexCatalogSession(
                 ) ?: return miss("live_resolution_unavailable")
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return miss("authorization_or_generation_changed")
-                published = Published(visible, editorialGeneration, coordinator, session, ::activeRequest)
+                val completed = Published(visible, editorialGeneration, coordinator, session, ::activeRequest)
+                published = completed
                 if (!authorized()) return miss("authorization_or_generation_changed")
+                if (resolution.candidates.isNotEmpty()) {
+                    retained.remove(route)
+                    retained[route] = completed
+                    while (retained.size > 12) retained.remove(retained.keys.first())
+                }
                 observed("published", resolution)
                 return resolution
             } catch (cancelled: CancellationException) {

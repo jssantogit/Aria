@@ -24,7 +24,7 @@ class MusicBrainzShardLookupAdapterTest {
         tags: String = """[{"name":"jazz fusion","count":3}]""",
         credits: String = """[{"name":"Artist","artist":{"id":"$artist","name":"Artist"}}]""",
         releases: String = """[{"id":"$release","status":"Official","release-group":$groupJson}]""",
-    ) = """{"id":"$rec","title":"$title","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
+    ) = """{"id":"$rec","title":"$title","video":$video,"length":180000,"isrcs":["USABC1200001"],"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
     private fun releaseJson(
         rec: UUID = recording, rel: UUID = release, status: String = "Official",
         group: String = groupJson, list: String = "tracks", dataTrack: String? = null,
@@ -64,6 +64,8 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(recording,proof.recordingMbid)
         assertEquals("Song",proof.title)
         assertEquals("Artist",proof.artistDisplay)
+        assertEquals(180000L,proof.recordingDurationMs)
+        assertEquals("USABC1200001",proof.recordingIsrc)
         assertEquals(listOf(artist),proof.orderedArtistMbids)
         assertEquals(MusicBrainzRecordingTagEvidence(tag,3),proof.currentTag)
         assertEquals(false,proof.isVideo)
@@ -72,7 +74,7 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals("Album",proof.officialAudioReleaseGroupPrimaryType)
         assertEquals(1_800_000_000L,proof.observedAtEpochSeconds)
         assertEquals(listOf("recording/$recording","release/$release"),f.calls.map{it.first})
-        assertEquals("artist-credits+tags+releases+release-groups",f.calls[0].second["inc"])
+        assertEquals("artist-credits+tags+releases+release-groups+isrcs",f.calls[0].second["inc"])
         assertEquals("recordings+release-groups+media",f.calls[1].second["inc"])
     }
 

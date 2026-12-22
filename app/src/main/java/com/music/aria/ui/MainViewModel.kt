@@ -893,10 +893,19 @@ data class MusicBrainzGenreDiscoverySession(
         }
     }
 
-    /** Prefer artist portraits from AMS, then an exact MB index artist -> AMS,
-     * then reviewed representative portraits, then native album/song art. */
+    /** Reviewed representatives, native AMS artist, signed index artist, then album/song. */
     private suspend fun readAmsIndexEnrichedGenreArtwork(category: CanonicalExploreGenre): ProviderCallResult<String?> {
         val artistKind = com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST
+        val nominations = amsGenrePortraitNominations(category.tag)
+        // Known representative names require no live MB lookup and only one AMS request.
+        for (name in nominations.take(3)) {
+            when (val result = appleMusicWebNativeCatalog.namedArtistArtwork(name,category)) {
+                is ProviderCallResult.Success -> result.value?.let { return ProviderCallResult.Success(it) }
+                ProviderCallResult.Denied -> return ProviderCallResult.Denied
+                ProviderCallResult.Stale -> return ProviderCallResult.Stale
+                is ProviderCallResult.Failed -> return result
+            }
+        }
         val direct = appleMusicWebNativeCatalog.genreArtwork(category, listOf(artistKind))
         if (direct == ProviderCallResult.Denied) return ProviderCallResult.Denied
         if (direct == ProviderCallResult.Stale) return ProviderCallResult.Stale
@@ -911,29 +920,19 @@ data class MusicBrainzGenreDiscoverySession(
             ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
         ) + musicBrainzIndexGenreDiscoveryCapabilities())
         fun authorized() = ProviderRuntime.gateOrNull() === gate && lease?.isCurrent() == true
-        val nominations = amsGenrePortraitNominations(category.tag)
         val ids = if (authorized()) amsGenreIndexArtists(category, ::authorized) else emptyList()
-        // Try a signed-index representative first; if MB is overloaded, the
-        // reviewed nominations keep common cards from waiting on the service.
+        // Uncovered categories can still nominate exact signed-index members.
         suspend fun indexedPortrait(id: java.util.UUID): String? {
             if (!authorized()) return null
             val name = kotlinx.coroutines.withTimeoutOrNull(3_000L) { readAmsIndexArtistName(id) } ?: return null
             if (!authorized()) return null
-            val result = appleMusicWebNativeCatalog.namedArtistArtwork(name)
+            val result = appleMusicWebNativeCatalog.namedArtistArtwork(name,category)
             return (result as? ProviderCallResult.Success)?.value?.takeIf { authorized() }
         }
-        for (id in ids.take(if (nominations.isEmpty()) 3 else 1)) {
+        for (id in ids.take(3)) {
             indexedPortrait(id)?.let { return ProviderCallResult.Success(it) }
         }
-        for (name in nominations.take(3)) {
-            when (val result = appleMusicWebNativeCatalog.namedArtistArtwork(name)) {
-                is ProviderCallResult.Success -> result.value?.let { return ProviderCallResult.Success(it) }
-                ProviderCallResult.Denied -> return ProviderCallResult.Denied
-                ProviderCallResult.Stale -> return ProviderCallResult.Stale
-                is ProviderCallResult.Failed -> return result
-            }
-        }
-        for (id in ids.drop(if (nominations.isEmpty()) 3 else 1).take(2)) {
+        for (id in ids.drop(3).take(2)) {
             indexedPortrait(id)?.let { return ProviderCallResult.Success(it) }
         }
         return when (val fallback = appleMusicWebNativeCatalog.genreArtwork(category, listOf(
