@@ -243,32 +243,18 @@ fun BrowseActionsSheet(
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
             }
 
-            onPlay?.let { ActionRow(Icons.Rounded.PlayArrow, stringResource(R.string.play), onClick = it) }
-            onShuffle?.let { ActionRow(AriaIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
-            onPlayNext?.let { playNext ->
-                ActionRow(
-                    Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    stringResource(R.string.play_next),
-                    onClick = playNext,
-                )
-            }
-            onAddToQueue?.let { addToQueue ->
-                ActionRow(
-                    Icons.AutoMirrored.Rounded.QueueMusic,
-                    stringResource(R.string.add_to_queue),
-                    onClick = addToQueue,
-                )
-            }
-            onAddToPlaylist?.let { add ->
-                ActionRow(Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    "Adicionar à playlist", onClick = add)
-            }
-            onEditRating?.let { edit ->
-                ActionRow(browseRatingActionIcon(), "Editar avaliação", onClick = edit)
-            }
-            onSelect?.let { select ->
-                ActionRow(Icons.Rounded.CheckCircle, "Selecionar", onClick = select)
-            }
+            CanonicalContextActionRows(
+                contextualActions(
+                    ContextualActionId.PLAY to onPlay,
+                    ContextualActionId.SHUFFLE to onShuffle,
+                    ContextualActionId.PLAY_NEXT to onPlayNext,
+                    ContextualActionId.ADD_TO_QUEUE to onAddToQueue,
+                    ContextualActionId.ADD_TO_PLAYLIST to onAddToPlaylist,
+                    ContextualActionId.EDIT_RATING to onEditRating,
+                    ContextualActionId.SELECT to onSelect,
+                ),
+                compact = false,
+            )
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
