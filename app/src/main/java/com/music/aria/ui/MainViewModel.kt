@@ -846,7 +846,8 @@ data class MusicBrainzGenreDiscoverySession(
         AppleMusicWebEditorialUiSession(viewModelScope, { ProviderRuntime.gateOrNull() },
             appleMusicWebNativeCatalog::home, appleMusicWebNativeCatalog::genre,
             readNext = appleMusicWebNativeCatalog::nextEditorial,
-            readTaxonomy = appleMusicWebNativeCatalog::nativeGenreDirectory)
+            readTaxonomy = appleMusicWebNativeCatalog::nativeGenreDirectory,
+            readGenreArtwork = appleMusicWebNativeCatalog::genreArtwork)
     }
     internal fun loadAmsHomeEditorial(force: Boolean = false) {
         if (isCanonicalDiscoverySelected()) appleMusicWebEditorialUi.loadHome(force)
