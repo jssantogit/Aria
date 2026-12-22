@@ -127,15 +127,12 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     if (ratingTarget != null) "https://listenbrainz.org/playlist/${playlist.mbid}" else null,
                     isCurrent = { true }, onDismiss = onDismiss, chooserTitle = "Compartilhar playlist",
                 ),
-                onViewSource = if (ratingTarget != null) {
-                    {
-                        onDismiss()
-                        context.startActivity(Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://listenbrainz.org/playlist/${playlist.mbid}"),
-                        ))
-                    }
-                } else null,
+                onViewSource = catalogSourceViewAction(
+                    if (ratingTarget != null) "https://listenbrainz.org/playlist/${playlist.mbid}" else null,
+                    isCurrent = { true }, onDismiss = onDismiss,
+                ) { source ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+                },
                 viewSourceLabel = "Ver no ListenBrainz",
                 // Public playlist metadata is not itself an audio source.
             )

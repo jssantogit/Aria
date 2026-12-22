@@ -187,15 +187,9 @@ internal fun CanonicalCatalogEntityMenuBody(
             }
         } else null,
         onShare = canonicalCatalogShareAction(title, subtitle, spec.sourceUrl, isCurrent, onDismiss),
-        onViewSource = spec.sourceUrl?.let { source -> {
-            if (isCurrent()) {
-                onDismiss()
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
-                }
-                Unit
-            }
-        } },
+        onViewSource = catalogSourceViewAction(spec.sourceUrl, isCurrent, onDismiss) { source ->
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+        },
         viewSourceLabel = spec.sourceLabel,
     )
 }

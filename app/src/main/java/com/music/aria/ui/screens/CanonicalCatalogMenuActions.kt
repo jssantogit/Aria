@@ -57,3 +57,22 @@ internal fun canonicalCatalogShareAction(
         }
     }
 }
+
+/** Launch only an already-admitted source link, and recheck the host lease at tap time.
+ * The caller chooses the appropriate UriHandler or Activity context; this helper
+ * never constructs URLs, infers a provider, or grants a capability.
+ */
+internal fun catalogSourceViewAction(
+    sourceUrl: String?,
+    isCurrent: () -> Boolean,
+    onDismiss: () -> Unit,
+    open: (String) -> Unit,
+): (() -> Unit)? = sourceUrl?.let { url ->
+    {
+        if (isCurrent()) {
+            onDismiss()
+            runCatching { open(url) }
+        }
+        Unit
+    }
+}

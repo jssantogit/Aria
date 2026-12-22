@@ -210,9 +210,7 @@ internal fun AmsSearchHeldMenu(
             val ratingAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } }
             val playlistAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
             val shareAction = canonicalCatalogShareAction(item.title,item.credit,item.storeUrl,{ allowed(item) },held::dismiss)
-            val sourceAction: (() -> Unit)? = item.storeUrl?.let { link ->
-                { if (allowed(item)) { held.dismiss(); runCatching { uri.openUri(link) }; Unit } }
-            }
+            val sourceAction: (() -> Unit)? = catalogSourceViewAction(item.storeUrl, { allowed(item) }, held::dismiss, uri::openUri)
             if (item.track != null) {
                 CanonicalTrackContextMenu(
                     catalogTrackMenuEntries(
@@ -438,9 +436,7 @@ internal fun AmsShelfHeldMenu(
             val playlistAction: (() -> Unit)? = recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
             val shareAction = canonicalCatalogShareAction(card?.title ?: track?.title.orEmpty(),
                 card?.subtitle ?: track?.credit.orEmpty(),link,{ latestAllowed(item) },held::dismiss)
-            val sourceAction: (() -> Unit)? = link?.let { url ->
-                { if (latestAllowed(item)) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-            }
+            val sourceAction: (() -> Unit)? = catalogSourceViewAction(link, { latestAllowed(item) }, held::dismiss, uri::openUri)
             if (track != null || song) {
                 CanonicalTrackContextMenu(
                     catalogTrackMenuEntries(
@@ -593,9 +589,7 @@ internal fun ProviderShelfHeldMenu(
                     onOpenLabel = proof.openLabel,
                     onOpen = { if (current()) open(card) },
                     onShare = canonicalCatalogShareAction(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
-                    onViewSource = proof.sourceUrl?.let { url ->
-                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-                    },
+                    onViewSource = catalogSourceViewAction(proof.sourceUrl, current, held::dismiss, uri::openUri),
                     viewSourceLabel = "Abrir página original",
                 )
             }
@@ -610,9 +604,7 @@ internal fun ProviderShelfHeldMenu(
                         openLabel = "Abrir álbum",
                         onOpen = { if (current()) open(card) },
                         onShare = canonicalCatalogShareAction(card.title, card.subtitle, source, current, held::dismiss),
-                        onViewSource = source?.let { url ->
-                            { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-                        },
+                        onViewSource = catalogSourceViewAction(source, current, held::dismiss, uri::openUri),
                         sourceLabel = "Abrir edição no Discogs",
                     ),
                     compact = false,

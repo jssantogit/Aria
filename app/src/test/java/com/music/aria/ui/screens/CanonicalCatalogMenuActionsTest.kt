@@ -36,4 +36,28 @@ class CanonicalCatalogMenuActionsTest {
         assertEquals("Album — Artist\nhttps://musicbrainz.org/release/id",
             catalogShareText("Album", "Artist", "https://musicbrainz.org/release/id"))
     }
+
+    @Test fun sourceLinkRequiresAdmittedUrlAndCurrentHostAtTapTime() {
+        val calls = mutableListOf<String>()
+        var current = true
+        val url = "https://musicbrainz.org/recording/id"
+        assertNull(catalogSourceViewAction(null, { true }, { calls.add("dismiss") }) { calls.add(it) })
+        val action = requireNotNull(catalogSourceViewAction(url, { current }, { calls.add("dismiss") }) {
+            calls.add(it)
+        })
+        current = false
+        action()
+        assertEquals(emptyList<String>(), calls)
+        current = true
+        action()
+        assertEquals(listOf("dismiss", url), calls)
+    }
+
+    @Test fun unavailableExternalHandlerDoesNotCrashTheMenu() {
+        var dismissed = false
+        val action = requireNotNull(catalogSourceViewAction("https://listenbrainz.org/playlist/id",
+            { true }, { dismissed = true }) { error("No handler") })
+        action()
+        assertEquals(true, dismissed)
+    }
 }

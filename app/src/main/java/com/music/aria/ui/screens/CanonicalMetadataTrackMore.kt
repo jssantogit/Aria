@@ -31,14 +31,12 @@ internal fun CanonicalMetadataRecordingHeldActions(
             ContextualActionId.ADD_TO_QUEUE to play(CanonicalCollectionIntent.ADD_TO_QUEUE),
             ContextualActionId.ADD_TO_PLAYLIST to { onDismiss(); onAddToPlaylist(recordingId, title, artist) },
             ContextualActionId.EDIT_RATING to { onDismiss(); onRate(recordingId) },
-            ContextualActionId.VIEW_MUSICBRAINZ to {
-                onDismiss()
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://musicbrainz.org/recording/$recordingId"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                Unit
+            ContextualActionId.VIEW_MUSICBRAINZ to catalogSourceViewAction(
+                "https://musicbrainz.org/recording/$recordingId",
+                isCurrent = { true }, onDismiss = onDismiss,
+            ) { source ->
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
         ),
     )
