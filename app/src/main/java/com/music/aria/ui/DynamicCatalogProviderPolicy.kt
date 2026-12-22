@@ -1,13 +1,12 @@
 package com.music.aria.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
-import com.music.aria.data.model.HomeShelf
-import com.music.aria.data.model.UiState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderCapability
+import kotlinx.coroutines.delay
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 
@@ -21,19 +20,40 @@ internal fun dynamicCatalogEditorialOrder(admittedDiscography: List<ProviderKey>
         it == BuiltInProviderKeys.APPLE_MUSIC_WEB || it == BuiltInProviderKeys.MUSICBRAINZ
     }.distinct()
 
-/** No iTunes sample is built for genre decoration. Drop cached visual
- * evidence immediately when AMS is not part of the admitted dynamic order. */
+/** Decoration is independent of editorial ownership. Only visible category
+ * groups are warmed; switching tabs cancels the queue, not its admitted cache. */
 @Composable
 internal fun rememberDynamicCatalogGenreCovers(
     ordered: List<ProviderKey>,
-    amsGenres: Map<String, UiState<List<HomeShelf>>>,
+    ams: AppleMusicWebEditorialUiState,
+    session: AppleMusicWebEditorialUiSession,
+    discovered: List<CanonicalExploreGenre>,
+    active: CanonicalExploreGenre?,
+    exploreVisible: Boolean,
+    searchQuery: String?,
 ): Map<String, String> {
-    if (BuiltInProviderKeys.APPLE_MUSIC_WEB !in dynamicCatalogEditorialOrder(ordered))
-        return emptyMap()
-    return key(ordered, amsGenres) {
-        val covers by produceState<Map<String, String>>(emptyMap()) {
-            value = withContext(Dispatchers.Default) { amsExploreGenreCoverMap(amsGenres) }
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val enabled = BuiltInProviderKeys.APPLE_MUSIC_WEB in dynamicCatalogEditorialOrder(ordered) &&
+        ProviderRuntime.gateOrNull()?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.APPLE_MUSIC_WEB) != null
+    val categories = remember(discovered, active, exploreVisible, searchQuery) {
+        val cards = when {
+            exploreVisible && active != null -> canonicalExploreGenreRelationsShelf(active, discovered)?.items.orEmpty()
+            exploreVisible -> canonicalExploreGenreShelf("", emptyMap(), discovered).items
+            searchQuery != null -> canonicalExploreGenreSearchHits(searchQuery, discovered = discovered)
+            else -> emptyList()
         }
-        covers
+        cards.mapNotNull { canonicalExploreGenreForBrowseId(it.browseId, discovered) }
     }
+    LaunchedEffect(enabled, policy, categories) {
+        session.purgeRevoked()
+        if (enabled && categories.isNotEmpty()) {
+            delay(300)
+            session.loadGenreArtwork(categories)
+        }
+    }
+    if (!enabled) return emptyMap()
+    // Read observable state to recompose when any individual cover arrives.
+    val searched = remember(ams.genreArtwork, policy) { session.currentGenreArtwork() }
+    val landing = remember(ams.genres) { amsExploreGenreCoverMap(ams.genres) }
+    return searched + landing
 }
