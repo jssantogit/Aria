@@ -29,15 +29,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import com.music.aria.ui.components.ActionRow
 import com.music.aria.ui.components.NativeAlertHost
@@ -93,7 +90,6 @@ import com.music.aria.sharedui.resources.recording_feedback_stars_selected
 import com.music.aria.sharedui.resources.recording_feedback_stars_value
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.ceil
@@ -223,39 +219,21 @@ internal fun CanonicalRecordingRatingDialog(
     }
     val observable = remember(store, recordingId) { store.observeRating(recordingId) }
     val current by observable.collectAsState(initial = null)
-    var saving by remember(recordingId) { mutableStateOf(false) }
-    var denied by remember(recordingId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    key(recordingId) { CanonicalRecordingFeedbackPanel(
+    CanonicalRatingEditor(
+        identity = recordingId,
         rating = current?.value,
         anchorBounds = anchorBounds,
         highlightPlayerLauncher = highlightPlayerLauncher,
         artworkUrl = artworkUrl,
         hazeState = hazeState,
-        saving = saving,
-        denied = denied,
-        onDismiss = { if (!saving) onDismiss() },
-        onSave = { value ->
-            if (!saving) {
-                saving = true
-                denied = false
-                scope.launch {
-                    val succeeded = try {
-                        withContext(Dispatchers.IO) {
-                            if (value == 0.0) editor.clear(recordingId)
-                            else editor.set(recordingId, value)
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        false
-                    }
-                    saving = false
-                    if (succeeded) onDismiss() else denied = true
-                }
+        onDismiss = onDismiss,
+        persist = { value ->
+            withContext(Dispatchers.IO) {
+                if (value == 0.0) editor.clear(recordingId)
+                else editor.set(recordingId, value)
             }
         },
-    ) }
+    )
 }
 
 /**

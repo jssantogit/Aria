@@ -4,18 +4,13 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.listening.CanonicalEntityRatingEntity
 import com.music.aria.data.listening.ListeningEventDatabase
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -138,37 +133,19 @@ internal fun CanonicalLibraryEntityRatingDialog(
     }
     val current by (ratingFlow ?: kotlinx.coroutines.flow.flowOf(null))
         .collectAsState(initial = null)
-    var saving by remember(targets) { mutableStateOf(false) }
-    var denied by remember(targets) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val title = when {
         unique.size > 1 -> "Avaliar ${unique.size} itens"
         single?.type == CanonicalLibraryEntityType.ARTIST -> "Avaliar artista"
         single?.type == CanonicalLibraryEntityType.ALBUM -> "Avaliar álbum"
         else -> "Avaliar seleção"
     }
-    CanonicalRecordingFeedbackPanel(
+    CanonicalRatingEditor(
+        identity = targets,
         rating = current?.ratingValue,
         title = title,
         anchorBounds = anchorBounds,
         artworkUrl = artworkUrl,
-        saving = saving,
-        denied = denied,
-        onDismiss = { if (!saving) onDismiss() },
-        onSave = { value ->
-            if (!saving) {
-                saving = true
-                denied = false
-                scope.launch {
-                    val ok = try {
-                        rateCanonicalLibrarySelection(app, unique, selectedSource, value)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) { false }
-                    saving = false
-                    if (ok) onDismiss() else denied = true
-                }
-            }
-        },
+        onDismiss = onDismiss,
+        persist = { value -> rateCanonicalLibrarySelection(app, unique, selectedSource, value) },
     )
 }
