@@ -772,6 +772,30 @@ internal fun amsExploreGenreCoverMap(
     cover?.let { tag to it }
 }.toMap()
 
+/** Exact AMS metadata only; a search term on its own is never genre evidence. */
+internal fun amsGenreSearchArtwork(
+    category: CanonicalExploreGenre, rows: List<AppleMusicWebItem>, storefront: String,
+    kind: AppleMusicWebKind,
+): String? {
+    fun label(value: String) = com.music.aria.data.catalog.metadata.nativeGenreLabelKey(value)
+    val labels = setOfNotNull(label(category.tag), label(category.title))
+    return rows.asSequence().filter { it.kind == kind && it.storefront == storefront && it.title.isNotBlank() }
+        .groupBy { it.scopedId }.values.asSequence().mapNotNull { group ->
+            val row = group.first()
+            if (group.any { it != row }) return@mapNotNull null
+            val validRoute = if (kind == AppleMusicWebKind.SONG) amsSongStorefront(row.scopedId) == storefront
+                else AppleMusicWebNativeRoute.parse(row.scopedId)?.kind == kind
+            if (!validRoute) return@mapNotNull null
+            val exact = row.genreNames.any { label(it) in labels || appleMusicWebGenreNameMatches(it, category.tag) }
+            val verifiedPlaylist = kind == AppleMusicWebKind.PLAYLIST &&
+                (amsVerifiedStylePlaylistReference(row, category.tag, storefront) ||
+                    amsVerifiedProfessionalStylePlaylist(row, category.tag, storefront))
+            if (kind == AppleMusicWebKind.PLAYLIST && !verifiedPlaylist ||
+                kind != AppleMusicWebKind.PLAYLIST && !exact) return@mapNotNull null
+            safeAppleArtwork(appleMusicWebArtworkUrl(row.artworkUrl))
+        }.firstOrNull()
+}
+
 /** Select existing verified covers by configured Apple provider order.
  * No cross-source identity merge; the selected image is just genre art.
  */
@@ -1021,6 +1045,27 @@ internal class AppleMusicWebNativeCatalogSession(
             ProviderCallResult.Stale -> ProviderCallResult.Stale
         }
     }
+
+    /** Small, independent artwork lookup. No editorial landing or pagination is started. */
+    suspend fun genreArtwork(category: CanonicalExploreGenre): ProviderCallResult<String?> =
+        admitted(editorial) { gateway ->
+            val market = "br"
+            val query = if (category.tag.contains(':')) category.title else category.tag
+            for (kind in listOf(AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG, AppleMusicWebKind.PLAYLIST)) {
+                when (val result = gateway.search(kind, query, market, limit = 25)) {
+                    ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> return@admitted result
+                    is ProviderCallResult.Success -> {
+                        val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value ?: continue
+                        amsGenreSearchArtwork(category, page.items, market, kind)?.let {
+                            return@admitted ProviderCallResult.Success(it)
+                        }
+                    }
+                }
+            }
+            ProviderCallResult.Success(null)
+        }
 
     suspend fun nativeGenreDirectory(storefront: String):
         ProviderCallResult<List<AppleMusicWebGenre>> = admitted(editorial) { gateway ->
