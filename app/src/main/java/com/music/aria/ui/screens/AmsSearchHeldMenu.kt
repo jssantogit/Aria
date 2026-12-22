@@ -77,29 +77,6 @@ private fun AmsHeldRatingDialog(rating: AmsHeldRating?, isCurrent: () -> Boolean
     )
 }
 
-@Composable
-private fun AmsHeldTrackShare(
-    title: String, credit: String, sourceUrl: String?,
-    allowed: () -> Boolean, dismiss: () -> Unit,
-): () -> Unit {
-    val context = LocalContext.current
-    return {
-        if (allowed()) {
-            dismiss()
-            val text = buildString {
-                append(title)
-                if (credit.isNotBlank()) append(" — ").append(credit)
-                sourceUrl?.let { append("\n").append(it) }
-            }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(Intent.createChooser(share, "Compartilhar catálogo"))
-        }
-    }
-}
-
 /** The same lifted bitmap, neutral blur and local entity actions used for MB. */
 @Composable
 internal fun AmsSearchHeldMenu(
@@ -232,7 +209,7 @@ internal fun AmsSearchHeldMenu(
             val openAction: () -> Unit = { open(item) }
             val ratingAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } }
             val playlistAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
-            val shareAction = AmsHeldTrackShare(item.title,item.credit,item.storeUrl,{ allowed(item) },held::dismiss)
+            val shareAction = canonicalCatalogShareAction(item.title,item.credit,item.storeUrl,{ allowed(item) },held::dismiss)
             val sourceAction: (() -> Unit)? = item.storeUrl?.let { link ->
                 { if (allowed(item)) { held.dismiss(); runCatching { uri.openUri(link) }; Unit } }
             }
@@ -459,7 +436,7 @@ internal fun AmsShelfHeldMenu(
             val openAction: (() -> Unit)? = if ((card != null && !song) || canOpenAlbum) ({ open(item) }) else null
             val ratingAction: (() -> Unit)? = recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } }
             val playlistAction: (() -> Unit)? = recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
-            val shareAction = AmsHeldTrackShare(card?.title ?: track?.title.orEmpty(),
+            val shareAction = canonicalCatalogShareAction(card?.title ?: track?.title.orEmpty(),
                 card?.subtitle ?: track?.credit.orEmpty(),link,{ latestAllowed(item) },held::dismiss)
             val sourceAction: (() -> Unit)? = link?.let { url ->
                 { if (latestAllowed(item)) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
@@ -615,7 +592,7 @@ internal fun ProviderShelfHeldMenu(
                     presentation = SongActionsPresentation.Menu,
                     onOpenLabel = proof.openLabel,
                     onOpen = { if (current()) open(card) },
-                    onShare = AmsHeldTrackShare(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
+                    onShare = canonicalCatalogShareAction(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
                     onViewSource = proof.sourceUrl?.let { url ->
                         { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
                     },
@@ -632,7 +609,7 @@ internal fun ProviderShelfHeldMenu(
                         openAlbum = true,
                         openLabel = "Abrir álbum",
                         onOpen = { if (current()) open(card) },
-                        onShare = AmsHeldTrackShare(card.title, card.subtitle, source, current, held::dismiss),
+                        onShare = canonicalCatalogShareAction(card.title, card.subtitle, source, current, held::dismiss),
                         onViewSource = source?.let { url ->
                             { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
                         },

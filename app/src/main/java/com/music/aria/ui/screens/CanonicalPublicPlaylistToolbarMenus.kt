@@ -122,20 +122,11 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     }
                 } else null,
                 shareLabel = "Compartilhar playlist",
-                onShare = {
-                    onDismiss()
-                    val shareText = buildString {
-                        append(playlist.title).append(" — ").append(playlist.creator)
-                        if (ratingTarget != null) {
-                            append("\nhttps://listenbrainz.org/playlist/").append(playlist.mbid)
-                        }
-                    }
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    context.startActivity(Intent.createChooser(share, "Compartilhar playlist"))
-                },
+                onShare = canonicalCatalogShareAction(
+                    playlist.title, playlist.creator,
+                    if (ratingTarget != null) "https://listenbrainz.org/playlist/${playlist.mbid}" else null,
+                    isCurrent = { true }, onDismiss = onDismiss, chooserTitle = "Compartilhar playlist",
+                ),
                 onViewSource = if (ratingTarget != null) {
                     {
                         onDismiss()
