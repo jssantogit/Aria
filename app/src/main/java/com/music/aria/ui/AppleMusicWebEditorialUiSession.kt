@@ -322,10 +322,9 @@ internal class AppleMusicWebEditorialUiSession(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to key,
             ProviderCapability.CATALOG_SEARCH to key,
         ))?.also { coverLease = it; coverOwner = owner } ?: return
-        val landingCovers = amsExploreGenreCoverMap(_state.value.genres)
         for (category in categories.distinctBy { it.tag }) {
             if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) return
-            if (category.tag in landingCovers || category.tag in _state.value.genreArtwork ||
+            if (category.tag in _state.value.genreArtwork ||
                 coverAttempts[category.tag]?.let { now() - it in 0L until 15L*60L*1000L } == true) continue
             val result = try { readGenreArtwork(category) }
             catch (cancelled: CancellationException) { throw cancelled }
