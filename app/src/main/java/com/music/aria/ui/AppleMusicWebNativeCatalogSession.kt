@@ -1239,7 +1239,27 @@ internal class AppleMusicWebNativeCatalogSession(
                             else {
                                 val evidence = readAmsMbArtworkEvidence(card) ?: return@withTimeoutOrNull null
                                 val identified = amsIdentityArtworkRows(evidence, rows, kind)
-                                identified.firstNotNullOfOrNull(::amsCover)
+                                identified.firstNotNullOfOrNull(::amsCover) ?: run {
+                                    // MB's explicit provider relationship can reach results not returned
+                                    // by text search. Keep the source action and recheck AMS BR metadata.
+                                    val linked = when (kind) {
+                                        AppleMusicWebKind.SONG -> evidence.linkedSongIds.take(2).mapNotNull { id ->
+                                            val result = gateway.songCollections(id,"br")
+                                            when (val outcome = (result as? ProviderCallResult.Success)?.value?.outcome) {
+                                                is AppleMusicWebOutcome.Complete -> outcome.value.song
+                                                is AppleMusicWebOutcome.Partial -> outcome.value.song
+                                                else -> null
+                                            }?.takeIf { it.id == id }
+                                        }
+                                        AppleMusicWebKind.ALBUM -> if (evidence.linkedAlbumIds.isNotEmpty()) {
+                                            val result = gateway.linkedAlbumMetadata(evidence.linkedAlbumIds,"br")
+                                            ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)
+                                                ?.value.orEmpty().filter { it.id in evidence.linkedAlbumIds }
+                                        } else emptyList()
+                                        else -> emptyList()
+                                    }
+                                    amsIdentityArtworkRows(evidence,linked,kind).firstNotNullOfOrNull(::amsCover)
+                                }
                             }
                         }
                         ProviderCallResult.Success(fallback)

@@ -192,6 +192,8 @@ internal data class AmsCategoryArtwork(val url: String, val portrait: Boolean)
 internal data class AmsMbArtworkEvidence(
     val title: String, val credit: String, val isrcs: Set<String>,
     val durationMs: Long?, val releaseTitles: Set<String>, val barcodes: Set<String>,
+    val linkedSongIds: List<String> = emptyList(),
+    val linkedAlbumIds: List<String> = emptyList(),
 )
 
 private fun JsonObject.artString(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -204,7 +206,34 @@ private fun artworkBarcode(value: String?) = value?.trim()?.takeIf {
     it.length in 8..14 && it.all(Char::isDigit)
 }?.trimStart('0')?.takeIf { it.isNotEmpty() }
 
-internal fun parseAmsMbArtworkEvidence(raw: String, mbid: String): AmsMbArtworkEvidence? = runCatching {
+/** Only explicit provider links from an exact MB recording response. An album
+ * page without an i query parameter is never a recording ID. */
+internal fun amsLinkedSongIds(relations: List<JsonObject>): List<String> {
+    val idPattern = Regex("[1-9][0-9]{0,11}")
+    return relations.mapNotNull { relation ->
+        if (relation.artString("target-type") != "url" ||
+            relation.artString("type") !in setOf("streaming","free streaming","purchase for download") ||
+            (relation["ended"] as? JsonPrimitive)?.booleanOrNull == true) return@mapNotNull null
+        val raw = (relation["url"] as? JsonObject)?.artString("resource") ?: return@mapNotNull null
+        if (raw.length > 2048 || raw.any(Char::isISOControl)) return@mapNotNull null
+        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return@mapNotNull null
+        if (uri.scheme != "https" || uri.host !in setOf("music.apple.com","itunes.apple.com") ||
+            uri.rawUserInfo != null || uri.port != -1 || uri.rawFragment != null) return@mapNotNull null
+        val segments = uri.rawPath.orEmpty().trim('/').split('/')
+        if (segments.size !in 3..5 || !Regex("[a-z]{2}").matches(segments[0]) ||
+            segments.any(String::isBlank)) return@mapNotNull null
+        val queryIds = uri.rawQuery.orEmpty().split('&').filter { it.startsWith("i=") }
+            .map { it.removePrefix("i=") }
+        val id = when (segments[1]) {
+            "album" -> queryIds.singleOrNull()
+            "song" -> segments.last().removePrefix("id").takeIf { queryIds.isEmpty() }
+            else -> null
+        }
+        id?.takeIf(idPattern::matches)
+    }.distinct().take(4)
+}
+
+internal fun parseAmsMbArtworkEvidence(raw: String, mbid: String, entityType: String? = null): AmsMbArtworkEvidence? = runCatching {
     val row = Json.parseToJsonElement(raw).jsonObject
     if (!row.artString("id").equals(mbid, ignoreCase = true)) return null
     if ((row["video"] as? JsonPrimitive)?.booleanOrNull == true) return null
@@ -219,7 +248,16 @@ internal fun parseAmsMbArtworkEvidence(raw: String, mbid: String): AmsMbArtworkE
         (row["isrcs"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let(::normalizedRecordingIsrc) }.toSet(),
         row.artString("length")?.toLongOrNull()?.takeIf { it > 0 },
         releases.mapNotNull { it.artString("title")?.let(::artworkText) }.toSet(),
-        (releases.mapNotNull { artworkBarcode(it.artString("barcode")) } + listOfNotNull(artworkBarcode(row.artString("barcode")))).toSet())
+        (releases.mapNotNull { artworkBarcode(it.artString("barcode")) } + listOfNotNull(artworkBarcode(row.artString("barcode")))).toSet(),
+        linkedSongIds = if (entityType == "recording") amsLinkedSongIds(row.artRows("relations")) else emptyList(),
+        linkedAlbumIds = if (entityType == "release") {
+            val active = JsonArray(row.artRows("relations").filter {
+                (it["ended"] as? JsonPrimitive)?.booleanOrNull != true
+            })
+            com.music.aria.data.catalog.metadata.musicBrainzAppleReleaseAlbumIds(active)
+                .map(Long::toString).filter { it.length <= 12 }.take(4)
+        } else emptyList(),
+    )
 }.getOrNull()
 
 internal suspend fun readAmsMbArtworkEvidence(card: com.music.aria.data.model.ShelfItem): AmsMbArtworkEvidence? {
@@ -233,9 +271,9 @@ internal suspend fun readAmsMbArtworkEvidence(card: com.music.aria.data.model.Sh
         else -> return null
     }
     val inc = when (type) {
-        "recording" -> "isrcs+artist-credits+releases"
+        "recording" -> "isrcs+artist-credits+releases+url-rels"
         "release-group" -> "artist-credits+releases"
-        else -> "artist-credits"
+        else -> "artist-credits+url-rels"
     }
     val gate = ProviderRuntime.gateOrNull() ?: return null
     val ticket = gate.open(ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ) ?: return null
@@ -244,7 +282,7 @@ internal suspend fun readAmsMbArtworkEvidence(card: com.music.aria.data.model.Sh
     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
     catch (_: Exception) { return null }
     if (ProviderRuntime.gateOrNull() !== gate || !gate.accept(ticket)) return null
-    return parseAmsMbArtworkEvidence(raw, id)
+    return parseAmsMbArtworkEvidence(raw, id, type)
 }
 
 /** Strong evidence can bind different AMS editions of the same recording.

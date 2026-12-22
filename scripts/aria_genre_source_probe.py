@@ -79,8 +79,9 @@ def find_labs_ids(value):
     if isinstance(value,dict):
         result=[]
         for field,v in value.items():
-            if field in ("apple_music_id","apple_music_track_id","apple_id","track_id","trackId","apple_music_recording_id"):
+            if field in ("apple_music_id","apple_music_ids","apple_music_track_id","apple_music_track_ids","apple_track_ids","apple_id","track_id","trackId","apple_music_recording_id"):
                 if isinstance(v,(str,int)): result.append(v)
+                elif isinstance(v,list): result.extend(x for x in v if isinstance(x,(str,int)))
             elif isinstance(v,(dict,list)): result.extend(find_labs_ids(v))
         return result
     return []
