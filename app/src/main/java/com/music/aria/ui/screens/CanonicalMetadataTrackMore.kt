@@ -5,9 +5,9 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.playback.CanonicalCollectionIntent
-import com.music.aria.ui.components.CanonicalContextActionRows
+import com.music.aria.ui.components.CanonicalTrackContextMenu
 import com.music.aria.ui.components.ContextualActionId
-import com.music.aria.ui.components.contextualActions
+import com.music.aria.ui.components.trackMenuEntries
 
 /** Adapter for verified metadata-only recordings. Never infer playback capability. */
 @Composable
@@ -24,8 +24,8 @@ internal fun CanonicalMetadataRecordingHeldActions(
     val context = LocalContext.current.applicationContext
     fun play(intent: CanonicalCollectionIntent): (() -> Unit)? =
         onPlayback?.let { execute -> { onDismiss(); execute(intent) } }
-    CanonicalContextActionRows(
-        contextualActions(
+    CanonicalTrackContextMenu(
+        trackMenuEntries(
             ContextualActionId.PLAY to play(CanonicalCollectionIntent.PLAY_NOW),
             ContextualActionId.PLAY_NEXT to play(CanonicalCollectionIntent.ADD_NEXT),
             ContextualActionId.ADD_TO_QUEUE to play(CanonicalCollectionIntent.ADD_TO_QUEUE),

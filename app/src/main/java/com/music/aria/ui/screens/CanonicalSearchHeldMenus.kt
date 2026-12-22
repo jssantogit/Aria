@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import com.music.aria.sharedui.resources.Res
 import com.music.aria.sharedui.resources.apple_search_view_details
 import com.music.aria.ui.components.BrowseActionsSheet
+import com.music.aria.ui.components.CanonicalTrackContextMenu
+import com.music.aria.ui.components.catalogTrackMenuEntries
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.HeldContextMenu
 import com.music.aria.ui.components.HeldItem
@@ -128,7 +130,32 @@ internal fun CanonicalSearchHeldMenus(
                 return null
             return { onDismissCatalog(); execute(row, intent, shuffle) }
         }
-        BrowseActionsSheet(
+        if (row.kind == CanonicalSearchKind.RECORDING) {
+            CanonicalTrackContextMenu(
+                catalogTrackMenuEntries(
+                    onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW),
+                    onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT),
+                    onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE),
+                    onAddToPlaylist = if (verified) {
+                        { onDismissCatalog(); onAddCatalogToPlaylist(row) }
+                    } else null,
+                    onEditRating = if (verified) {
+                        { onDismissCatalog(); onRateCatalog(row) }
+                    } else null,
+                    openLabel = details,
+                    onOpen = { onDismissCatalog(); onOpenCatalog(row) },
+                    onShare = if (verified) {
+                        { onDismissCatalog(); onShareCatalog(row) }
+                    } else null,
+                    isPinned = catalogPins.any { it.browseId == route },
+                    onTogglePin = if (validCatalogMetadataPin(pin)) {
+                        { onDismissCatalog(); onPinCatalog(row) }
+                    } else null,
+                ),
+                compact = false,
+                scrollableMenu = true,
+            )
+        } else BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = route,
                 title = row.title,
@@ -137,10 +164,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
-            onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW) ?: albumAction(CanonicalCollectionIntent.PLAY_NOW, false),
+            onPlay = albumAction(CanonicalCollectionIntent.PLAY_NOW, false),
             onShuffle = albumAction(CanonicalCollectionIntent.PLAY_NOW, true),
-            onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT) ?: albumAction(CanonicalCollectionIntent.ADD_NEXT, false),
-            onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE) ?: albumAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
+            onPlayNext = albumAction(CanonicalCollectionIntent.ADD_NEXT, false),
+            onAddToQueue = albumAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
             onOpenLabel = details,
             onOpen = { onDismissCatalog(); onOpenCatalog(row) },
             onAddToPlaylist = if (verified && canonicalSearchHeldCanAddToPlaylist(row.kind)) {

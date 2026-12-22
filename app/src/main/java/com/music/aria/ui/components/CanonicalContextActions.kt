@@ -28,7 +28,7 @@ internal enum class ContextualActionId {
     ADD_TO_PLAYLIST, EDIT_RATING, SELECT, OPEN_ALBUM,
     REMOVE_TRACK, REMOVE_ALBUM, PIN, UNPIN, VIEW_MUSICBRAINZ,
     OPEN_ARTIST, FIND_ARTIST, SHARE, SHARE_LYRICS, ADD_TO_LIBRARY,
-    REMOVE_FROM_LIBRARY, REMOVE_FROM_PLAYLIST, START_RADIO,
+    REMOVE_FROM_LIBRARY, REMOVE_FROM_PLAYLIST, START_RADIO, OPEN_DETAILS,
 }
 
 internal data class ContextualAction(
@@ -93,6 +93,7 @@ internal fun CanonicalContextActionRow(
         ContextualActionId.REMOVE_FROM_LIBRARY -> stringResource(R.string.remove_from_library)
         ContextualActionId.REMOVE_FROM_PLAYLIST -> stringResource(R.string.remove_from_playlist)
         ContextualActionId.START_RADIO -> stringResource(R.string.start_radio)
+        ContextualActionId.OPEN_DETAILS -> stringResource(R.string.open)
     }
     val icon = iconOverride ?: when (id) {
         ContextualActionId.PLAY, ContextualActionId.PLAY_FROM_HERE -> Icons.Rounded.PlayArrow
@@ -112,6 +113,7 @@ internal fun CanonicalContextActionRow(
         ContextualActionId.ADD_TO_LIBRARY, ContextualActionId.REMOVE_FROM_LIBRARY -> Icons.Rounded.Add
         ContextualActionId.REMOVE_FROM_PLAYLIST -> Icons.Rounded.PlaylistRemove
         ContextualActionId.START_RADIO -> Icons.Rounded.Radio
+        ContextualActionId.OPEN_DETAILS -> AriaIcons.ChevronRight
     }
     if (compact) {
         NativeCompactMenuItem(label = label, icon = icon, enabled = enabled, onClick = onClick)

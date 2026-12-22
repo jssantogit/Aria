@@ -1,9 +1,9 @@
 package com.music.aria.ui.screens
 
 import androidx.compose.runtime.Composable
-import com.music.aria.ui.components.CanonicalContextActionRows
+import com.music.aria.ui.components.CanonicalTrackContextMenu
 import com.music.aria.ui.components.ContextualActionId
-import com.music.aria.ui.components.contextualActions
+import com.music.aria.ui.components.trackMenuEntries
 
 /** Local recent additions supply only library capabilities, never acquisition. */
 @Composable
@@ -15,8 +15,8 @@ internal fun CanonicalRecentHeldActions(
     onEditRating: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
-    CanonicalContextActionRows(
-        contextualActions(
+    CanonicalTrackContextMenu(
+        trackMenuEntries(
             ContextualActionId.PLAY_NEXT to onPlayNext,
             ContextualActionId.ADD_TO_QUEUE to onQueue,
             ContextualActionId.ADD_TO_PLAYLIST to onAddToPlaylist,

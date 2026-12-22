@@ -77,9 +77,9 @@ import com.music.aria.data.catalog.CanonicalRecordingReleaseGroupLinkRow
 import com.music.aria.data.catalog.CatalogReleaseGroupEntity
 import com.music.aria.playback.CanonicalCollectionIntentPlanner
 import com.music.aria.ui.components.PAGE_GUTTER
-import com.music.aria.ui.components.CanonicalContextActionRows
+import com.music.aria.ui.components.CanonicalTrackContextMenu
 import com.music.aria.ui.components.ContextualActionId
-import com.music.aria.ui.components.contextualActions
+import com.music.aria.ui.components.trackMenuEntries
 import com.music.aria.ui.components.HeldContextMenu
 import com.music.aria.ui.components.HeldItem
 import com.music.aria.ui.components.LongPressOrigin
@@ -562,8 +562,8 @@ internal fun CanonicalPlaylistHeldTrackActions(
 ) {
         fun dismissThen(callback: (() -> Unit)?): (() -> Unit)? =
         callback?.let { execute -> { onDismiss(); execute() } }
-    CanonicalContextActionRows(
-        contextualActions(
+    CanonicalTrackContextMenu(
+        trackMenuEntries(
             ContextualActionId.PLAY_FROM_HERE to dismissThen(onPlay),
             ContextualActionId.PLAY_NEXT to dismissThen(onPlayNext),
             ContextualActionId.ADD_TO_QUEUE to dismissThen(onAddToQueue),

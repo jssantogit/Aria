@@ -211,109 +211,65 @@ fun SongActionsSheet(
     val artistAction = onOpenSourceOwnedArtist ?: onOpenAppleArtist
         ?: verifiedLegacyPlayerArtistBrowseId(song.artistId)?.let { id -> { onOpenArtist(id) } }
 
-    val rows: @Composable ColumnScope.() -> Unit = {
+    val playerPlaylistLabel = stringResource(R.string.apple_player_add_to_playlist)
+    val playerShareLabel = stringResource(R.string.apple_player_share_song)
+    val entries = buildList<TrackMenuEntry> {
+        fun appendAction(id: ContextualActionId, execute: (() -> Unit)?) {
+            execute?.let { add(TrackMenuEntry.Action(id, it)) }
+        }
         if (appleQueuePlayerMenu) {
-            // Only approved actions; preserve order and player-specific presentation.
             for (action in APPLE_PLAYER_MENU_ACTIONS) {
                 when (action) {
-                    ApplePlayerMenuAction.LIBRARY -> CanonicalContextActionRow(
+                    ApplePlayerMenuAction.LIBRARY -> add(TrackMenuEntry.Action(
                         if (alreadyPinned) ContextualActionId.REMOVE_FROM_LIBRARY else ContextualActionId.ADD_TO_LIBRARY,
-                        accent = palette.accent,
-                        enabled = onPinToLibrary != null,
-                        onClick = { onPinToLibrary?.invoke() },
-                    )
-                    ApplePlayerMenuAction.PLAYLIST -> CanonicalContextActionRow(
-                        ContextualActionId.ADD_TO_PLAYLIST,
-                        labelOverride = stringResource(R.string.apple_player_add_to_playlist),
-                        iconOverride = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        accent = palette.accent,
-                        onClick = onAddToPlaylist,
-                    )
-                    ApplePlayerMenuAction.SHARE_SONG -> onShare?.let { share ->
-                        CanonicalContextActionRow(
-                            ContextualActionId.SHARE,
-                            labelOverride = stringResource(R.string.apple_player_share_song),
-                            accent = palette.accent,
-                            onClick = share,
-                        )
+                        execute = { onPinToLibrary?.invoke() }, enabled = onPinToLibrary != null,
+                    ))
+                    ApplePlayerMenuAction.PLAYLIST -> add(TrackMenuEntry.Action(
+                        ContextualActionId.ADD_TO_PLAYLIST, onAddToPlaylist,
+                        label = playerPlaylistLabel, icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    ))
+                    ApplePlayerMenuAction.SHARE_SONG -> onShare?.let {
+                        add(TrackMenuEntry.Action(ContextualActionId.SHARE, it, label = playerShareLabel))
                     }
-                    ApplePlayerMenuAction.SHARE_LYRICS -> CanonicalContextActionRow(
-                        ContextualActionId.SHARE_LYRICS,
-                        accent = palette.accent,
+                    ApplePlayerMenuAction.SHARE_LYRICS -> add(TrackMenuEntry.Action(
+                        ContextualActionId.SHARE_LYRICS, execute = { onShareLyrics?.invoke() },
                         enabled = onShareLyrics != null,
-                        onClick = { onShareLyrics?.invoke() },
-                    )
-                    ApplePlayerMenuAction.PLAY_NEXT -> CanonicalContextActionRow(
-                        ContextualActionId.PLAY_NEXT, accent = palette.accent, onClick = onPlayNext,
-                    )
-                    ApplePlayerMenuAction.ADD_TO_QUEUE -> CanonicalContextActionRow(
-                        ContextualActionId.ADD_TO_QUEUE, accent = palette.accent, onClick = onAddToQueue,
-                    )
+                    ))
+                    ApplePlayerMenuAction.PLAY_NEXT -> appendAction(ContextualActionId.PLAY_NEXT, onPlayNext)
+                    ApplePlayerMenuAction.ADD_TO_QUEUE -> appendAction(ContextualActionId.ADD_TO_QUEUE, onAddToQueue)
                 }
             }
         } else {
             if (signedIn && !isOffline) {
-                CanonicalContextActionRow(
-                    ContextualActionId.ADD_TO_PLAYLIST, accent = palette.accent, onClick = onAddToPlaylist,
-                )
-                onRemoveFromPlaylist?.let {
-                    CanonicalContextActionRow(
-                        ContextualActionId.REMOVE_FROM_PLAYLIST, accent = palette.accent, onClick = it,
-                    )
-                }
-                GroupSeparator(palette)
+                appendAction(ContextualActionId.ADD_TO_PLAYLIST, onAddToPlaylist)
+                appendAction(ContextualActionId.REMOVE_FROM_PLAYLIST, onRemoveFromPlaylist)
+                add(TrackMenuEntry.Content { GroupSeparator(palette) })
             }
-
-            canonicalRatingContent?.invoke()
-            DownloadRow(song, palette, isOffline, onDownload)
-            WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
-            CanonicalContextActionRow(
-                ContextualActionId.START_RADIO, accent = palette.accent, onClick = onStartRadio,
-            )
-            CanonicalContextActionRow(
-                ContextualActionId.PLAY_NEXT, accent = palette.accent, onClick = onPlayNext,
-            )
-            CanonicalContextActionRow(
-                ContextualActionId.ADD_TO_QUEUE, accent = palette.accent, onClick = onAddToQueue,
-            )
-        }
-
-        // Both presentations use the same identity resolution. Only their order
-        // and unresolved-link presentation differ.
-        if (!appleQueuePlayerMenu) {
+            canonicalRatingContent?.let { add(TrackMenuEntry.Content(it)) }
+            add(TrackMenuEntry.Content { DownloadRow(song, palette, isOffline, onDownload) })
+            add(TrackMenuEntry.Content { WebDavUploadRow(song, palette, isOffline, onUploadToWebDav) })
+            appendAction(ContextualActionId.START_RADIO, onStartRadio)
+            appendAction(ContextualActionId.PLAY_NEXT, onPlayNext)
+            appendAction(ContextualActionId.ADD_TO_QUEUE, onAddToQueue)
             when {
-                albumAction != null -> CanonicalContextActionRow(
-                    ContextualActionId.OPEN_ALBUM, accent = palette.accent, onClick = albumAction,
-                )
-                resolvingLinks -> LoadingActionRow(
-                    Icons.Rounded.Album, stringResource(R.string.open_album), palette,
-                )
+                albumAction != null -> appendAction(ContextualActionId.OPEN_ALBUM, albumAction)
+                resolvingLinks -> add(TrackMenuEntry.Content {
+                    LoadingActionRow(Icons.Rounded.Album, stringResource(R.string.open_album), palette)
+                })
             }
         }
         when {
-            artistAction != null -> CanonicalContextActionRow(
-                ContextualActionId.OPEN_ARTIST, accent = palette.accent, onClick = artistAction,
-            )
-            !appleQueuePlayerMenu && resolvingLinks -> LoadingActionRow(
-                Icons.Rounded.Person, stringResource(R.string.open_artist), palette,
-            )
-            onFindArtist != null -> CanonicalContextActionRow(
-                ContextualActionId.FIND_ARTIST, accent = palette.accent, onClick = onFindArtist,
-            )
+            artistAction != null -> appendAction(ContextualActionId.OPEN_ARTIST, artistAction)
+            !appleQueuePlayerMenu && resolvingLinks -> add(TrackMenuEntry.Content {
+                LoadingActionRow(Icons.Rounded.Person, stringResource(R.string.open_artist), palette)
+            })
+            else -> appendAction(ContextualActionId.FIND_ARTIST, onFindArtist)
         }
-        if (appleQueuePlayerMenu) {
-            albumAction?.let {
-                CanonicalContextActionRow(
-                    ContextualActionId.OPEN_ALBUM, accent = palette.accent, onClick = it,
-                )
-            }
-        } else {
-            onShare?.let {
-                CanonicalContextActionRow(
-                    ContextualActionId.SHARE, accent = palette.accent, onClick = it,
-                )
-            }
-        }
+        if (appleQueuePlayerMenu) appendAction(ContextualActionId.OPEN_ALBUM, albumAction)
+        else appendAction(ContextualActionId.SHARE, onShare)
+    }
+    val rows: @Composable ColumnScope.() -> Unit = {
+        CanonicalTrackContextMenu(entries, compact = false, accent = palette.accent)
     }
 
     if (menu) {
