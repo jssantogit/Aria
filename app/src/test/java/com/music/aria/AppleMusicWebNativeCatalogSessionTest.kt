@@ -338,4 +338,20 @@ class AppleMusicWebNativeCatalogSessionTest {
             emptyList(),alternate,covers).isEmpty())
     }
 
+    @Test fun genreArtworkSearchRequiresExactSourceStyleAndMarket() {
+        val category = com.music.aria.ui.CanonicalExploreGenre("death metal", "Death Metal", "metal")
+        val url = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val item = AppleMusicWebItem("123",AppleMusicWebKind.ALBUM,"br","Album",
+            artworkUrl=url,genreNames=listOf("Death Metal"))
+        fun cover(vararg rows: AppleMusicWebItem) =
+            com.music.aria.ui.amsGenreSearchArtwork(category,rows.toList(),"br",AppleMusicWebKind.ALBUM)
+        assertNotNull(cover(item))
+        assertNull(cover(item.copy(genreNames=listOf("Metal"))))
+        assertNull(cover(item.copy(storefront="us")))
+        assertNull(cover(item.copy(artworkUrl="https://evil.example/cover.jpg")))
+        assertNull(cover(item,item.copy(genreNames=listOf("Metal"))))
+        val uncovered = com.music.aria.ui.CanonicalExploreGenre("brega calypso","Brega Calypso","brega")
+        assertNotNull(com.music.aria.ui.amsGenreSearchArtwork(uncovered,
+            listOf(item.copy(genreNames=listOf("Brega Calypso"))),"br",AppleMusicWebKind.ALBUM))
+    }
 }
