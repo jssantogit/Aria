@@ -7,6 +7,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.ui.components.CanonicalTrackContextMenu
 import com.music.aria.ui.components.ContextualActionId
+import com.music.aria.ui.components.TrackMenuEntry
+import com.music.aria.ui.icons.PlaylistEditorIcons
 import com.music.aria.ui.components.trackMenuEntries
 
 /** Adapter for verified metadata-only recordings. Never infer playback capability. */
@@ -29,8 +31,13 @@ internal fun CanonicalMetadataRecordingHeldActions(
             ContextualActionId.PLAY to play(CanonicalCollectionIntent.PLAY_NOW),
             ContextualActionId.PLAY_NEXT to play(CanonicalCollectionIntent.ADD_NEXT),
             ContextualActionId.ADD_TO_QUEUE to play(CanonicalCollectionIntent.ADD_TO_QUEUE),
+        ) + TrackMenuEntry.Action(
+            ContextualActionId.EDIT_RATING,
+            execute = { onDismiss(); onRate(recordingId) },
+            label = "Avaliar faixa",
+            icon = PlaylistEditorIcons.RatingPlain,
+        ) + trackMenuEntries(
             ContextualActionId.ADD_TO_PLAYLIST to { onDismiss(); onAddToPlaylist(recordingId, title, artist) },
-            ContextualActionId.EDIT_RATING to { onDismiss(); onRate(recordingId) },
             ContextualActionId.VIEW_MUSICBRAINZ to catalogSourceViewAction(
                 "https://musicbrainz.org/recording/$recordingId",
                 isCurrent = { true }, onDismiss = onDismiss,
