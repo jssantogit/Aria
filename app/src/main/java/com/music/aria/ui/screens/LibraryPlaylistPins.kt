@@ -3,7 +3,6 @@ package com.music.aria.ui.screens
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -34,12 +33,8 @@ internal fun validLibraryPlaylistPin(pin: LibraryPlaylistPin): Boolean =
 internal fun toggleLibraryPlaylistPin(
     current: List<LibraryPlaylistPin>,
     target: LibraryPlaylistPin,
-): List<LibraryPlaylistPin> {
-    if (!validLibraryPlaylistPin(target)) return current
-    val distinct = current.distinctBy(LibraryPlaylistPin::id)
-    return if (distinct.any { it.id == target.id }) distinct.filterNot { it.id == target.id }
-    else if (distinct.size >= 100) distinct else distinct + target
-}
+): List<LibraryPlaylistPin> =
+    toggleTypedLibraryPin(current, target, LibraryPlaylistPin::id, ::validLibraryPlaylistPin)
 
 /** A title changes presentation only; a playlist pin never receives a new ID. */
 internal fun renameLibraryPlaylistPin(
@@ -55,32 +50,21 @@ internal fun renameLibraryPlaylistPin(
 }
 
 internal fun encodeLibraryPlaylistPins(pins: List<LibraryPlaylistPin>): String =
-    JSONArray().apply {
-        pins.asSequence().filter(::validLibraryPlaylistPin)
-            .distinctBy(LibraryPlaylistPin::id).take(100).forEach { pin ->
-                put(JSONObject().apply {
-                    put("id", pin.id)
-                    put("title", pin.title)
-                    if (pin.creator.isNotBlank()) put("creator", pin.creator)
-                })
-            }
-    }.toString()
+    encodeTypedLibraryPins(pins, LibraryPlaylistPin::id, ::validLibraryPlaylistPin) { pin ->
+        JSONObject().apply {
+            put("id", pin.id)
+            put("title", pin.title)
+            if (pin.creator.isNotBlank()) put("creator", pin.creator)
+        }
+    }
 
-internal fun decodeLibraryPlaylistPins(raw: String?): List<LibraryPlaylistPin> {
-    val list = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    val output = ArrayList<LibraryPlaylistPin>()
-    val ids = HashSet<String>()
-    for (i in 0 until minOf(list.length(), 300)) {
-        val value = list.optJSONObject(i) ?: continue
-        val pin = LibraryPlaylistPin(
+internal fun decodeLibraryPlaylistPins(raw: String?): List<LibraryPlaylistPin> =
+    decodeTypedLibraryPins(raw, LibraryPlaylistPin::id, ::validLibraryPlaylistPin) { value ->
+        LibraryPlaylistPin(
             value.optString("id"), value.optString("title"),
             value.optString("creator"),
         )
-        if (validLibraryPlaylistPin(pin) && ids.add(pin.id)) output += pin
-        if (output.size == 100) break
     }
-    return output
-}
 
 internal class LibraryPlaylistPinRepository(private val preferences: SharedPreferences) {
     val pins = MutableStateFlow(decodeLibraryPlaylistPins(preferences.getString(KEY, null)))
