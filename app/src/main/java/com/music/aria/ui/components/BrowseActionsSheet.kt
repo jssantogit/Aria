@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -304,25 +298,24 @@ fun BrowseActionsSheet(
                 )
             }
             onOpenAlbum?.let {
-                ActionRow(
-                    Icons.Rounded.Album,
-                    "Abrir álbum",
-                    onClick = it,
-                )
+                CanonicalContextActionRow(ContextualActionId.OPEN_ALBUM, onClick = it)
             }
             onShare?.let {
-                ActionRow(Icons.Rounded.Share,
-                    shareLabel ?: stringResource(R.string.share), onClick = it)
+                CanonicalContextActionRow(ContextualActionId.SHARE, labelOverride = shareLabel, onClick = it)
             }
             onTogglePin?.let {
-                ActionRow(
-                    AriaIcons.Pin,
-                    stringResource(if (isPinned) R.string.unpin else R.string.pin),
+                CanonicalContextActionRow(
+                    if (isPinned) ContextualActionId.UNPIN else ContextualActionId.PIN,
                     onClick = it,
                 )
             }
             onViewSource?.let { open ->
-                ActionRow(PlaylistEditorIcons.Globe, viewSourceLabel, onClick = open)
+                CanonicalContextActionRow(
+                    ContextualActionId.VIEW_MUSICBRAINZ,
+                    labelOverride = viewSourceLabel,
+                    iconOverride = PlaylistEditorIcons.Globe,
+                    onClick = open,
+                )
             }
             if (onRename != null) {
                 ActionRow(PlaylistEditorIcons.Edit, stringResource(R.string.rename)) {

@@ -37,4 +37,21 @@ class CanonicalContextActionsTest {
         contextualActions(ContextualActionId.PLAY to {},
             ContextualActionId.PLAY to {})
     }
+
+    @Test fun albumNavigationPrefersExplicitPlayerThenSourceThenVerifiedRoute() {
+        val calls = mutableListOf<String>()
+        val player: () -> Unit = { calls.add("player") }
+        val source: () -> Unit = { calls.add("source") }
+        val canonical: (String) -> Unit = { calls.add("canonical:$it") }
+        val legacy: (String) -> Unit = { calls.add("legacy:$it") }
+        resolveTrackAlbumAction(player, source, "release", canonical, "album", legacy)?.invoke()
+        resolveTrackAlbumAction(null, source, "release", canonical, "album", legacy)?.invoke()
+        resolveTrackAlbumAction(null, null, "release", canonical, "album", legacy)?.invoke()
+        resolveTrackAlbumAction(null, null, "release", null, "album", legacy)?.invoke()
+        assertEquals(listOf("player", "source", "canonical:release", "legacy:album"), calls)
+    }
+
+    @Test fun verifiedAlbumWithoutHandlerDoesNotExposeDeadAction() {
+        assertEquals(null, resolveTrackAlbumAction(null, null, "release", null, null) {})
+    }
 }
