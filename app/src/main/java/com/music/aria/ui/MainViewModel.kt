@@ -847,8 +847,61 @@ data class MusicBrainzGenreDiscoverySession(
             appleMusicWebNativeCatalog::home, appleMusicWebNativeCatalog::genre,
             readNext = appleMusicWebNativeCatalog::nextEditorial,
             readTaxonomy = appleMusicWebNativeCatalog::nativeGenreDirectory,
-            readGenreArtwork = appleMusicWebNativeCatalog::genreArtwork)
+            readGenreArtwork = ::readAmsIndexEnrichedGenreArtwork)
     }
+    /** MusicBrainz supplies verified genre membership; AMS supplies the portrait/cover.
+     * Independent short-lived index read: never changes the active community shelf route. */
+    private suspend fun readAmsIndexEnrichedGenreArtwork(category: CanonicalExploreGenre): ProviderCallResult<String?> {
+        val direct = appleMusicWebNativeCatalog.genreArtwork(category)
+        if (direct == ProviderCallResult.Denied) return ProviderCallResult.Denied
+        if (direct == ProviderCallResult.Stale) return ProviderCallResult.Stale
+        if (direct is ProviderCallResult.Failed) return direct
+        val native = (direct as? ProviderCallResult.Success)?.value
+        if (native?.portrait == true) return ProviderCallResult.Success(native.url)
+        val gate = ProviderRuntime.gateOrNull() ?: return ProviderCallResult.Success(native?.url)
+        val lease = ProviderReadLease.acquire(gate, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+        ) + musicBrainzIndexGenreDiscoveryCapabilities()) ?: return ProviderCallResult.Success(native?.url)
+        val label = musicBrainzGenreQuery(category.tag)?.trim()?.lowercase(java.util.Locale.ROOT)
+            ?: return ProviderCallResult.Success(native?.url)
+        val mbid = com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(category.tag)?.let {
+            runCatching { java.util.UUID.fromString(it) }.getOrNull()
+        }
+        fun authorized() = ProviderRuntime.gateOrNull() === gate && lease.isCurrent()
+        val session = MusicBrainzIndexCatalogSession()
+        session.setVisibleRoute(category.tag)
+        try {
+            val resolution = kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                session.refresh(category.tag,label,mbid,0L,::authorized)
+            } ?: session.currentResolutionForAction(category.tag)
+            if (!authorized()) return ProviderCallResult.Stale
+            val candidates = resolution?.candidates.orEmpty().take(6)
+            for (candidate in candidates.distinctBy { it.candidate.orderedArtistMbids.firstOrNull() }.take(4)) {
+                if (!authorized()) return ProviderCallResult.Stale
+                val artistId = candidate.candidate.orderedArtistMbids.singleOrNull() ?: continue
+                val card = ShelfItem(candidate.artistDisplay,"",null,null,"catalog:ARTIST:$artistId")
+                val result = appleMusicWebNativeCatalog.supplementalShelfArtwork(card)
+                if (result is ProviderCallResult.Success && result.value != null)
+                    return ProviderCallResult.Success(result.value)
+            }
+            if (native != null) return ProviderCallResult.Success(native.url)
+            for (candidate in candidates.take(3)) {
+                if (!authorized()) return ProviderCallResult.Stale
+                val card = ShelfItem(candidate.title,candidate.artistDisplay,null,null,
+                    "catalog:RECORDING:${candidate.candidate.recordingMbid}",
+                    recordingArtworkReleaseMbid = candidate.officialAudioRelease.toString())
+                val result = appleMusicWebNativeCatalog.supplementalShelfArtwork(card)
+                if (result is ProviderCallResult.Success && result.value != null)
+                    return ProviderCallResult.Success(result.value)
+            }
+            return ProviderCallResult.Success(null)
+        } finally {
+            session.clearVisibleRoute(category.tag)
+        }
+    }
+
     internal fun loadAmsHomeEditorial(force: Boolean = false) {
         if (isCanonicalDiscoverySelected()) appleMusicWebEditorialUi.loadHome(force)
     }
