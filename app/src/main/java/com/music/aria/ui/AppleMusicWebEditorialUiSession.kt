@@ -253,6 +253,8 @@ internal class AppleMusicWebEditorialUiSession(
         val owner: ProviderPolicyGate, val lease: ProviderReadLease,
         val started: Long, val job: Job,
         val completeLanding: Boolean = false,
+        // Age of published proof is independent of the last retry attempt.
+        val snapshotStarted: Long = started,
     )
     private val reads = mutableMapOf<String?, Read>()
     private var taxonomyRead: Read? = null
@@ -607,8 +609,9 @@ internal class AppleMusicWebEditorialUiSession(
         // Incomplete cold starts remain displayable, but use a short retry
         // window instead of claiming a complete fifteen-minute landing.
         if (!force && prior != null &&
-            (prior.job.isActive || started - prior.started in 0L until
-                (if (prior.completeLanding) 15L * 60L * 1000L else 30_000L))) {
+            (prior.job.isActive || (if (prior.completeLanding)
+                started - prior.snapshotStarted in 0L until 15L * 60L * 1000L
+            else started - prior.started in 0L until 30_000L))) {
             observation?.event("dispatch", if (prior.job.isActive) "already_running" else "fresh_snapshot_reused")
             return
         }
@@ -618,8 +621,8 @@ internal class AppleMusicWebEditorialUiSession(
         val previous = (if (tag == null) _state.value.home else _state.value.genres[tag])
             as? UiState.Success<List<HomeShelf>>
         val retained = previous?.takeIf {
-            prior != null && prior.completeLanding && prior.owner === owner && prior.lease.isCurrent() &&
-                started - prior.started in 0L until 15L * 60L * 1000L
+            it.data.isNotEmpty() && prior != null && prior.owner === owner && prior.lease.isCurrent() &&
+                started - prior.snapshotStarted in 0L until 15L * 60L * 1000L
         }
         val retainedPaging = if (retained != null)
             _state.value.paging[tag]?.copy(loading=false, activeRequest=null, queuedRoles=emptySet()) else null
@@ -653,11 +656,11 @@ internal class AppleMusicWebEditorialUiSession(
             // A nonempty partial response still cannot establish that missing
             // modules disappeared or that the previous cursor was exhausted.
             if (outcome !is AppleMusicWebOutcome.Complete && retained != null && prior != null &&
-                now() - prior.started in 0L until 15L * 60L * 1000L) {
+                now() - prior.snapshotStarted in 0L until 15L * 60L * 1000L) {
                 observation?.event("publication", "retained_previous_snapshot")
                 // Failure must not extend the old snapshot's age or consume its
                 // cursors. Explicit contradictions still remove old cards.
-                reads[tag]?.let { reads[tag] = it.copy(started=prior.started,completeLanding=true) }
+                reads[tag]?.let { reads[tag] = it.copy(snapshotStarted=prior.snapshotStarted,completeLanding=prior.completeLanding) }
                 val rejected = (outcome as? AppleMusicWebOutcome.Partial)?.value?.rejectedIds.orEmpty()
                 publishContinuation(tag,retained.data,(retainedPaging ?: AmsEditorialPaging()).let {
                     it.copy(rejectedIds=it.rejectedIds + rejected,failed=true)
