@@ -349,6 +349,21 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(artistArt,com.music.aria.ui.amsExploreGenreCoverMap(mapOf("metal" to shelves), artistsOnly=true)["metal"])
     }
 
+    @Test fun recordingMbidEvidenceAcceptsEquivalentIsrcAcrossEditions() {
+        val mbid = "b2df2a25-7994-4b77-a5f4-bbeb4cb89788"
+        val json = """{"id":"$mbid","title":"Orion","length":508000,"isrcs":["USEE18600033"],
+            "artist-credit":[{"name":"Metallica"}],"releases":[{"title":"Master of Puppets","status":"Official"}]}"""
+        val evidence = requireNotNull(com.music.aria.ui.parseAmsMbArtworkEvidence(json,mbid))
+        val row = AppleMusicWebItem("123",AppleMusicWebKind.SONG,"br","Orion",
+            artistName="Metallica",isrc="USEE18600033",durationMillis=508100,albumName="Master of Puppets")
+        val compilation = row.copy(id="456",albumName="Compilation")
+        val wrong = row.copy(id="789",isrc="USEE18600034")
+        val found = com.music.aria.ui.amsIdentityArtworkRows(evidence,listOf(compilation,wrong,row),AppleMusicWebKind.SONG)
+        assertEquals(listOf("123","456"),found.map { it.id })
+        assertTrue(com.music.aria.ui.amsIdentityArtworkRows(evidence,listOf(wrong),AppleMusicWebKind.SONG).isEmpty())
+        assertNull(com.music.aria.ui.parseAmsMbArtworkEvidence(json,"wrong"))
+    }
+
     @Test fun supplementRequiresExactCreditAndUnambiguousArt() {
         val card = com.music.aria.data.model.ShelfItem("Release","Artist",null,null,"catalog:RELEASE_GROUP:abc")
         val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
