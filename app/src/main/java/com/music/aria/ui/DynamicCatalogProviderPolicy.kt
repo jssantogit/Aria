@@ -9,6 +9,10 @@ import com.music.aria.data.providers.ProviderCapability
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withPermit
 import com.music.aria.data.catalog.provider.applemusicweb.*
+import kotlinx.serialization.json.*
+import com.music.aria.data.catalog.metadata.MusicBrainzClient
+import com.music.aria.data.catalog.metadata.normalizedRecordingIsrc
+import com.music.aria.data.catalog.metadata.safeAppleArtwork
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 
@@ -141,4 +145,100 @@ internal fun rememberAmsSupplementalShelfArtwork(
             image
         }
     }
+}
+
+internal data class AmsCategoryArtwork(val url: String, val portrait: Boolean)
+
+/** Verified MB metadata for artwork matching; source routes and actions remain MB. */
+internal data class AmsMbArtworkEvidence(
+    val title: String, val credit: String, val isrcs: Set<String>,
+    val durationMs: Long?, val releaseTitles: Set<String>, val barcodes: Set<String>,
+)
+
+private fun JsonObject.artString(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.artRows(key: String): List<JsonObject> =
+    (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+private fun artworkText(value: String?) = java.text.Normalizer.normalize(value.orEmpty().trim(),
+    java.text.Normalizer.Form.NFKC).lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
+private fun artworkReleaseTitle(value: String?) = artworkText(value).replace(Regex("""\s+-\s+(single|ep)$"""), "")
+private fun artworkBarcode(value: String?) = value?.trim()?.takeIf {
+    it.length in 8..14 && it.all(Char::isDigit)
+}?.trimStart('0')?.takeIf { it.isNotEmpty() }
+
+internal fun parseAmsMbArtworkEvidence(raw: String, mbid: String): AmsMbArtworkEvidence? = runCatching {
+    val row = Json.parseToJsonElement(raw).jsonObject
+    if (!row.artString("id").equals(mbid, ignoreCase = true)) return null
+    if ((row["video"] as? JsonPrimitive)?.booleanOrNull == true) return null
+    val title = row.artString("title")?.takeIf { it.isNotBlank() } ?: return null
+    val credit = row.artRows("artist-credit").joinToString("") { c ->
+        (c.artString("name") ?: (c["artist"] as? JsonObject)?.artString("name").orEmpty()) +
+            c.artString("joinphrase").orEmpty()
+    }.trim()
+    if (credit.isBlank()) return null
+    val releases = row.artRows("releases").filter { it.artString("status").equals("Official", true) }
+    AmsMbArtworkEvidence(title, credit,
+        (row["isrcs"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let(::normalizedRecordingIsrc) }.toSet(),
+        row.artString("length")?.toLongOrNull()?.takeIf { it > 0 },
+        releases.mapNotNull { it.artString("title")?.let(::artworkText) }.toSet(),
+        (releases.mapNotNull { artworkBarcode(it.artString("barcode")) } + listOfNotNull(artworkBarcode(row.artString("barcode")))).toSet())
+}.getOrNull()
+
+internal suspend fun readAmsMbArtworkEvidence(card: com.music.aria.data.model.ShelfItem): AmsMbArtworkEvidence? {
+    val route = card.browseId.orEmpty().split(':')
+    if (route.size != 3 || route[0] != "catalog") return null
+    val id = runCatching { java.util.UUID.fromString(route[2]).toString() }.getOrNull() ?: return null
+    val type = when (route[1]) {
+        "RECORDING" -> "recording"
+        "RELEASE" -> "release"
+        "RELEASE_GROUP" -> "release-group"
+        else -> return null
+    }
+    val inc = when (type) {
+        "recording" -> "isrcs+artist-credits+releases"
+        "release-group" -> "artist-credits+releases"
+        else -> "artist-credits"
+    }
+    val gate = ProviderRuntime.gateOrNull() ?: return null
+    val ticket = gate.open(ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ) ?: return null
+    val raw = try { MusicBrainzClient().get("$type/$id", mapOf("fmt" to "json", "inc" to inc),
+        capability = ProviderCapability.IDENTITY) }
+    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+    catch (_: Exception) { return null }
+    if (ProviderRuntime.gateOrNull() !== gate || !gate.accept(ticket)) return null
+    return parseAmsMbArtworkEvidence(raw, id)
+}
+
+/** Strong evidence can bind different AMS editions of the same recording.
+ * Without ISRC/UPC, preserve the existing strict ambiguity fence. */
+internal fun amsIdentityArtworkRows(
+    evidence: AmsMbArtworkEvidence, rows: List<AppleMusicWebItem>, kind: AppleMusicWebKind,
+): List<AppleMusicWebItem> {
+    val candidates = rows.filter { row ->
+        row.kind == kind && row.storefront == "br" &&
+            (if (kind == AppleMusicWebKind.ALBUM) artworkReleaseTitle(row.title) == artworkReleaseTitle(evidence.title)
+                else artworkText(row.title) == artworkText(evidence.title)) &&
+            artworkText(row.artistName) == artworkText(evidence.credit) &&
+            if (kind == AppleMusicWebKind.SONG) amsSongStorefront(row.scopedId) == "br"
+            else AppleMusicWebNativeRoute.parse(row.scopedId)?.kind == kind
+    }.groupBy { it.scopedId }.values.mapNotNull { group -> group.distinct().singleOrNull() }
+    val strong = when (kind) {
+        AppleMusicWebKind.SONG -> candidates.filter { row ->
+            normalizedRecordingIsrc(row.isrc.orEmpty()) in evidence.isrcs &&
+                (evidence.durationMs == null || row.durationMillis == null ||
+                    kotlin.math.abs(evidence.durationMs - row.durationMillis) <= 3000)
+        }
+        AppleMusicWebKind.ALBUM -> candidates.filter { artworkBarcode(it.upc) in evidence.barcodes }
+        else -> emptyList()
+    }
+    if (strong.isNotEmpty()) return strong.sortedWith(
+        compareByDescending<AppleMusicWebItem> { artworkText(it.albumName) in evidence.releaseTitles }
+            .thenBy { it.releaseDate.orEmpty().ifBlank { "9999" } }.thenBy { it.id })
+    if (kind == AppleMusicWebKind.SONG && evidence.isrcs.isNotEmpty() ||
+        kind == AppleMusicWebKind.ALBUM && evidence.barcodes.isNotEmpty()) return emptyList()
+    // With no identifier available, require identical credit and duration for
+    // recordings, or exactly one release result. Never pick an arbitrary name hit.
+    val fallback = if (kind == AppleMusicWebKind.SONG && evidence.durationMs != null)
+        candidates.filter { it.durationMillis != null && kotlin.math.abs(evidence.durationMs - it.durationMillis) <= 2000 }
+    else candidates
+    return fallback.takeIf { it.size == 1 }.orEmpty()
 }
