@@ -239,7 +239,6 @@ import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.DownloadManagerSheet
-import com.music.aria.ui.components.PlaylistPickerSheet
 import com.music.aria.ui.components.ReorderPlaylistSheet
 import com.music.aria.ui.components.LongPressOrigin
 import com.music.aria.ui.components.SongActionsPresentation
@@ -269,9 +268,6 @@ import com.music.aria.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.aria.ui.components.AppleMusicBottomBar
 import com.music.aria.ui.components.AppleMusicMiniPlayer
 import com.music.aria.ui.components.AppleMusicChromeMotion
-import com.music.aria.ui.components.FloatingBottomBar
-import com.music.aria.ui.components.GlassNavBar
-import com.music.aria.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.aria.ui.components.FrostedTopBar
 import com.music.aria.ui.components.NativeToolbarIconButton
 import com.music.aria.ui.components.nativeCompactMenuLiftShadow
@@ -288,7 +284,6 @@ import com.music.aria.data.sources.SourceKind
 import com.music.aria.data.sources.SourceRegistry
 import com.music.aria.ui.shouldHandleExplicitLegacyYoutubeLink
 import com.music.aria.ui.components.ListenBrainzTokenAlert
-import com.music.aria.ui.components.MiniPlayer
 import com.music.aria.ui.components.QueueActionNotice
 import com.music.aria.ui.components.QueueActionNoticeHost
 import com.music.aria.ui.components.TopBarAccountButton
@@ -893,10 +888,6 @@ private fun AriaApp(
     // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
-    // What folds [GlassNavBar] between its expanded and inline shapes. Held here
-    // rather than inside the bar because the page's scroll is what drives it,
-    // and the page is a sibling of the bar rather than a child.
-    val navBarScroll = rememberFloatingTabBarScrollConnection()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     /**
      * Whether the player's sheet is up. The player is always a full-screen
@@ -4470,10 +4461,6 @@ private fun AriaApp(
                                             Modifier
                                         },
                                     )
-                                    // Every page's scroll passes through here, so
-                                    // the glass bar collapses on all of them
-                                    // without each one having to know about it.
-                                    .nestedScroll(navBarScroll)
                             } else {
                                 Modifier
                             },

@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.dp
 import com.music.aria.data.model.Song
 import com.music.aria.ui.components.BottomFadeScrim
 import com.music.aria.ui.components.BottomTab
-import com.music.aria.ui.components.FloatingBottomBar
+import com.music.aria.ui.components.AppleMusicBottomBar
 import com.music.aria.ui.components.FrostedTopBar
-import com.music.aria.ui.components.MiniPlayer
+import com.music.aria.ui.components.AppleMusicMiniPlayer
 import com.music.aria.ui.components.TopFadeBlur
 import com.music.aria.ui.components.TopBarBlur
 import com.music.aria.ui.icons.AriaIcons
@@ -98,7 +98,7 @@ private fun MockFeed(modifier: Modifier = Modifier) {
  * Coil cannot reach the network from the preview renderer, so a real URL would
  * draw the same empty box this does — only after a failed load rather than
  * instead of one. Nulling it hands the box straight to the placeholder tint
- * [MiniPlayer] already paints under its artwork, which is what the device shows
+ * [AppleMusicMiniPlayer] already paints under its artwork, which is what the device shows
  * for the beat before the real art arrives anyway.
  */
 private val PreviewSong = Song(
@@ -154,7 +154,7 @@ private fun ChromeStack(scrolled: Boolean, withMiniPlayer: Boolean) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (withMiniPlayer) {
-                MiniPlayer(
+                AppleMusicMiniPlayer(
                     song = PreviewSong,
                     isPlaying = true,
                     isLoading = false,
@@ -166,7 +166,7 @@ private fun ChromeStack(scrolled: Boolean, withMiniPlayer: Boolean) {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            FloatingBottomBar(
+            AppleMusicBottomBar(
                 tabs = PreviewTabs,
                 selectedIndex = 0,
                 onTabSelected = {},
@@ -222,7 +222,7 @@ private fun MiniPlayerPreview() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val haze = remember { HazeState() }
-            MiniPlayer(
+            AppleMusicMiniPlayer(
                 song = PreviewSong,
                 isPlaying = true,
                 isLoading = false,
@@ -230,7 +230,7 @@ private fun MiniPlayerPreview() {
                 onPlayPause = {}, onNext = {}, onPrevious = {}, onExpand = {},
                 modifier = Modifier.fillMaxWidth(),
             )
-            MiniPlayer(
+            AppleMusicMiniPlayer(
                 song = PreviewSong.copy(title = "A considerably longer track title that has to truncate"),
                 isPlaying = false,
                 isLoading = false,
@@ -238,7 +238,7 @@ private fun MiniPlayerPreview() {
                 onPlayPause = {}, onNext = {}, onPrevious = {}, onExpand = {},
                 modifier = Modifier.fillMaxWidth(),
             )
-            MiniPlayer(
+            AppleMusicMiniPlayer(
                 song = PreviewSong,
                 isPlaying = false,
                 isLoading = true,
