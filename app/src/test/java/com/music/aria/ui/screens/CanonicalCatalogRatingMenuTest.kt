@@ -57,7 +57,8 @@ class CanonicalCatalogRatingMenuTest {
             }
         }
         compose.onNodeWithContentDescription("Song options").assertDoesNotExist()
-        compose.onNodeWithText("Editar avaliação").performClick()
+        compose.onNodeWithText("Editar avaliação").assertDoesNotExist()
+        compose.onNodeWithText("Avaliar faixa").assertExists().performClick()
         compose.runOnIdle { assertEquals(1, edits) }
     }
 }
