@@ -33,6 +33,7 @@ jobs:
           AMS_PORTRAIT_BUNDLE: ${{ runner.temp }}/mb-release-bundle
           AMS_PORTRAIT_TRUST_KEY: ${{ runner.temp }}/mb-release-public.der
           AMS_PORTRAIT_OUTPUT: ${{ runner.temp }}/ams-genre-portraits
+          AMS_PORTRAIT_BASELINE: ${{ github.workspace }}/app/src/main/assets/ams-genre-portraits.tsv
         run: |
           chmod +x gradlew
           ./gradlew :app:testDevDebugUnitTest --tests '*AmsGenrePortraitIndexLiveTest'
