@@ -112,6 +112,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -889,6 +890,8 @@ private fun AriaApp(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // Keep only the four root slots' saveable UI state, not their compositions or provider data.
+    val rootTabStates = rememberSaveableStateHolder()
     /**
      * Whether the player's sheet is up. The player is always a full-screen
      * take-over raised over the page, on every window size — the library
@@ -5440,6 +5443,7 @@ private fun AriaApp(
                     } else if (com.music.aria.ui.components.isKnownRootTabSlot(
                             key, TAB_KEY, tabs.size,
                         )) {
+                        rootTabStates.SaveableStateProvider(key) {
                         when (key.removePrefix(TAB_KEY).toIntOrNull()) {
                         // Home keeps its native feed. Explore's root reuses the
                         // existing native category grid, never Home shelves.
@@ -6278,6 +6282,7 @@ private fun AriaApp(
                             deviceItems = emptyList(),
                         )
                         }
+                        }
                     } else {
                         // A detail route can be selected before its stack item
                         // is available (or after it is popped). Previously the
@@ -7107,6 +7112,7 @@ private fun AriaApp(
                 // close transient navigation destinations and their overlays.
                 // One callback is shared by both bottom-bar implementations.
                 val onTabSelected: (Int) -> Unit = { index ->
+                    val startingTab = selectedTab
                     dispatchRootTabSelection(
                         index = index,
                         dismissPushedPages = {
@@ -7169,8 +7175,12 @@ private fun AriaApp(
                         },
                         activateRoot = { target -> selectedTab = target },
                         focusFreshSearch = {
-                            viewModel.onQueryChange("")
-                            searchFocusRequested = true
+                            // A deliberate re-tap starts a new search. Returning from
+                            // another tab resumes an existing query and its position.
+                            if (startingTab == TAB_SEARCH || viewModel.query.value.isBlank()) {
+                                viewModel.onQueryChange("")
+                                searchFocusRequested = true
+                            }
                         },
                     )
                 }
