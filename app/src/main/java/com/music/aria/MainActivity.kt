@@ -1929,10 +1929,11 @@ private fun AriaApp(
         }
     }
 
-    // Dynamic genre decoration uses admitted AMS editorial cards only.
-    // iTunes artwork remains available on its independent release routes.
+    // Dynamic genre decoration uses AMS evidence independently of editorial ownership.
     val appleExploreGenreCovers = com.music.aria.ui.rememberDynamicCatalogGenreCovers(
-        catalogEditorialOrder, catalogRuntime.amsEditorial.genres,
+        catalogEditorialOrder, catalogRuntime.amsEditorial, viewModel.appleMusicWebEditorialUi,
+        discoveredGenres, activeCanonicalGenre, selectedTab == TAB_EXPLORE && detail == null,
+        query.takeIf { selectedTab == TAB_SEARCH && detail == null },
     )
 
     val homeListState = rememberLazyListState()
@@ -5709,7 +5710,7 @@ private fun AriaApp(
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             categoryNavigationShelf =
-                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre, discoveredGenres),
+                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre, discoveredGenres, appleExploreGenreCovers),
                             // The global FrostedTopBar owns this back button.
                             // An in-list back overlays the global ⋯ on genre pages.
                             onBack = null,
@@ -5894,7 +5895,7 @@ private fun AriaApp(
                             searchCommitted = viewModel.searchCommitted.collectAsStateWithLifecycle().value,
                             appleResultTabs = true,
                             categorySearchResults =
-                                com.music.aria.ui.canonicalExploreGenreSearchHits(query, discovered = discoveredGenres),
+                                com.music.aria.ui.canonicalExploreGenreSearchHits(query, discovered = discoveredGenres, covers = appleExploreGenreCovers),
                             onCategoryOpen = { item ->
                                 com.music.aria.ui.canonicalExploreGenreForBrowseId(
                                     item.browseId, discoveredGenres,
