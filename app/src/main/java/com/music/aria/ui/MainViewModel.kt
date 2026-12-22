@@ -464,6 +464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var appleHomeFingerprint: String? = null
     private var appleHomeRetryAtMs: Long = 0L
     private var appleHomeSnapshotAtMs: Long = 0L
+    private var appleHomeVisibleAtMs: Long = 0L
     private var appleHomeSnapshotLease: ProviderReadLease? = null
     private var appleHomeRequestLease: ProviderReadLease? = null
 
@@ -3899,6 +3900,7 @@ data class MusicBrainzGenreDiscoverySession(
         appleHomeRequestLease = null
         appleHomeSnapshotLease = null
         appleHomeSnapshotAtMs = 0L
+        appleHomeVisibleAtMs = 0L
         appleHomeFingerprint = null
         appleHomeRetryAtMs = 0L
         _appleHomeVerifiedPool.value = emptyList()
@@ -3955,11 +3957,11 @@ data class MusicBrainzGenreDiscoverySession(
         val retainedHome = (_appleHomeReleases.value as? UiState.Success)?.takeIf {
             it.data.isNotEmpty() && appleHomeFingerprint == fingerprint &&
                 appleHomeSnapshotLease?.isCurrent() == true &&
-                now - appleHomeSnapshotAtMs in 0L until 6L * 60L * 60L * 1000L
+                now - appleHomeVisibleAtMs in 0L until 6L * 60L * 60L * 1000L
         }
         val retainedPool = _appleHomeVerifiedPool.value
         val retainedCount = _appleHomeRevealedCount.value
-        val retainedAt = appleHomeSnapshotAtMs
+        val retainedAt = appleHomeVisibleAtMs
         appleHomeJob?.cancel()
         val generation = appleHomeEpoch.next()
         if (appleHomeFingerprint != fingerprint) appleHomeRetryAtMs = 0L
@@ -4019,7 +4021,8 @@ data class MusicBrainzGenreDiscoverySession(
                         System.currentTimeMillis() + 30_000L else 0L
                     val snapshotAt = appleEditorialSnapshotTimestamp(result, System.currentTimeMillis())
                     appleHomeSnapshotAtMs = snapshotAt ?: 0L
-                    appleHomeSnapshotLease = snapshotAt?.let { lease }
+                    appleHomeVisibleAtMs = if (result.releases.isNotEmpty()) System.currentTimeMillis() else 0L
+                    appleHomeSnapshotLease = if (snapshotAt != null || result.releases.isNotEmpty()) lease else null
                     _appleHomeVerifiedPool.value = freshPool
                     _appleHomeRevealedCount.value = 0
                     _appleHomeProbeReport.value = result.probeReport
@@ -4043,6 +4046,7 @@ data class MusicBrainzGenreDiscoverySession(
                         retainedHome
                     } else {
                         appleHomeSnapshotAtMs = 0L
+                        appleHomeVisibleAtMs = 0L
                         appleHomeSnapshotLease = null
                         _appleHomeVerifiedPool.value = emptyList()
                         _appleHomeRevealedCount.value = 0
