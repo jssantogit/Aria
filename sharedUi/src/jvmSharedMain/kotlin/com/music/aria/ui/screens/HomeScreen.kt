@@ -1952,8 +1952,8 @@ internal fun ShelfCard(
                 if (chart != null) {
                     CatalogChartArtwork(chart)
                 } else if (item.browseId?.startsWith("catalog:GENRE:") == true) {
-                    // Genre is a navigation category. Its typography is
-                    // intentional artwork, not a fabricated release sleeve.
+                    // Keep the category title and gradient fallback. Admitted AMS
+                    // artwork is decorative; the navigation identity is unchanged.
                     val palettes = listOf(
                         listOf(Color(0xFF412A82), Color(0xFF7B3B8E)),
                         listOf(Color(0xFF135960), Color(0xFF178A7C)),
@@ -1968,6 +1968,15 @@ internal fun ShelfCard(
                             .testTag("explore-genre-card"),
                         contentAlignment = Alignment.CenterStart,
                     ) {
+                        appleProminentArtworkOrNull(item.thumbnailUrl)?.let { artwork ->
+                            ResilientAppleCover(
+                                model = artwork,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.48f)))
+                        }
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.headlineMedium,
