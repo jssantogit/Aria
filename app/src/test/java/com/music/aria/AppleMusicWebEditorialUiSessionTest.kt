@@ -28,6 +28,29 @@ class AppleMusicWebEditorialUiSessionTest {
         ShelfItem(title="Album",subtitle="Artist",thumbnailUrl=null,videoId=null,browseId=album.scopedId)
     ))
 
+    @Test fun genreArtworkCacheIsIndependentOfLandingAndRevokedWithProvider() = runBlocking {
+        val caps = setOf(editorial, ProviderCapability.CATALOG_SEARCH)
+        var current: ProviderPolicyGate? = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(ams,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(ams,true,0)) },
+        ))
+        var calls = 0
+        val cover = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val session = AppleMusicWebEditorialUiSession(this, { current },
+            { ProviderCallResult.Denied }, { _, _, _ -> ProviderCallResult.Denied },
+            readGenreArtwork = { calls++; ProviderCallResult.Success(cover) })
+        val genre = CanonicalExploreGenre("death metal","Death Metal","metal")
+        session.loadGenreArtwork(listOf(genre))
+        session.loadGenreArtwork(listOf(genre))
+        assertEquals(1,calls)
+        assertEquals(mapOf(genre.tag to cover),session.currentGenreArtwork())
+        assertTrue(session.state.value.genres.isEmpty())
+        current = null
+        assertTrue(session.currentGenreArtwork().isEmpty())
+        session.purgeRevoked()
+        assertTrue(session.state.value.genreArtwork.isEmpty())
+    }
+
     @Test fun explicitlyVideoOnlyPlaylistsDoNotLeakAcrossEditorialShelves() {
         val video = ShelfItem(title="BTS: vídeos essenciais",subtitle="",thumbnailUrl=null,
             videoId=null,browseId="apple_music_web:br:playlist:pl.123456")
