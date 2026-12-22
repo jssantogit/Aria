@@ -2,23 +2,9 @@ package com.music.aria.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,9 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -64,7 +48,8 @@ internal fun CanonicalLibraryPlaylistPicker(
     val scope = rememberCoroutineScope()
 
     fun save() {
-        if (saving || selectedId == null) return
+        val destination = selectedId ?: return
+        if (saving || preparingWizard || !canonicalPlaylistDestinationAvailable(existing, destination)) return
         saving = true
         error = null
         scope.launch {
@@ -81,7 +66,7 @@ internal fun CanonicalLibraryPlaylistPicker(
                         resolved.recordingIds.isEmpty() -> null
                         else -> addCanonicalLibraryRecordingsToPlaylist(
                             context = app,
-                            playlistId = selectedId,
+                            playlistId = destination,
                             newPlaylistName = null,
                             requested = resolved.recordingIds,
                         )
@@ -172,79 +157,29 @@ internal fun CanonicalLibraryPlaylistPicker(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-                PlaylistWizardSearchEntry(
-                        value = searching,
-                        onValueChange = { searching = it },
-                        placeholder = "Buscar playlist",
-                    )
-                    SettingsRow(
-                        icon = Icons.Rounded.Add,
-                        title = "Nova playlist",
-                        subtitle = "Criar uma playlist normal",
-                        reserveIconSpace = false,
-                        onClick = ::openNativeWizard,
-                        trailing = {
-                            if (preparingWizard) CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                    )
-                    RowDivider()
-                    when (val playlists = existing) {
-                        null -> Box(Modifier.fillMaxWidth().heightIn(min = 70.dp),
-                            contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        }
-                        else -> {
-                            val filtered = playlists.filter {
-                                it.name.contains(searching.trim(), ignoreCase = true)
-                            }
-                            if (filtered.isEmpty()) {
-                                Text(
-                                    "Nenhuma playlist normal encontrada.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                                ) {
-                                    items(filtered, key = { it.id }) { saved ->
-                                        PlaylistWizardSelectionRow(
-                                            label = saved.name,
-                                            subtitle = "${saved.recordingIds.size} faixas",
-                                            selected = selectedId == saved.id,
-                                            onClick = { selectedId = saved.id; error = null },
-                                            leading = {
-                                                Box(
-                                                    Modifier.size(44.dp)
-                                                        .clip(RoundedCornerShape(12.dp)),
-                                                ) {
-                                                    CanonicalStaticPlaylistCoverArt(
-                                                        playlist = saved,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                            },
-                                        )
-                                        RowDivider()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                error?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                PlaylistWizardPrimaryAction(
-                    label = if (saving) "Salvando…" else "Adicionar",
-                    enabled = !saving && !preparingWizard && selectedId != null,
-                    onClick = ::save,
+            CanonicalPlaylistDestinationRows(
+                playlists = existing,
+                search = searching,
+                onSearch = { searching = it },
+                selectedId = selectedId,
+                onSelect = { selectedId = it; error = null },
+                onCreate = ::openNativeWizard,
+                busy = saving || preparingWizard,
+                preparing = preparingWizard,
+            )
+            error?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
                 )
+            }
+            PlaylistWizardPrimaryAction(
+                label = if (saving) "Salvando…" else "Adicionar",
+                enabled = !saving && !preparingWizard &&
+                    canonicalPlaylistDestinationAvailable(existing, selectedId),
+                onClick = ::save,
+            )
         }
     }
 }

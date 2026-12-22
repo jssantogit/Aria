@@ -199,6 +199,8 @@ internal fun CanonicalMetadataPlaylistPicker(
     var creatingLabels by remember(target) {
         mutableStateOf<List<CatalogMetadataRecordingLabel>?>(null)
     }
+    var searching by remember(target, editionId) { mutableStateOf("") }
+    var selectedId by remember(target, editionId) { mutableStateOf<String?>(null) }
     var saving by remember(target) { mutableStateOf(false) }
     var error by remember(target) { mutableStateOf<String?>(null) }
     val pendingCreation = creatingLabels
@@ -256,62 +258,63 @@ internal fun CanonicalMetadataPlaylistPicker(
                         "${state.skipped} faixas sem Recording MBID não serão importadas.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SettingsRow(
-                        title = "Nova playlist",
-                        subtitle = "Criar uma playlist normal",
-                        onClick = { if (latestCurrent()) creatingLabels = state.labels },
+                    CanonicalPlaylistDestinationRows(
+                        playlists = playlists,
+                        search = searching,
+                        onSearch = { searching = it },
+                        selectedId = selectedId,
+                        onSelect = { selectedId = it; error = null },
+                        onCreate = { if (latestCurrent()) creatingLabels = state.labels },
+                        busy = saving,
                     )
-                    if (playlists == null) NativeLoadingSpinner()
-                    else if (playlists.orEmpty().isEmpty()) Text(
-                        "Crie uma playlist normal na Biblioteca para adicionar estas faixas.",
-                    )
-                    playlists.orEmpty().forEach { candidate ->
-                        SettingsRow(
-                            title = candidate.name,
-                            subtitle = "${candidate.recordingIds.size} faixas",
-                            onClick = {
-                                if (!saving && latestCurrent()) {
-                                    saving = true
-                                    error = null
-                                    scope.launch {
-                                        try {
-                                            val added = withContext(Dispatchers.IO) {
-                                                check(latestCurrent())
-                                                val actual = repository.list()
-                                                    .firstOrNull { it.id == candidate.id }
-                                                    ?: kotlin.error("Playlist removida")
-                                                val planned = planCatalogMetadataCollectionMembers(
-                                                    actual.recordingIds, state.labels,
-                                                ) ?: kotlin.error("Identidade inválida")
-                                                val changed = planned.size - actual.recordingIds.size
-                                                // Persist display-only labels FIRST. The
-                                                // user's playlist must never gain an MBID
-                                                // that would later appear as an anonymous
-                                                // playable Song if this write fails.
-                                                if (!labelRepository.rememberLabels(state.labels))
-                                                    kotlin.error("Falha ao guardar rótulos")
-                                                check(latestCurrent())
-                                                if (changed > 0)
-                                                    repository.save(actual.copy(recordingIds = planned))
-                                                changed
-                                            }
-                                            Toast.makeText(app, when {
-                                                added == 1 -> "Faixa adicionada à playlist"
-                                                added > 1 -> "$added faixas adicionadas à playlist"
-                                                state.labels.size == 1 -> "A faixa já consta nesta playlist"
-                                                else -> "Estas faixas já estão na playlist"
-                                            },
-                                                Toast.LENGTH_SHORT).show()
-                                            onDismiss()
-                                        } catch (cancelled: CancellationException) { throw cancelled }
-                                          catch (_: Exception) {
-                                              error = "Não foi possível adicionar as faixas."
-                                          } finally { saving = false }
-                                    }
+                    PlaylistWizardPrimaryAction(
+                        label = if (saving) "Salvando…" else "Adicionar",
+                        enabled = !saving && canonicalPlaylistDestinationAvailable(playlists, selectedId),
+                        onClick = {
+                            val destination = selectedId
+                            if (!saving && destination != null &&
+                                canonicalPlaylistDestinationAvailable(playlists, destination) && latestCurrent()
+                            ) {
+                                saving = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        val added = withContext(Dispatchers.IO) {
+                                            check(latestCurrent())
+                                            val actual = repository.list()
+                                                .firstOrNull { it.id == destination }
+                                                ?: kotlin.error("Playlist removida")
+                                            val planned = planCatalogMetadataCollectionMembers(
+                                                actual.recordingIds, state.labels,
+                                            ) ?: kotlin.error("Identidade inválida")
+                                            val changed = planned.size - actual.recordingIds.size
+                                            // Persist display-only labels FIRST. The
+                                            // user's playlist must never gain an MBID
+                                            // that would later appear as an anonymous
+                                            // playable Song if this write fails.
+                                            if (!labelRepository.rememberLabels(state.labels))
+                                                kotlin.error("Falha ao guardar rótulos")
+                                            check(latestCurrent())
+                                            if (changed > 0)
+                                                repository.save(actual.copy(recordingIds = planned))
+                                            changed
+                                        }
+                                        Toast.makeText(app, when {
+                                            added == 1 -> "Faixa adicionada à playlist"
+                                            added > 1 -> "$added faixas adicionadas à playlist"
+                                            state.labels.size == 1 -> "A faixa já consta nesta playlist"
+                                            else -> "Estas faixas já estão na playlist"
+                                        },
+                                            Toast.LENGTH_SHORT).show()
+                                        onDismiss()
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                      catch (_: Exception) {
+                                          error = "Não foi possível adicionar as faixas."
+                                      } finally { saving = false }
                                 }
-                            },
-                        )
-                    }
+                            }
+                        },
+                    )
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
