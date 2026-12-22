@@ -760,15 +760,20 @@ internal fun projectAmsCuratorExtraRoom(
 internal fun amsExploreGenreCoverMap(
     genres: Map<String, UiState<List<HomeShelf>>>,
     storefront: String = "br",
+    artistsOnly: Boolean = false,
 ): Map<String, String> = genres.mapNotNull { (tag,state) ->
     if (!appleMusicWebGenreSupported(tag)) return@mapNotNull null
-    val cover = (state as? UiState.Success)?.data.orEmpty().asSequence()
-        .flatMap { it.items.asSequence() }
-        .filter { card ->
-            val route = AppleMusicWebNativeRoute.parse(card.browseId)
-            route?.kind == AppleMusicWebKind.ALBUM && route.storefront == storefront &&
-                card.videoId == null
-        }.mapNotNull { safeAppleArtwork(it.thumbnailUrl) }.firstOrNull()
+    val cards = (state as? UiState.Success)?.data.orEmpty().flatMap { it.items }
+    val kinds = if (artistsOnly) listOf(AppleMusicWebKind.ARTIST)
+        else listOf(AppleMusicWebKind.ARTIST, AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG)
+    val cover = kinds.firstNotNullOfOrNull { kind ->
+            cards.asSequence().filter { card ->
+                val route = AppleMusicWebNativeRoute.parse(card.browseId)
+                card.videoId == null && if (kind == AppleMusicWebKind.SONG)
+                    amsSongStorefront(card.browseId) == storefront
+                else route?.kind == kind && route.storefront == storefront
+            }.mapNotNull { safeAppleArtwork(it.thumbnailUrl) }.firstOrNull()
+        }
     cover?.let { tag to it }
 }.toMap()
 
@@ -1051,20 +1056,63 @@ internal class AppleMusicWebNativeCatalogSession(
         admitted(editorial) { gateway ->
             val market = "br"
             val query = if (category.tag.contains(':')) category.title else category.tag
-            for (kind in listOf(AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG, AppleMusicWebKind.PLAYLIST)) {
+            for (kind in listOf(AppleMusicWebKind.ARTIST, AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG)) {
                 when (val result = gateway.search(kind, query, market, limit = 25)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> return@admitted result
                     is ProviderCallResult.Success -> {
                         val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value ?: continue
-                        amsGenreSearchArtwork(category, page.items, market, kind)?.let {
-                            return@admitted ProviderCallResult.Success(it)
+                        amsGenreSearchArtwork(category, page.items, market, kind)?.let { fallback ->
+                            if (kind != AppleMusicWebKind.ARTIST) {
+                                // A verified style item can nominate its own credited artist.
+                                val accepted = page.items.firstOrNull { row ->
+                                    amsGenreSearchArtwork(category, listOf(row), market, kind) == fallback
+                                }
+                                val artistId = accepted?.artistId
+                                    ?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) }
+                                if (artistId != null) {
+                                    when (val detail = gateway.artist(artistId, market, editorialOnly = true)) {
+                                        ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                                        ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                                        is ProviderCallResult.Failed -> if ((detail.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+                                            return@admitted detail
+                                        is ProviderCallResult.Success -> {
+                                            val identity = (detail.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.identity
+                                            if (identity != null && identity.id == artistId && identity.storefront == market &&
+                                                identity.kind == AppleMusicWebKind.ARTIST) {
+                                                safeAppleArtwork(appleMusicWebArtworkUrl(identity.artworkUrl))?.let {
+                                                    return@admitted ProviderCallResult.Success(it)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return@admitted ProviderCallResult.Success(fallback)
                         }
                     }
                 }
             }
             ProviderCallResult.Success(null)
+        }
+
+    /** Artwork-only lookup; never publishes a provider route or identity. */
+    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> =
+        admitted(editorial) { gateway ->
+            val kind = amsSupplementalArtworkKind(card) ?: return@admitted ProviderCallResult.Success(null)
+            val query = (if (kind == AppleMusicWebKind.ARTIST) card.title
+                else "${card.title} ${card.subtitle}").take(120)
+            if (query.isBlank()) return@admitted ProviderCallResult.Success(null)
+            when (val result = gateway.search(kind, query, "br", limit = 25)) {
+                is ProviderCallResult.Success -> {
+                    val rows = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
+                    ProviderCallResult.Success(amsSupplementalArtwork(card, rows, kind))
+                }
+                is ProviderCallResult.Failed -> result
+                ProviderCallResult.Denied -> ProviderCallResult.Denied
+                ProviderCallResult.Stale -> ProviderCallResult.Stale
+            }
         }
 
     suspend fun nativeGenreDirectory(storefront: String):
