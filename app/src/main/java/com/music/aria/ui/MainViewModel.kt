@@ -473,6 +473,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var worldwideReleaseJob: Job? = null
     private val worldwideReleaseEpoch = DiscoveryRequestEpoch()
     private var worldwideReleaseFetchedAtMs: Long = 0L
+    private var worldwideReleaseVisibleAtMs: Long = 0L
     private var worldwideReleaseRetryAtMs: Long = 0L
     private var worldwideReleaseRequestLease: ProviderReadLease? = null
     private var worldwideReleaseSnapshotLease: ProviderReadLease? = null
@@ -4106,6 +4107,7 @@ data class MusicBrainzGenreDiscoverySession(
         worldwideReleaseRequestLease = null
         worldwideReleaseSnapshotLease = null
         worldwideReleaseFetchedAtMs = 0L
+        worldwideReleaseVisibleAtMs = 0L
         worldwideReleaseRetryAtMs = 0L
         _canonicalHomePaging.value = CanonicalHomePageSnapshot()
         _canonicalWorldwideReleases.value = emptyList()
@@ -4122,12 +4124,17 @@ data class MusicBrainzGenreDiscoverySession(
         val now = System.currentTimeMillis()
         val date = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
         val previousAt = worldwideReleaseFetchedAtMs
+        val previousVisibleAt = worldwideReleaseVisibleAtMs
         val previousLease = worldwideReleaseSnapshotLease
         val priorPaging = _canonicalHomePaging.value
         val priorRows = _canonicalWorldwideReleases.value
-        val retain = musicBrainzHomeLandingFresh(previousAt, now, previousLease?.isCurrent() == true) &&
-            priorPaging.todayIsoDate == date.toString() && priorRows.isNotEmpty()
-        if (!force && !musicBrainzHomeShouldRefresh(now, worldwideReleaseRetryAtMs, retain)) return
+        val sameScope = priorPaging.todayIsoDate == date.toString() && priorRows.isNotEmpty()
+        val leaseCurrent = previousLease?.isCurrent() == true
+        val fresh = sameScope && musicBrainzHomeLandingFresh(previousAt, now, leaseCurrent)
+        // Partial landings have no complete TTL, but verified rows remain
+        // visible during a bounded, same-date retry under their original lease.
+        val retain = sameScope && musicBrainzHomeLandingFresh(previousVisibleAt, now, leaseCurrent)
+        if (!force && !musicBrainzHomeShouldRefresh(now, worldwideReleaseRetryAtMs, fresh)) return
         val generation = worldwideReleaseEpoch.next()
         canonicalHomePagingJob?.cancel()
         canonicalHomePagingEpoch.invalidateAndNext()
@@ -4135,6 +4142,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (!retain) {
             worldwideReleaseSnapshotLease = null
             worldwideReleaseFetchedAtMs = 0L
+            worldwideReleaseVisibleAtMs = 0L
             _canonicalHomePaging.value = CanonicalHomePageSnapshot()
             _canonicalWorldwideReleases.value = emptyList()
         } else _canonicalHomePaging.value = priorPaging.copy(loading = false)
@@ -4157,7 +4165,7 @@ data class MusicBrainzGenreDiscoverySession(
             val rows = landing?.rows.orEmpty()
             val incomplete = landing == null || landing.partial
             val keep = retain && (incomplete || rows.isEmpty()) &&
-                musicBrainzHomeLandingFresh(previousAt, settledAt, previousLease?.isCurrent() == true)
+                musicBrainzHomeLandingFresh(previousVisibleAt, settledAt, previousLease?.isCurrent() == true)
             if (keep) {
                 _canonicalHomePaging.value = priorPaging.copy(loading = false, failed = true)
                 // Neither age nor original authorization is renewed.
@@ -4167,6 +4175,7 @@ data class MusicBrainzGenreDiscoverySession(
                 worldwideReleaseSnapshotLease = lease
                 _canonicalWorldwideReleases.value = rows
                 worldwideReleaseFetchedAtMs = if (incomplete) 0L else settledAt
+                worldwideReleaseVisibleAtMs = settledAt
                 worldwideReleaseRetryAtMs = if (incomplete) settledAt + 30_000L else 0L
             } else {
                 // A thrown transport exception after a cold preview may keep
@@ -4177,6 +4186,7 @@ data class MusicBrainzGenreDiscoverySession(
                 }
                 _canonicalHomePaging.value = CanonicalHomePageSnapshot()
                 worldwideReleaseFetchedAtMs = 0L
+                worldwideReleaseVisibleAtMs = 0L
                 worldwideReleaseRetryAtMs = settledAt + if (incomplete) 30_000L else 15L * 60_000L
             }
             _canonicalWorldwideLoading.value = false
