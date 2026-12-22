@@ -31,10 +31,6 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileUpload
@@ -479,52 +475,29 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
         onDispose { Downloads.dismissFailure(song.videoId) }
     }
 
-    when (val state = active[song.videoId]) {
-        is DownloadState.Queued -> ActionRow(
-            icon = Icons.Rounded.Downloading,
-            label = stringResource(R.string.queued),
-            value = stringResource(R.string.cancel),
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Running -> ActionRow(
-            icon = Icons.Rounded.Downloading,
-            label = stringResource(R.string.download_notification_title),
-            // Indeterminate until the first response names a length; a
-            // stuck "0%" reads as broken where a bare label reads as starting.
-            value = if (state.fraction > 0f) "${(state.fraction * 100).toInt()}%" else null,
-            tint = palette.accent,
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Failed -> ActionRow(
-            icon = Icons.Rounded.ErrorOutline,
-            label = state.reason,
-            value = stringResource(R.string.retry),
-            // Not the artwork's colour: a failure has to stay legible as a
-            // failure whatever the sleeve happens to be tinted.
-            tint = MaterialTheme.colorScheme.error,
-            accent = MaterialTheme.colorScheme.error,
-            onClick = onDownload,
-        )
-
-        null -> if (file != null) {
-            ActionRow(
-                icon = Icons.Rounded.DownloadDone,
-                label = stringResource(R.string.saved_to_downloads),
-                value = stringResource(R.string.delete),
-                tint = palette.accent,
-                accent = palette.accent,
-            ) { scope.launch { Downloads.delete(context, song.videoId) } }
-        } else if (!isOffline) {
-            ActionRow(
-                icon = Icons.Rounded.Download,
-                label = stringResource(R.string.download),
-                accent = palette.accent,
-                onClick = onDownload,
-            )
+    val state = active[song.videoId]
+    val status = when (state) {
+        is DownloadState.Queued -> DownloadMenuStatus.Waiting
+        is DownloadState.Running -> DownloadMenuStatus.Running(state.fraction)
+        is DownloadState.Failed -> DownloadMenuStatus.Failed(state.reason)
+        null -> when {
+            file != null -> DownloadMenuStatus.Saved
+            !isOffline -> DownloadMenuStatus.Available
+            else -> return
         }
     }
+    CanonicalDownloadMenuRow(
+        scope = DownloadMenuScope.TRACK,
+        status = status,
+        accent = palette.accent,
+        onClick = {
+            when (status) {
+                DownloadMenuStatus.Waiting, is DownloadMenuStatus.Running -> Downloads.cancel(song.videoId)
+                DownloadMenuStatus.Saved -> scope.launch { Downloads.delete(context, song.videoId) }
+                DownloadMenuStatus.Available, is DownloadMenuStatus.Failed -> onDownload()
+            }
+        },
+    )
 }
 
 /**

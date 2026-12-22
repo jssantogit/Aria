@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +44,6 @@ import com.music.aria.data.model.UserPlaylist
 import com.music.aria.data.model.artworkAt
 import com.music.aria.download.DownloadState
 import com.music.aria.download.Downloads
-import com.music.aria.ui.icons.AriaIcons
 import com.music.aria.ui.icons.PlaylistEditorIcons
 import java.util.Locale
 
@@ -274,26 +271,16 @@ fun BrowseActionsSheet(
                 // not from any record of the release itself. Empty for a card whose
                 // page was never opened, which is not an answer either way.
                 val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
-                val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
-                ActionRow(
-                    icon = when {
-                        waiting -> AriaIcons.Clock
-                        downloaded -> AriaIcons.Check
-                        else -> AriaIcons.Download
-                    },
-                    label = stringResource(R.string.download_all),
-                    value = when {
-                        waiting -> stringResource(R.string.downloading)
-                        downloaded -> stringResource(R.string.downloaded)
-                        else -> null
-                    },
+                CanonicalDownloadMenuRow(
+                    scope = DownloadMenuScope.COLLECTION,
+                    status = collectionDownloadMenuStatus(waiting, ids, saved.keys),
                     onClick = download,
                 )
             }
             onOpen?.let {
-                ActionRow(
-                    AriaIcons.ChevronRight,
-                    onOpenLabel ?: target.type.localizedOpenLabel(),
+                CanonicalContextActionRow(
+                    ContextualActionId.OPEN_DETAILS,
+                    labelOverride = onOpenLabel ?: target.type.localizedOpenLabel(),
                     onClick = it,
                 )
             }
@@ -318,7 +305,7 @@ fun BrowseActionsSheet(
                 )
             }
             if (onRename != null) {
-                ActionRow(PlaylistEditorIcons.Edit, stringResource(R.string.rename)) {
+                CanonicalContextActionRow(ContextualActionId.RENAME_PLAYLIST) {
                     if (menu && onRenameInSheet != null) {
                         onRenameInSheet()
                     } else {
@@ -327,33 +314,33 @@ fun BrowseActionsSheet(
                 }
             }
             onEdit?.let { edit ->
-                ActionRow(PlaylistEditorIcons.Edit, "Editar playlist", onClick = edit)
+                CanonicalContextActionRow(ContextualActionId.EDIT_PLAYLIST, onClick = edit)
             }
             onReorder?.let {
-                ActionRow(Icons.Rounded.SwapVert, stringResource(R.string.reorder_songs), onClick = it)
+                CanonicalContextActionRow(ContextualActionId.REORDER_PLAYLIST, onClick = it)
             }
             if (onDelete != null) {
                 if (confirmingDelete) {
-                    ActionRow(
-                        icon = browsePlaylistDeleteIcon(),
-                        label = stringResource(R.string.delete_playlist_confirmation, target.title),
+                    CanonicalContextActionRow(
+                        ContextualActionId.DELETE_PLAYLIST,
+                        labelOverride = stringResource(R.string.delete_playlist_confirmation, target.title),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDelete,
                     )
                 } else {
-                    ActionRow(browsePlaylistDeleteIcon(), stringResource(R.string.delete_playlist)) { confirmingDelete = true }
+                    CanonicalContextActionRow(ContextualActionId.DELETE_PLAYLIST) { confirmingDelete = true }
                 }
             }
             if (onDeleteDownload != null) {
                 if (confirmingDeleteDownload) {
-                    ActionRow(
-                        icon = browsePlaylistDeleteIcon(),
-                        label = stringResource(R.string.delete_download_confirmation, target.title),
+                    CanonicalContextActionRow(
+                        ContextualActionId.DELETE_DOWNLOAD,
+                        labelOverride = stringResource(R.string.delete_download_confirmation, target.title),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDeleteDownload,
                     )
                 } else {
-                    ActionRow(browsePlaylistDeleteIcon(), stringResource(R.string.delete_download)) {
+                    CanonicalContextActionRow(ContextualActionId.DELETE_DOWNLOAD) {
                         confirmingDeleteDownload = true
                     }
                 }

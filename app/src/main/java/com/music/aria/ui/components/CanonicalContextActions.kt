@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -29,6 +30,8 @@ internal enum class ContextualActionId {
     REMOVE_TRACK, REMOVE_ALBUM, PIN, UNPIN, VIEW_MUSICBRAINZ,
     OPEN_ARTIST, FIND_ARTIST, SHARE, SHARE_LYRICS, ADD_TO_LIBRARY,
     REMOVE_FROM_LIBRARY, REMOVE_FROM_PLAYLIST, START_RADIO, OPEN_DETAILS,
+    DOWNLOAD, DOWNLOAD_ALL, RENAME_PLAYLIST, EDIT_PLAYLIST, REORDER_PLAYLIST,
+    DELETE_PLAYLIST, DELETE_DOWNLOAD,
 }
 
 internal data class ContextualAction(
@@ -68,6 +71,8 @@ internal fun CanonicalContextActionRow(
     enabled: Boolean = true,
     labelOverride: String? = null,
     iconOverride: ImageVector? = null,
+    value: String? = null,
+    tint: Color? = null,
     onClick: () -> Unit,
 ) {
     val label = labelOverride ?: when (id) {
@@ -94,6 +99,13 @@ internal fun CanonicalContextActionRow(
         ContextualActionId.REMOVE_FROM_PLAYLIST -> stringResource(R.string.remove_from_playlist)
         ContextualActionId.START_RADIO -> stringResource(R.string.start_radio)
         ContextualActionId.OPEN_DETAILS -> stringResource(R.string.open)
+        ContextualActionId.DOWNLOAD -> stringResource(R.string.download)
+        ContextualActionId.DOWNLOAD_ALL -> stringResource(R.string.download_all)
+        ContextualActionId.RENAME_PLAYLIST -> stringResource(R.string.rename)
+        ContextualActionId.EDIT_PLAYLIST -> "Editar playlist"
+        ContextualActionId.REORDER_PLAYLIST -> stringResource(R.string.reorder_songs)
+        ContextualActionId.DELETE_PLAYLIST -> stringResource(R.string.delete_playlist)
+        ContextualActionId.DELETE_DOWNLOAD -> stringResource(R.string.delete_download)
     }
     val icon = iconOverride ?: when (id) {
         ContextualActionId.PLAY, ContextualActionId.PLAY_FROM_HERE -> Icons.Rounded.PlayArrow
@@ -114,11 +126,15 @@ internal fun CanonicalContextActionRow(
         ContextualActionId.REMOVE_FROM_PLAYLIST -> Icons.Rounded.PlaylistRemove
         ContextualActionId.START_RADIO -> Icons.Rounded.Radio
         ContextualActionId.OPEN_DETAILS -> AriaIcons.ChevronRight
+        ContextualActionId.DOWNLOAD, ContextualActionId.DOWNLOAD_ALL -> AriaIcons.Download
+        ContextualActionId.RENAME_PLAYLIST, ContextualActionId.EDIT_PLAYLIST -> PlaylistEditorIcons.Edit
+        ContextualActionId.REORDER_PLAYLIST -> Icons.Rounded.SwapVert
+        ContextualActionId.DELETE_PLAYLIST, ContextualActionId.DELETE_DOWNLOAD -> browsePlaylistDeleteIcon()
     }
     if (compact) {
         NativeCompactMenuItem(label = label, icon = icon, enabled = enabled, onClick = onClick)
     } else {
-        ActionRow(icon = icon, label = label, accent = accent, enabled = enabled, onClick = onClick)
+        ActionRow(icon = icon, label = label, value = value, tint = tint, accent = accent, enabled = enabled, onClick = onClick)
     }
 }
 
