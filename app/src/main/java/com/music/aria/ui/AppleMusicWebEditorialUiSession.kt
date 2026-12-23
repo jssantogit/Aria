@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 
 /** Explicitly labelled video-only playlists are not audio collections.
  * Do not reject a mixed playlist, an album title, or a song containing "video".
@@ -233,6 +234,7 @@ internal data class AppleMusicWebEditorialUiState(
     val genres: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
     val paging: Map<String?,AmsEditorialPaging> = emptyMap(),
     val nativeGenres: List<AppleMusicWebGenre> = emptyList(),
+    val genreArtwork: Map<String, String> = emptyMap(),
 )
 
 /** ViewModel-owned state for existing Home/Explore. The BR storefront matches
@@ -248,14 +250,21 @@ internal class AppleMusicWebEditorialUiSession(
         { ProviderCallResult.Denied },
     private val readTaxonomy: suspend (String) -> ProviderCallResult<List<AppleMusicWebGenre>> =
         { ProviderCallResult.Denied },
+    private val readGenreArtwork: suspend (CanonicalExploreGenre) -> ProviderCallResult<String?> =
+        { ProviderCallResult.Denied },
 ) {
     private data class Read(
         val owner: ProviderPolicyGate, val lease: ProviderReadLease,
         val started: Long, val job: Job,
         val completeLanding: Boolean = false,
+        // Age of published proof is independent of the last retry attempt.
+        val snapshotStarted: Long = started,
     )
     private val reads = mutableMapOf<String?, Read>()
     private var taxonomyRead: Read? = null
+    private var coverLease: ProviderReadLease? = null
+    private var coverOwner: ProviderPolicyGate? = null
+    private val coverAttempts = mutableMapOf<String, Long>()
     private val _state = MutableStateFlow(AppleMusicWebEditorialUiState())
     val state = _state.asStateFlow()
 
@@ -301,6 +310,60 @@ internal class AppleMusicWebEditorialUiSession(
         job.start()
     }
 
+    fun currentGenreArtwork(): Map<String, String> =
+        if (coverOwner === gate() && coverLease?.isCurrent() == true) _state.value.genreArtwork else emptyMap()
+
+    /** Called by the visible category surface. Serial requests, negative TTL,
+     * and independent cache avoid warming whole native editorial landings. */
+    suspend fun loadGenreArtwork(categories: List<CanonicalExploreGenre>) {
+        purgeRevoked()
+        val owner = gate() ?: return
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val optionalMb = (musicBrainzIndexGenreDiscoveryCapabilities() + listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to mb,
+            ProviderCapability.IDENTITY to mb,
+        )).filter { (capability, provider) -> owner.open(capability, provider) != null }
+        val lease = coverLease ?: ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to key,
+            ProviderCapability.CATALOG_SEARCH to key,
+        ) + optionalMb)?.also { coverLease = it; coverOwner = owner } ?: return
+        // Independent workers prevent a sparse/slow genre from blocking all
+        // the cards behind it. The transport still owns provider rate limits.
+        coroutineScope {
+            val pending = categories.distinctBy { it.tag }
+            var next = 0
+            var stopped = false
+            repeat(minOf(3, pending.size)) {
+                launch {
+                    while (!stopped && next < pending.size) {
+                        if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) break
+                        val category = pending[next++]
+                        if (category.tag in _state.value.genreArtwork ||
+                            coverAttempts[category.tag]?.let { now() - it in 0L until 30L*1000L } == true) continue
+                        val result = try { readGenreArtwork(category) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                        if (gate() !== owner || !lease.isCurrent() || coverLease !== lease) break
+                        when (result) {
+                            is ProviderCallResult.Success -> {
+                                coverAttempts[category.tag] = now()
+                                result.value?.let { url ->
+                                    _state.value = _state.value.copy(genreArtwork = _state.value.genreArtwork + (category.tag to url))
+                                }
+                            }
+                            ProviderCallResult.Denied, ProviderCallResult.Stale -> stopped = true
+                            is ProviderCallResult.Failed -> if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+                                stopped = true
+                            null -> Unit
+                        }
+                        kotlinx.coroutines.delay(250)
+                    }
+                }
+            }
+        }
+    }
+
     fun loadHome(force: Boolean = false) = load(null, force)
     fun loadGenre(tag: String, force: Boolean = false) {
         val id = com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)
@@ -316,6 +379,9 @@ internal class AppleMusicWebEditorialUiSession(
     fun clear() {
         val old = reads.values.toList() + listOfNotNull(taxonomyRead)
         taxonomyRead = null
+        coverLease = null
+        coverOwner = null
+        coverAttempts.clear()
         reads.clear()
         _state.value = AppleMusicWebEditorialUiState()
         old.forEach { it.job.cancel() }
@@ -323,6 +389,12 @@ internal class AppleMusicWebEditorialUiSession(
 
     fun purgeRevoked() {
         val current = gate()
+        if (coverLease != null && (coverOwner !== current || coverLease?.isCurrent() != true)) {
+            coverLease = null
+            coverOwner = null
+            coverAttempts.clear()
+            _state.value = _state.value.copy(genreArtwork = emptyMap())
+        }
         taxonomyRead?.takeIf { it.owner !== current || !it.lease.isCurrent() }?.let {
             taxonomyRead = null
             it.job.cancel()
@@ -607,8 +679,9 @@ internal class AppleMusicWebEditorialUiSession(
         // Incomplete cold starts remain displayable, but use a short retry
         // window instead of claiming a complete fifteen-minute landing.
         if (!force && prior != null &&
-            (prior.job.isActive || started - prior.started in 0L until
-                (if (prior.completeLanding) 15L * 60L * 1000L else 30_000L))) {
+            (prior.job.isActive || (if (prior.completeLanding)
+                started - prior.snapshotStarted in 0L until 15L * 60L * 1000L
+            else started - prior.started in 0L until 30_000L))) {
             observation?.event("dispatch", if (prior.job.isActive) "already_running" else "fresh_snapshot_reused")
             return
         }
@@ -618,8 +691,8 @@ internal class AppleMusicWebEditorialUiSession(
         val previous = (if (tag == null) _state.value.home else _state.value.genres[tag])
             as? UiState.Success<List<HomeShelf>>
         val retained = previous?.takeIf {
-            prior != null && prior.completeLanding && prior.owner === owner && prior.lease.isCurrent() &&
-                started - prior.started in 0L until 15L * 60L * 1000L
+            it.data.isNotEmpty() && prior != null && prior.owner === owner && prior.lease.isCurrent() &&
+                started - prior.snapshotStarted in 0L until 15L * 60L * 1000L
         }
         val retainedPaging = if (retained != null)
             _state.value.paging[tag]?.copy(loading=false, activeRequest=null, queuedRoles=emptySet()) else null
@@ -653,11 +726,11 @@ internal class AppleMusicWebEditorialUiSession(
             // A nonempty partial response still cannot establish that missing
             // modules disappeared or that the previous cursor was exhausted.
             if (outcome !is AppleMusicWebOutcome.Complete && retained != null && prior != null &&
-                now() - prior.started in 0L until 15L * 60L * 1000L) {
+                now() - prior.snapshotStarted in 0L until 15L * 60L * 1000L) {
                 observation?.event("publication", "retained_previous_snapshot")
                 // Failure must not extend the old snapshot's age or consume its
                 // cursors. Explicit contradictions still remove old cards.
-                reads[tag]?.let { reads[tag] = it.copy(started=prior.started,completeLanding=true) }
+                reads[tag]?.let { reads[tag] = it.copy(snapshotStarted=prior.snapshotStarted,completeLanding=prior.completeLanding) }
                 val rejected = (outcome as? AppleMusicWebOutcome.Partial)?.value?.rejectedIds.orEmpty()
                 publishContinuation(tag,retained.data,(retainedPaging ?: AmsEditorialPaging()).let {
                     it.copy(rejectedIds=it.rejectedIds + rejected,failed=true)

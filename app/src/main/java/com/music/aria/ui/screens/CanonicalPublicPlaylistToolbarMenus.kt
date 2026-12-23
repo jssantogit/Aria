@@ -122,29 +122,17 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     }
                 } else null,
                 shareLabel = "Compartilhar playlist",
-                onShare = {
-                    onDismiss()
-                    val shareText = buildString {
-                        append(playlist.title).append(" — ").append(playlist.creator)
-                        if (ratingTarget != null) {
-                            append("\nhttps://listenbrainz.org/playlist/").append(playlist.mbid)
-                        }
-                    }
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    context.startActivity(Intent.createChooser(share, "Compartilhar playlist"))
+                onShare = canonicalCatalogShareAction(
+                    playlist.title, playlist.creator,
+                    if (ratingTarget != null) "https://listenbrainz.org/playlist/${playlist.mbid}" else null,
+                    isCurrent = { true }, onDismiss = onDismiss, chooserTitle = "Compartilhar playlist",
+                ),
+                onViewSource = catalogSourceViewAction(
+                    if (ratingTarget != null) "https://listenbrainz.org/playlist/${playlist.mbid}" else null,
+                    isCurrent = { true }, onDismiss = onDismiss,
+                ) { source ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
                 },
-                onViewSource = if (ratingTarget != null) {
-                    {
-                        onDismiss()
-                        context.startActivity(Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://listenbrainz.org/playlist/${playlist.mbid}"),
-                        ))
-                    }
-                } else null,
                 viewSourceLabel = "Ver no ListenBrainz",
                 // Public playlist metadata is not itself an audio source.
             )

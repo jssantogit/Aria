@@ -3,7 +3,6 @@ package com.music.aria.ui.screens
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
@@ -41,42 +40,26 @@ internal fun validCatalogMetadataPin(pin: CatalogMetadataPin): Boolean =
 
 internal fun toggleCatalogMetadataPin(
     old: List<CatalogMetadataPin>, target: CatalogMetadataPin,
-): List<CatalogMetadataPin> {
-    if (!validCatalogMetadataPin(target)) return old
-    val current = old.distinctBy(CatalogMetadataPin::browseId)
-    return if (current.any { it.browseId == target.browseId })
-        current.filterNot { it.browseId == target.browseId }
-    else if (current.size >= 100) current else current + target
-}
+): List<CatalogMetadataPin> =
+    toggleTypedLibraryPin(old, target, CatalogMetadataPin::browseId, ::validCatalogMetadataPin)
 
 internal fun encodeCatalogMetadataPins(pins: List<CatalogMetadataPin>): String =
-    JSONArray().apply {
-        pins.asSequence().filter(::validCatalogMetadataPin)
-            .distinctBy(CatalogMetadataPin::browseId).take(100).forEach { pin ->
-                put(JSONObject().apply {
-                    put("id", pin.browseId)
-                    put("title", pin.title)
-                    put("subtitle", pin.subtitle)
-                    pin.artworkUrl?.let { put("art", it) }
-                })
-            }
-    }.toString()
+    encodeTypedLibraryPins(pins, CatalogMetadataPin::browseId, ::validCatalogMetadataPin) { pin ->
+        JSONObject().apply {
+            put("id", pin.browseId)
+            put("title", pin.title)
+            put("subtitle", pin.subtitle)
+            pin.artworkUrl?.let { put("art", it) }
+        }
+    }
 
-internal fun decodeCatalogMetadataPins(raw: String?): List<CatalogMetadataPin> {
-    val array = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    val result = ArrayList<CatalogMetadataPin>()
-    val seen = HashSet<String>()
-    for (i in 0 until minOf(array.length(), 300)) {
-        val row = array.optJSONObject(i) ?: continue
-        val pin = CatalogMetadataPin(
+internal fun decodeCatalogMetadataPins(raw: String?): List<CatalogMetadataPin> =
+    decodeTypedLibraryPins(raw, CatalogMetadataPin::browseId, ::validCatalogMetadataPin) { row ->
+        CatalogMetadataPin(
             row.optString("id"), row.optString("title"), row.optString("subtitle"),
             row.optString("art").takeIf(String::isNotBlank),
         )
-        if (validCatalogMetadataPin(pin) && seen.add(pin.browseId)) result += pin
-        if (result.size >= 100) break
     }
-    return result
-}
 
 internal class CatalogMetadataPinRepository(private val prefs: SharedPreferences) {
     val pins = MutableStateFlow(decodeCatalogMetadataPins(prefs.getString(KEY, null)))

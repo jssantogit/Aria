@@ -28,6 +28,29 @@ class AppleMusicWebEditorialUiSessionTest {
         ShelfItem(title="Album",subtitle="Artist",thumbnailUrl=null,videoId=null,browseId=album.scopedId)
     ))
 
+    @Test fun genreArtworkCacheIsIndependentOfLandingAndRevokedWithProvider() = runBlocking {
+        val caps = setOf(editorial, ProviderCapability.CATALOG_SEARCH)
+        var current: ProviderPolicyGate? = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(ams,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(ams,true,0)) },
+        ))
+        var calls = 0
+        val cover = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val session = AppleMusicWebEditorialUiSession(this, { current },
+            { ProviderCallResult.Denied }, { _, _, _ -> ProviderCallResult.Denied },
+            readGenreArtwork = { calls++; ProviderCallResult.Success(cover) })
+        val genre = CanonicalExploreGenre("death metal","Death Metal","metal")
+        session.loadGenreArtwork(listOf(genre))
+        session.loadGenreArtwork(listOf(genre))
+        assertEquals(1,calls)
+        assertEquals(mapOf(genre.tag to cover),session.currentGenreArtwork())
+        assertTrue(session.state.value.genres.isEmpty())
+        current = null
+        assertTrue(session.currentGenreArtwork().isEmpty())
+        session.purgeRevoked()
+        assertTrue(session.state.value.genreArtwork.isEmpty())
+    }
+
     @Test fun explicitlyVideoOnlyPlaylistsDoNotLeakAcrossEditorialShelves() {
         val video = ShelfItem(title="BTS: vídeos essenciais",subtitle="",thumbnailUrl=null,
             videoId=null,browseId="apple_music_web:br:playlist:pl.123456")
@@ -675,6 +698,37 @@ class AppleMusicWebEditorialUiSessionTest {
         val genreB = second.copy(title="Lançamentos",catalogRole=CatalogShelfRole.GENRE_RELEASES)
         assertEquals(listOf(genreA,genreB),amsGenreWithPlaylistContinuation(listOf(genreA,genreB),
             paging.copy(additionalByHeading=mapOf("Lançamentos" to listOf(extra)))))
+    }
+
+    @Test fun returningToPartialHomeRetriesSilentlyAndRetainsCursorWithoutRenewingAge(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                if (++calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                    AmsEditorialPage(listOf(shelf),listOf(request)),AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                else ProviderCallResult.Failed(java.io.IOException("temporary"))
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 30_000L
+        session.loadHome()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        yield()
+        assertEquals(listOf(request),session.state.value.paging[null]!!.pending)
+        assertTrue(session.state.value.paging[null]!!.failed)
+        session.loadHome(); yield()
+        assertEquals(2,calls)
+        clock += 30_000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        clock = 1000L + 15L*60L*1000L
+        session.loadHome(); yield()
+        assertEquals(4,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertNull(session.state.value.paging[null])
     }
 
     @Test fun coldPartialLandingRetriesSoonAndCannotMasqueradeAsCompleteSnapshot(): Unit = runBlocking {

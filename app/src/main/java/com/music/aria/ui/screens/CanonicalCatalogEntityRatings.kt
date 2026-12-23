@@ -7,15 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.listening.CanonicalEntityRatingEntity
 import com.music.aria.data.listening.ListeningEventDatabase
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -128,44 +124,30 @@ internal fun CanonicalCatalogEntityRatingDialog(
     val context = LocalContext.current.applicationContext
     val dao = remember(context) { ListeningEventDatabase.get(context).canonicalEntityRatingDao() }
     val current by rememberCanonicalCatalogEntityRating(target)
-    val scope = rememberCoroutineScope()
-    var saving by remember(target) { mutableStateOf(false) }
-    var denied by remember(target) { mutableStateOf(false) }
-    CanonicalRecordingFeedbackPanel(
+    CanonicalRatingEditor(
+        identity = target,
         rating = current,
         title = title,
         anchorBounds = anchorBounds,
         artworkUrl = artworkUrl,
-        saving = saving,
-        denied = denied,
-        onDismiss = { if (!saving) onDismiss() },
-        onSave = { score ->
-            if (!saving && latestCurrent()) {
-                saving = true
-                denied = false
-                scope.launch {
-                    val saved = try {
-                        if (!canPersistCanonicalCatalogRating(target) ||
-                            (score != 0.0 && !isValidCanonicalEntityRating(score))) false
-                        else withContext(Dispatchers.IO) {
-                            if (!latestCurrent()) return@withContext false
-                            if (score == 0.0) {
-                                dao.clear(target.entityType, target.entityId)
-                            } else {
-                                dao.upsert(CanonicalEntityRatingEntity(
-                                    entityType = target.entityType,
-                                    entityId = target.entityId,
-                                    ratingValue = score,
-                                    ratedAtEpochMs = System.currentTimeMillis(),
-                                ))
-                            }
-                            true
-                        }
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                      catch (_: Exception) { false }
-                    saving = false
-                    if (saved) onDismiss() else denied = true
+        isCurrent = { latestCurrent() },
+        onDismiss = onDismiss,
+        persist = { score ->
+            if (!canPersistCanonicalCatalogRating(target) ||
+                (score != 0.0 && !isValidCanonicalEntityRating(score))) false
+            else withContext(Dispatchers.IO) {
+                if (!latestCurrent()) return@withContext false
+                if (score == 0.0) {
+                    dao.clear(target.entityType, target.entityId)
+                } else {
+                    dao.upsert(CanonicalEntityRatingEntity(
+                        entityType = target.entityType,
+                        entityId = target.entityId,
+                        ratingValue = score,
+                        ratedAtEpochMs = System.currentTimeMillis(),
+                    ))
                 }
+                true
             }
         },
     )

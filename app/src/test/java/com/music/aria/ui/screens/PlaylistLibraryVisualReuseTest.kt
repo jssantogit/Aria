@@ -1,6 +1,8 @@
 package com.music.aria.ui.screens
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.music.aria.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -681,7 +683,7 @@ class PlaylistLibraryVisualReuseTest {
         compose.runOnIdle { assertEquals(1, holds) }
         compose.onNodeWithContentDescription("Ações da música").assertDoesNotExist()
         compose.onNodeWithText("Reproduzir daqui").assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à fila").assertDoesNotExist()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.add_to_queue)).assertDoesNotExist()
     }
 
     @Test fun heldPlaylistTrackQueueUsesOnlyExplicitSelectedCanonicalRecording() {
@@ -705,7 +707,7 @@ class PlaylistLibraryVisualReuseTest {
             }
         }
         compose.onNodeWithContentDescription("Ações da música").assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à fila")
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.add_to_queue))
             .performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnIdle {
             assertEquals(

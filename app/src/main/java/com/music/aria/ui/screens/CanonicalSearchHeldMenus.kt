@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import com.music.aria.sharedui.resources.Res
 import com.music.aria.sharedui.resources.apple_search_view_details
 import com.music.aria.ui.components.BrowseActionsSheet
+import com.music.aria.ui.components.CanonicalTrackContextMenu
+import com.music.aria.ui.components.catalogTrackMenuEntries
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.HeldContextMenu
 import com.music.aria.ui.components.HeldItem
@@ -122,13 +124,45 @@ internal fun CanonicalSearchHeldMenus(
             if (!localPlaybackAvailable || !verified || row.kind != CanonicalSearchKind.RECORDING) return null
             return { onDismissCatalog(); execute(intent) }
         }
-        fun albumAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
-            val execute = onCatalogAlbumPlayback ?: return null
-            if (!verified || row.kind !in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP))
-                return null
-            return { onDismissCatalog(); execute(row, intent, shuffle) }
+        val playback = catalogCollectionPlaybackActions { command ->
+            onCatalogAlbumPlayback?.takeIf {
+                verified && row.kind in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP)
+            }?.let { execute ->
+                { onDismissCatalog(); execute(row, command.intent, command.shuffle) }
+            }
         }
-        BrowseActionsSheet(
+        val addToPlaylist: (() -> Unit)? = if (verified && canonicalSearchHeldCanAddToPlaylist(row.kind)) {
+            { onDismissCatalog(); onAddCatalogToPlaylist(row) }
+        } else null
+        val editRating: (() -> Unit)? = if (verified) {
+            { onDismissCatalog(); onRateCatalog(row) }
+        } else null
+        val openDetails: () -> Unit = { onDismissCatalog(); onOpenCatalog(row) }
+        val share: (() -> Unit)? = if (verified) {
+            { onDismissCatalog(); onShareCatalog(row) }
+        } else null
+        val pinned = catalogPins.any { it.browseId == route }
+        val togglePin: (() -> Unit)? = if (validCatalogMetadataPin(pin)) {
+            { onDismissCatalog(); onPinCatalog(row) }
+        } else null
+        if (row.kind == CanonicalSearchKind.RECORDING) {
+            CanonicalTrackContextMenu(
+                catalogTrackMenuEntries(
+                    onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW),
+                    onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT),
+                    onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE),
+                    onAddToPlaylist = addToPlaylist,
+                    onEditRating = editRating,
+                    openLabel = details,
+                    onOpen = openDetails,
+                    onShare = share,
+                    isPinned = pinned,
+                    onTogglePin = togglePin,
+                ),
+                compact = false,
+                scrollableMenu = true,
+            )
+        } else BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = route,
                 title = row.title,
@@ -137,25 +171,17 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
-            onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW) ?: albumAction(CanonicalCollectionIntent.PLAY_NOW, false),
-            onShuffle = albumAction(CanonicalCollectionIntent.PLAY_NOW, true),
-            onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT) ?: albumAction(CanonicalCollectionIntent.ADD_NEXT, false),
-            onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE) ?: albumAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
+            onPlay = playback.play,
+            onShuffle = playback.shuffle,
+            onPlayNext = playback.playNext,
+            onAddToQueue = playback.queue,
             onOpenLabel = details,
-            onOpen = { onDismissCatalog(); onOpenCatalog(row) },
-            onAddToPlaylist = if (verified && canonicalSearchHeldCanAddToPlaylist(row.kind)) {
-                { onDismissCatalog(); onAddCatalogToPlaylist(row) }
-            } else null,
-            onEditRating = if (verified) {
-                { onDismissCatalog(); onRateCatalog(row) }
-            } else null,
-            isPinned = catalogPins.any { it.browseId == route },
-            onTogglePin = if (validCatalogMetadataPin(pin)) {
-                { onDismissCatalog(); onPinCatalog(row) }
-            } else null,
-            onShare = if (verified) {
-                { onDismissCatalog(); onShareCatalog(row) }
-            } else null,
+            onOpen = openDetails,
+            onAddToPlaylist = addToPlaylist,
+            onEditRating = editRating,
+            isPinned = pinned,
+            onTogglePin = togglePin,
+            onShare = share,
             // Downloads remain out of scope; playback uses the local planner.
         )
     }
@@ -172,13 +198,13 @@ internal fun CanonicalSearchHeldMenus(
     ) { row ->
         val pin = LibraryPlaylistPin("public:${row.mbid}", row.title, row.creator)
         val verified = canonicalPublicPlaylistRatingTarget(row.mbid) != null
-        fun playlistAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
-            val execute = onPublicPlaylistPlayback ?: return null
-            if (!verified) return null
-            return {
-                // Start the explicit read while the held row is still admitted.
-                execute(row, intent, shuffle)
-                onDismissPublicPlaylist()
+        val playback = catalogCollectionPlaybackActions { command ->
+            onPublicPlaylistPlayback?.takeIf { verified }?.let { execute ->
+                {
+                    // Start the read while the held row is still admitted.
+                    execute(row, command.intent, command.shuffle)
+                    onDismissPublicPlaylist()
+                }
             }
         }
         BrowseActionsSheet(
@@ -190,10 +216,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
-            onPlay = playlistAction(CanonicalCollectionIntent.PLAY_NOW, false),
-            onShuffle = playlistAction(CanonicalCollectionIntent.PLAY_NOW, true),
-            onPlayNext = playlistAction(CanonicalCollectionIntent.ADD_NEXT, false),
-            onAddToQueue = playlistAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
+            onPlay = playback.play,
+            onShuffle = playback.shuffle,
+            onPlayNext = playback.playNext,
+            onAddToQueue = playback.queue,
             onOpenLabel = details,
             onOpen = { onDismissPublicPlaylist(); onOpenPublicPlaylist(row) },
             onAddToPlaylist = if (verified) {

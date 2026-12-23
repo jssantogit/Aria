@@ -112,6 +112,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,7 +240,6 @@ import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.DownloadManagerSheet
-import com.music.aria.ui.components.PlaylistPickerSheet
 import com.music.aria.ui.components.ReorderPlaylistSheet
 import com.music.aria.ui.components.LongPressOrigin
 import com.music.aria.ui.components.SongActionsPresentation
@@ -269,9 +269,6 @@ import com.music.aria.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.aria.ui.components.AppleMusicBottomBar
 import com.music.aria.ui.components.AppleMusicMiniPlayer
 import com.music.aria.ui.components.AppleMusicChromeMotion
-import com.music.aria.ui.components.FloatingBottomBar
-import com.music.aria.ui.components.GlassNavBar
-import com.music.aria.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.aria.ui.components.FrostedTopBar
 import com.music.aria.ui.components.NativeToolbarIconButton
 import com.music.aria.ui.components.nativeCompactMenuLiftShadow
@@ -288,7 +285,6 @@ import com.music.aria.data.sources.SourceKind
 import com.music.aria.data.sources.SourceRegistry
 import com.music.aria.ui.shouldHandleExplicitLegacyYoutubeLink
 import com.music.aria.ui.components.ListenBrainzTokenAlert
-import com.music.aria.ui.components.MiniPlayer
 import com.music.aria.ui.components.QueueActionNotice
 import com.music.aria.ui.components.QueueActionNoticeHost
 import com.music.aria.ui.components.TopBarAccountButton
@@ -893,11 +889,9 @@ private fun AriaApp(
     // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
-    // What folds [GlassNavBar] between its expanded and inline shapes. Held here
-    // rather than inside the bar because the page's scroll is what drives it,
-    // and the page is a sibling of the bar rather than a child.
-    val navBarScroll = rememberFloatingTabBarScrollConnection()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // Keep only the four root slots' saveable UI state, not their compositions or provider data.
+    val rootTabStates = rememberSaveableStateHolder()
     /**
      * Whether the player's sheet is up. The player is always a full-screen
      * take-over raised over the page, on every window size — the library
@@ -1935,10 +1929,11 @@ private fun AriaApp(
         }
     }
 
-    // Dynamic genre decoration uses admitted AMS editorial cards only.
-    // iTunes artwork remains available on its independent release routes.
+    // Dynamic genre decoration uses AMS evidence independently of editorial ownership.
     val appleExploreGenreCovers = com.music.aria.ui.rememberDynamicCatalogGenreCovers(
-        catalogEditorialOrder, catalogRuntime.amsEditorial.genres,
+        catalogEditorialOrder, catalogRuntime.amsEditorial, viewModel.appleMusicWebEditorialUi,
+        discoveredGenres, activeCanonicalGenre, selectedTab == TAB_EXPLORE && detail == null,
+        query.takeIf { selectedTab == TAB_SEARCH && detail == null },
     )
 
     val homeListState = rememberLazyListState()
@@ -4470,10 +4465,6 @@ private fun AriaApp(
                                             Modifier
                                         },
                                     )
-                                    // Every page's scroll passes through here, so
-                                    // the glass bar collapses on all of them
-                                    // without each one having to know about it.
-                                    .nestedScroll(navBarScroll)
                             } else {
                                 Modifier
                             },
@@ -5453,6 +5444,7 @@ private fun AriaApp(
                     } else if (com.music.aria.ui.components.isKnownRootTabSlot(
                             key, TAB_KEY, tabs.size,
                         )) {
+                        rootTabStates.SaveableStateProvider(key) {
                         when (key.removePrefix(TAB_KEY).toIntOrNull()) {
                         // Home keeps its native feed. Explore's root reuses the
                         // existing native category grid, never Home shelves.
@@ -5525,6 +5517,8 @@ private fun AriaApp(
                             },
                         ) { HomeScreen(
                             state = canonicalHomeState,
+                            amsArtwork = com.music.aria.ui.rememberAmsSupplementalShelfArtwork(
+                                viewModel.appleMusicWebNativeCatalog, pageRouteKey == "$TAB_KEY$TAB_HOME", canonicalHomeState),
                             catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
                                 active = pageRouteKey == "$TAB_KEY$TAB_HOME",
                             ),
@@ -5630,6 +5624,9 @@ private fun AriaApp(
                             )
                         } else HomeScreen(
                             state = canonicalGenreState,
+                            amsArtwork = com.music.aria.ui.rememberAmsSupplementalShelfArtwork(
+                                viewModel.appleMusicWebNativeCatalog, pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
+                                    activeCanonicalGenre?.tag == visibleGenre.tag, canonicalGenreState),
                             catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
                                 active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
                                     activeCanonicalGenre?.tag == visibleGenre.tag,
@@ -5718,7 +5715,7 @@ private fun AriaApp(
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             categoryNavigationShelf =
-                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre, discoveredGenres),
+                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre, discoveredGenres, appleExploreGenreCovers),
                             // The global FrostedTopBar owns this back button.
                             // An in-list back overlays the global ⋯ on genre pages.
                             onBack = null,
@@ -5903,7 +5900,7 @@ private fun AriaApp(
                             searchCommitted = viewModel.searchCommitted.collectAsStateWithLifecycle().value,
                             appleResultTabs = true,
                             categorySearchResults =
-                                com.music.aria.ui.canonicalExploreGenreSearchHits(query, discovered = discoveredGenres),
+                                com.music.aria.ui.canonicalExploreGenreSearchHits(query, discovered = discoveredGenres, covers = appleExploreGenreCovers),
                             onCategoryOpen = { item ->
                                 com.music.aria.ui.canonicalExploreGenreForBrowseId(
                                     item.browseId, discoveredGenres,
@@ -6290,6 +6287,7 @@ private fun AriaApp(
                             ),
                             deviceItems = emptyList(),
                         )
+                        }
                         }
                     } else {
                         // A detail route can be selected before its stack item
@@ -7120,6 +7118,7 @@ private fun AriaApp(
                 // close transient navigation destinations and their overlays.
                 // One callback is shared by both bottom-bar implementations.
                 val onTabSelected: (Int) -> Unit = { index ->
+                    val startingTab = selectedTab
                     dispatchRootTabSelection(
                         index = index,
                         dismissPushedPages = {
@@ -7182,8 +7181,12 @@ private fun AriaApp(
                         },
                         activateRoot = { target -> selectedTab = target },
                         focusFreshSearch = {
-                            viewModel.onQueryChange("")
-                            searchFocusRequested = true
+                            // A deliberate re-tap starts a new search. Returning from
+                            // another tab resumes an existing query and its position.
+                            if (startingTab == TAB_SEARCH || viewModel.query.value.isBlank()) {
+                                viewModel.onQueryChange("")
+                                searchFocusRequested = true
+                            }
                         },
                     )
                 }

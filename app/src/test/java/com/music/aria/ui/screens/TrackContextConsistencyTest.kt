@@ -31,8 +31,11 @@ class TrackContextConsistencyTest {
     @Test fun bothPlaylistSourcesShareRealHazeBackedHeldMenuViewport() {
         val frame = read("app/src/main/java/com/music/aria/ui/screens/NativePlaylistDetailFrame.kt")
         assertTrue(frame.contains("heldActions:"))
-        assertTrue(frame.contains(".hazeSource("))
-        assertTrue(frame.contains("heldActions(hazeState)"))
+        assertTrue(frame.contains("NativeCollectionDetailFrame("))
+        assertTrue(frame.contains("heldActions = heldActions"))
+        val sharedFrame = read("app/src/main/java/com/music/aria/ui/screens/NativeCollectionDetailFrame.kt")
+        assertTrue(sharedFrame.contains(".hazeSource(haze)"))
+        assertTrue(sharedFrame.contains("heldActions(haze)"))
     }
 
     @Test fun sharedTrackRowsDefaultToNoVisibleMoreButton() {

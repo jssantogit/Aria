@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.music.aria.diagnostics.Diagnostics
 import com.music.aria.diagnostics.DiagnosticCategory
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -58,7 +57,7 @@ internal fun canonicalPinnedArtistAccessible(
     else artistId in verifiedScopedArtistIds
 }
 
-internal const val MAX_CANONICAL_LIBRARY_PINS = 100
+internal const val MAX_CANONICAL_LIBRARY_PINS = MAX_TYPED_LIBRARY_PINS
 
 internal fun validCanonicalLibraryPin(pin: CanonicalLibraryPin): Boolean =
     pin.selection.entityId.isNotBlank() &&
@@ -70,48 +69,29 @@ internal fun validCanonicalLibraryPin(pin: CanonicalLibraryPin): Boolean =
 internal fun toggleCanonicalLibraryPin(
     pins: List<CanonicalLibraryPin>,
     target: CanonicalLibraryPin,
-): List<CanonicalLibraryPin> {
-    if (!validCanonicalLibraryPin(target)) return pins
-    val current = pins.distinctBy { it.selection }
-    if (current.any { it.selection == target.selection }) {
-        return current.filterNot { it.selection == target.selection }
-    }
-    return if (current.size >= MAX_CANONICAL_LIBRARY_PINS) current else current + target
-}
+): List<CanonicalLibraryPin> =
+    toggleTypedLibraryPin(pins, target, CanonicalLibraryPin::selection, ::validCanonicalLibraryPin)
 
 internal fun encodeCanonicalLibraryPins(pins: List<CanonicalLibraryPin>): String =
-    JSONArray().apply {
-        pins.asSequence().filter(::validCanonicalLibraryPin)
-            .distinctBy { it.selection }
-            .take(MAX_CANONICAL_LIBRARY_PINS)
-            .forEach { pin ->
-                put(JSONObject().apply {
-                    put("type", pin.selection.type.name)
-                    put("id", pin.selection.entityId)
-                    put("title", pin.title)
-                    put("subtitle", pin.subtitle)
-                })
-            }
-    }.toString()
+    encodeTypedLibraryPins(pins, CanonicalLibraryPin::selection, ::validCanonicalLibraryPin) { pin ->
+        JSONObject().apply {
+            put("type", pin.selection.type.name)
+            put("id", pin.selection.entityId)
+            put("title", pin.title)
+            put("subtitle", pin.subtitle)
+        }
+    }
 
-internal fun decodeCanonicalLibraryPins(raw: String?): List<CanonicalLibraryPin> {
-    val array = try { JSONArray(raw ?: "[]") } catch (_: Exception) { return emptyList() }
-    val pins = ArrayList<CanonicalLibraryPin>()
-    val seen = HashSet<CanonicalLibrarySelection>()
-    for (i in 0 until minOf(array.length(), MAX_CANONICAL_LIBRARY_PINS * 3)) {
-        val value = array.optJSONObject(i) ?: continue
+internal fun decodeCanonicalLibraryPins(raw: String?): List<CanonicalLibraryPin> =
+    decodeTypedLibraryPins(raw, CanonicalLibraryPin::selection, ::validCanonicalLibraryPin) { value ->
         val type = CanonicalLibraryEntityType.entries
-            .firstOrNull { it.name == value.optString("type") } ?: continue
-        val pin = CanonicalLibraryPin(
+            .firstOrNull { it.name == value.optString("type") } ?: return@decodeTypedLibraryPins null
+        CanonicalLibraryPin(
             CanonicalLibrarySelection(type, value.optString("id")),
             value.optString("title"),
             value.optString("subtitle"),
         )
-        if (validCanonicalLibraryPin(pin) && seen.add(pin.selection)) pins.add(pin)
-        if (pins.size == MAX_CANONICAL_LIBRARY_PINS) break
     }
-    return pins
-}
 
 /** One source of truth for the Home of Library and all canonical action menus.
  * Synchronized updates prevent rapid taps from losing a pin or its order. */

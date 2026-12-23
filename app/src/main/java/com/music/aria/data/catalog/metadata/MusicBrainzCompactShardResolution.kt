@@ -22,6 +22,8 @@ internal data class MusicBrainzShardCurrentProof(
     val observedAtEpochSeconds: Long = 0L,
     val officialAudioReleaseGroup: UUID? = null,
     val officialAudioReleaseGroupPrimaryType: String? = null,
+    val recordingDurationMs: Long? = null,
+    val recordingIsrc: String? = null,
 )
 
 internal sealed interface MusicBrainzShardLookup {
@@ -39,6 +41,8 @@ internal data class MusicBrainzShardRevalidatedCandidate(
     val observedAtEpochSeconds: Long = 0L,
     val officialAudioReleaseGroup: UUID? = null,
     val officialAudioReleaseGroupPrimaryType: String? = null,
+    val recordingDurationMs: Long? = null,
+    val recordingIsrc: String? = null,
 )
 
 internal enum class MusicBrainzShardResolutionStatus {
@@ -181,6 +185,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 accepted += MusicBrainzShardRevalidatedCandidate(
                     chosen, acceptedTitle.trim(), acceptedArtist.trim(), acceptedTag.netVotes, acceptedRelease,
                     observedAt, acceptedReleaseGroup, acceptedReleaseGroupType,
+                    p.recordingDurationMs, p.recordingIsrc,
                 )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1

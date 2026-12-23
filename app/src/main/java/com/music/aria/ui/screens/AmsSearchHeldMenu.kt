@@ -17,6 +17,8 @@ import com.music.aria.ui.MainViewModel
 import com.music.aria.ui.amsSearchRow
 import com.music.aria.ui.amsSearchTrack
 import com.music.aria.ui.components.BrowseActionsSheet
+import com.music.aria.ui.components.CanonicalTrackContextMenu
+import com.music.aria.ui.components.catalogTrackMenuEntries
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.HeldContextMenu
 import com.music.aria.ui.components.HeldItem
@@ -73,29 +75,6 @@ private fun AmsHeldRatingDialog(rating: AmsHeldRating?, isCurrent: () -> Boolean
         target = rating.spec.ratingTarget, title = rating.spec.ratingLabel,
         artworkUrl = rating.artwork, onDismiss = dismiss, isCurrent = isCurrent,
     )
-}
-
-@Composable
-private fun AmsHeldTrackShare(
-    title: String, credit: String, sourceUrl: String?,
-    allowed: () -> Boolean, dismiss: () -> Unit,
-): () -> Unit {
-    val context = LocalContext.current
-    return {
-        if (allowed()) {
-            dismiss()
-            val text = buildString {
-                append(title)
-                if (credit.isNotBlank()) append(" — ").append(credit)
-                sourceUrl?.let { append("\n").append(it) }
-            }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(Intent.createChooser(share, "Compartilhar catálogo"))
-        }
-    }
 }
 
 /** The same lifted bitmap, neutral blur and local entity actions used for MB. */
@@ -223,23 +202,49 @@ internal fun AmsSearchHeldMenu(
                 onAmsPlayNext=amsCardCollectionAction(item.id,item.title,AmsCollectionPlaybackAction.NEXT,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { allowed(item) },
                 onAmsAddToQueue=amsCardCollectionAction(item.id,item.title,AmsCollectionPlaybackAction.QUEUE,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { allowed(item) },
             )
-        } else BrowseActionsSheet(
-            target=BrowseTarget(browseId=item.id,title=item.title,subtitle=item.credit,
-                thumbnailUrl=item.art,type=item.type,fromCard=false),
-            presentation=SongActionsPresentation.Menu,
-            onPlay=action(CanonicalCollectionIntent.PLAY_NOW,onPreviewPlay),
-            onPlayNext=action(CanonicalCollectionIntent.ADD_NEXT,onPreviewNext),
-            onAddToQueue=action(CanonicalCollectionIntent.ADD_TO_QUEUE,onPreviewQueue),
-            onOpenLabel=if (item.track != null) "Abrir álbum" else "Ver detalhes",
-            onOpen={ open(item) },
-            onEditRating=recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } },
-            onAddToPlaylist=recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } },
-            onShare=AmsHeldTrackShare(item.title,item.credit,item.storeUrl,{ allowed(item) },held::dismiss),
-            onViewSource=item.storeUrl?.let { link ->
-                { if (allowed(item)) { held.dismiss(); runCatching { uri.openUri(link) }; Unit } }
-            },
-            viewSourceLabel="Abrir no Apple Music",
-        )
+        } else {
+            val playAction = action(CanonicalCollectionIntent.PLAY_NOW,onPreviewPlay)
+            val nextAction = action(CanonicalCollectionIntent.ADD_NEXT,onPreviewNext)
+            val queueAction = action(CanonicalCollectionIntent.ADD_TO_QUEUE,onPreviewQueue)
+            val openAction: () -> Unit = { open(item) }
+            val ratingAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } }
+            val playlistAction: (() -> Unit)? = recording?.let { { if (allowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
+            val shareAction = canonicalCatalogShareAction(item.title,item.credit,item.storeUrl,{ allowed(item) },held::dismiss)
+            val sourceAction: (() -> Unit)? = catalogSourceViewAction(item.storeUrl, { allowed(item) }, held::dismiss, uri::openUri)
+            if (item.track != null) {
+                CanonicalTrackContextMenu(
+                    catalogTrackMenuEntries(
+                        onPlay=playAction,
+                        onPlayNext=nextAction,
+                        onAddToQueue=queueAction,
+                        onOpen=openAction,
+                        onEditRating=ratingAction,
+                        onAddToPlaylist=playlistAction,
+                        onShare=shareAction,
+                        onViewSource=sourceAction,
+                        openAlbum=true,
+                        openLabel=if (item.track != null) "Abrir álbum" else "Ver detalhes",
+                        sourceLabel="Abrir no Apple Music",
+                    ),
+                    compact = false,
+                    scrollableMenu = true,
+                )
+            } else BrowseActionsSheet(
+                target=BrowseTarget(browseId=item.id,title=item.title,subtitle=item.credit,
+                    thumbnailUrl=item.art,type=item.type,fromCard=false),
+                presentation=SongActionsPresentation.Menu,
+                onPlay=playAction,
+                onPlayNext=nextAction,
+                onAddToQueue=queueAction,
+                onOpen=openAction,
+                onEditRating=ratingAction,
+                onAddToPlaylist=playlistAction,
+                onShare=shareAction,
+                onViewSource=sourceAction,
+                onOpenLabel=if (item.track != null) "Abrir álbum" else "Ver detalhes",
+                viewSourceLabel="Abrir no Apple Music",
+            )
+        }
     }
 }
 
@@ -422,31 +427,57 @@ internal fun AmsShelfHeldMenu(
                 onAmsPlayNext=amsCardCollectionAction(id,card.title,AmsCollectionPlaybackAction.NEXT,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { latestAllowed(item) },
                 onAmsAddToQueue=amsCardCollectionAction(id,card.title,AmsCollectionPlaybackAction.QUEUE,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { latestAllowed(item) },
             )
-        } else BrowseActionsSheet(
-            target=BrowseTarget(browseId=id,title=card?.title ?: track?.title.orEmpty(),
-                subtitle=card?.subtitle ?: track?.credit.orEmpty(),
-                thumbnailUrl=card?.thumbnailUrl ?: track?.artworkUri,
-                type=when {
-                    route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST -> BrowseType.ARTIST
-                    route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST -> BrowseType.PLAYLIST
-                    card != null && !song -> BrowseType.ALBUM
-                    else -> BrowseType.OTHER
-                },fromCard=false),
-            presentation=SongActionsPresentation.Menu,
-            onPlay=action(CanonicalCollectionIntent.PLAY_NOW,onPreviewPlay),
-            onPlayNext=action(CanonicalCollectionIntent.ADD_NEXT,onPreviewNext),
-            onAddToQueue=action(CanonicalCollectionIntent.ADD_TO_QUEUE,onPreviewQueue),
-            onOpenLabel=if (canOpenAlbum) "Abrir álbum" else "Ver detalhes",
-            onOpen=if ((card != null && !song) || canOpenAlbum) ({ open(item) }) else null,
-            onEditRating=recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } },
-            onAddToPlaylist=recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } },
-            onShare=AmsHeldTrackShare(card?.title ?: track?.title.orEmpty(),
-                card?.subtitle ?: track?.credit.orEmpty(),link,{ latestAllowed(item) },held::dismiss),
-            onViewSource=link?.let { url ->
-                { if (latestAllowed(item)) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-            },
-            viewSourceLabel=if (item.fromCommunity) "Abrir página original" else "Abrir no Apple Music",
-        )
+        } else {
+            val playAction = action(CanonicalCollectionIntent.PLAY_NOW,onPreviewPlay)
+            val nextAction = action(CanonicalCollectionIntent.ADD_NEXT,onPreviewNext)
+            val queueAction = action(CanonicalCollectionIntent.ADD_TO_QUEUE,onPreviewQueue)
+            val openAction: (() -> Unit)? = if ((card != null && !song) || canOpenAlbum) ({ open(item) }) else null
+            val ratingAction: (() -> Unit)? = recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingRating=it } } }
+            val playlistAction: (() -> Unit)? = recording?.let { { if (latestAllowed(item)) { held.dismiss(); pendingTarget=item; recordingPlaylist=it } } }
+            val shareAction = canonicalCatalogShareAction(card?.title ?: track?.title.orEmpty(),
+                card?.subtitle ?: track?.credit.orEmpty(),link,{ latestAllowed(item) },held::dismiss)
+            val sourceAction: (() -> Unit)? = catalogSourceViewAction(link, { latestAllowed(item) }, held::dismiss, uri::openUri)
+            if (track != null || song) {
+                CanonicalTrackContextMenu(
+                    catalogTrackMenuEntries(
+                        onPlay=playAction,
+                        onPlayNext=nextAction,
+                        onAddToQueue=queueAction,
+                        onOpen=openAction,
+                        onEditRating=ratingAction,
+                        onAddToPlaylist=playlistAction,
+                        onShare=shareAction,
+                        onViewSource=sourceAction,
+                        openAlbum=canOpenAlbum,
+                        openLabel=if (canOpenAlbum) "Abrir álbum" else "Ver detalhes",
+                        sourceLabel=if (item.fromCommunity) "Abrir página original" else "Abrir no Apple Music",
+                    ),
+                    compact = false,
+                    scrollableMenu = true,
+                )
+            } else BrowseActionsSheet(
+                target=BrowseTarget(browseId=id,title=card?.title ?: track?.title.orEmpty(),
+                    subtitle=card?.subtitle ?: track?.credit.orEmpty(),
+                    thumbnailUrl=card?.thumbnailUrl ?: track?.artworkUri,
+                    type=when {
+                        route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST -> BrowseType.ARTIST
+                        route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST -> BrowseType.PLAYLIST
+                        card != null && !song -> BrowseType.ALBUM
+                        else -> BrowseType.OTHER
+                    },fromCard=false),
+                presentation=SongActionsPresentation.Menu,
+                onPlay=playAction,
+                onPlayNext=nextAction,
+                onAddToQueue=queueAction,
+                onOpen=openAction,
+                onEditRating=ratingAction,
+                onAddToPlaylist=playlistAction,
+                onShare=shareAction,
+                onViewSource=sourceAction,
+                onOpenLabel=if (canOpenAlbum) "Abrir álbum" else "Ver detalhes",
+                viewSourceLabel=if (item.fromCommunity) "Abrir página original" else "Abrir no Apple Music",
+            )
+        }
     }
 }
 
@@ -557,10 +588,8 @@ internal fun ProviderShelfHeldMenu(
                     presentation = SongActionsPresentation.Menu,
                     onOpenLabel = proof.openLabel,
                     onOpen = { if (current()) open(card) },
-                    onShare = AmsHeldTrackShare(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
-                    onViewSource = proof.sourceUrl?.let { url ->
-                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-                    },
+                    onShare = canonicalCatalogShareAction(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
+                    onViewSource = catalogSourceViewAction(proof.sourceUrl, current, held::dismiss, uri::openUri),
                     viewSourceLabel = "Abrir página original",
                 )
             }
@@ -569,19 +598,17 @@ internal fun ProviderShelfHeldMenu(
             if (proof != null) {
                 val source = com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${proof.releaseId}")
                 val current = { latestAllowed(card) && latestRecordingFor(card) == proof }
-                BrowseActionsSheet(
-                    target = BrowseTarget(
-                        browseId = card.browseId, title = card.title, subtitle = card.subtitle,
-                        type = BrowseType.OTHER, fromCard = false,
+                CanonicalTrackContextMenu(
+                    catalogTrackMenuEntries(
+                        openAlbum = true,
+                        openLabel = "Abrir álbum",
+                        onOpen = { if (current()) open(card) },
+                        onShare = canonicalCatalogShareAction(card.title, card.subtitle, source, current, held::dismiss),
+                        onViewSource = catalogSourceViewAction(source, current, held::dismiss, uri::openUri),
+                        sourceLabel = "Abrir edição no Discogs",
                     ),
-                    presentation = SongActionsPresentation.Menu,
-                    onOpenLabel = "Abrir álbum",
-                    onOpen = { if (current()) open(card) },
-                    onShare = AmsHeldTrackShare(card.title, card.subtitle, source, current, held::dismiss),
-                    onViewSource = source?.let { url ->
-                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
-                    },
-                    viewSourceLabel = "Abrir edição no Discogs",
+                    compact = false,
+                    scrollableMenu = true,
                 )
             }
         } else CanonicalCatalogEntityMenuBody(

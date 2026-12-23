@@ -61,8 +61,7 @@ internal fun nativeAlbumDisplayCredit(
 
 /** Hide a repeated release credit but preserve real guest artists. */
 internal fun nativeAlbumTrackSecondaryLine(trackArtist: String, albumArtist: String): String? =
-    trackArtist.trim().takeIf { it.isNotEmpty() &&
-        !it.equals(albumArtist.trim(), ignoreCase = true) }
+    com.music.aria.ui.components.albumRowSecondaryArtist(trackArtist, albumArtist)
 
 internal fun LazyListScope.nativeCanonicalAlbumTrackRows(
     tracks: List<CanonicalBrowseTrack>,

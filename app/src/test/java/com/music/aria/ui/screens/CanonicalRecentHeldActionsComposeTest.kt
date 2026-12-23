@@ -40,13 +40,15 @@ class CanonicalRecentHeldActionsComposeTest {
                 }
             }
         }
-        listOf("Tocar a seguir", "Adicionar à fila", "Adicionar à playlist",
+        listOf(RuntimeEnvironment.getApplication().getString(R.string.play_next),
+            RuntimeEnvironment.getApplication().getString(R.string.add_to_queue),
+            RuntimeEnvironment.getApplication().getString(R.string.add_to_playlist),
             "Editar avaliação", RuntimeEnvironment.getApplication().getString(R.string.pin)).forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithText("Fixar na Biblioteca").assertDoesNotExist()
         // A real contextual menu closes after one action, not three in succession.
-        compose.onNodeWithText("Adicionar à playlist").performClick()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.add_to_playlist)).performClick()
         compose.runOnIdle { assertEquals(listOf("playlist"), invoked) }
     }
 
@@ -65,6 +67,6 @@ class CanonicalRecentHeldActionsComposeTest {
             .getString(R.string.unpin)).assertExists()
         compose.onNodeWithText("Desafixar da Biblioteca").assertDoesNotExist()
         compose.onNodeWithText("Fixar na Biblioteca").assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à playlist").assertExists()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.add_to_playlist)).assertExists()
     }
 }

@@ -52,6 +52,15 @@ class CanonicalGenreTaxonomyTest {
         assertTrue(children.items.all { it.videoId == null && it.thumbnailUrl == null })
     }
 
+    @Test fun relationAndSearchCardsUseTheSameExactGenreArtwork() {
+        val metal = canonicalExploreGenreForBrowseId("catalog:GENRE:metal")!!
+        val covers = mapOf("death metal" to "https://is1-ssl.mzstatic.com/death.jpg")
+        val children = canonicalExploreGenreRelationsShelf(metal, covers = covers)!!.items
+        assertEquals(covers["death metal"], children.single { it.browseId == "catalog:GENRE:death metal" }.thumbnailUrl)
+        assertTrue(children.filter { it.browseId != "catalog:GENRE:death metal" }.all { it.thumbnailUrl == null })
+        assertEquals(covers["death metal"], canonicalExploreGenreSearchHits("death metal", covers = covers).first().thumbnailUrl)
+    }
+
     @Test fun searchIsAccentInsensitiveAndCategoriesAreNotAudio() {
         assertEquals("catalog:GENRE:metal", canonicalExploreGenreSearchHits("metal").first().browseId)
         val death = canonicalExploreGenreSearchHits("death metal").first()

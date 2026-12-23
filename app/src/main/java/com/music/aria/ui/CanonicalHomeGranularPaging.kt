@@ -1,7 +1,6 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
-import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -109,18 +108,9 @@ internal fun canonicalHomeContinuationShelf(
     if (selectionOwner != BuiltInProviderKeys.MUSICBRAINZ ||
         paging.todayIsoDate == null
     ) return null
-    val visible = originalEditorialShelves.flatMap { it.items }
-        .mapNotNull { it.browseId }.toMutableSet()
-    val extra = paging.rows.asSequence()
-        .map { row ->
-            ShelfItem(
-                title = row.title, subtitle = row.subtitle.orEmpty(),
-                thumbnailUrl = row.artworkUri, videoId = null,
-                browseId = canonicalNativeBrowseId(row),
-            )
-        }
-        .filter { item -> item.browseId?.let(visible::add) == true }
-        .toList()
+    val extra = catalogContinuationCards(
+        originalEditorialShelves, paging.rows.asSequence().map(::canonicalContinuationCard),
+    )
     return extra.takeIf { it.isNotEmpty() }?.let {
         HomeShelf("Mais do catálogo", it, catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_CONTINUATION)
     }
