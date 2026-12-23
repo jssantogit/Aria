@@ -17,11 +17,11 @@ on:
       - 'scripts/aria_index_catalog_mb_evidence.py'
       - 'scripts/test_aria_index_catalog_mb_evidence.py'
       - 'app/src/test/java/com/music/aria/AriaIndexCatalogReconciliationLiveTest.kt'
-  workflow_dispatch:
-  pull_request:
-    branches: ['study/aria-index-catalog-depth']
 permissions:
   contents: read
+concurrency:
+  group: aria-index-catalog-reconciliation
+  cancel-in-progress: true
 jobs:
   audit:
     runs-on: ubuntu-latest
