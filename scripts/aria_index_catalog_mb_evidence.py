@@ -72,10 +72,37 @@ def evidence_from_ws(mbid: str, body: dict) -> dict | None:
         "isrcs": [code for code in (normalized_isrc(x) for x in body.get("isrcs") or []) if code],
         "duration_ms": body.get("length") if isinstance(body.get("length"), int) and body.get("length") > 0 else None,
         "release_titles": [row.get("title") for row in releases if row.get("title")],
+        "release_ids": [row.get("id") for row in releases if row.get("id")][:2],
         "linked_song_ids": [row["id"] for row in links],
         "linked_songs": links,
         "source": "musicbrainz_ws",
     }
+
+
+def merge_apple_links(evidence: dict, links: list[dict]) -> None:
+    seen = set(evidence.get("linked_song_ids") or [])
+    songs = list(evidence.get("linked_songs") or [])
+    for link in links:
+        if link["id"] in seen:
+            continue
+        seen.add(link["id"])
+        songs.append(link)
+        if len(songs) == 4:
+            break
+    evidence["linked_songs"] = songs
+    evidence["linked_song_ids"] = [row["id"] for row in songs]
+
+
+def enrich_release_links(client: MusicBrainzClient, evidence: dict) -> None:
+    if evidence.get("linked_song_ids") and evidence.get("isrcs"):
+        return
+    for release_id in evidence.get("release_ids") or []:
+        status, body, _ = client.get(f"release/{release_id}?fmt=json&inc=url-rels")
+        if not body:
+            continue
+        merge_apple_links(evidence, parse_apple_links(body))
+        if evidence.get("linked_song_ids"):
+            break
 
 
 def iter_dump_rows(core: Path, wanted: set[str]):
@@ -247,6 +274,9 @@ def resolve_sample(
             evidence["mb_http"] = "dump"
             evidence["mb_retries"] = 0
             resolved[mbid] = evidence
+    for evidence in resolved.values():
+        if evidence.get("source") == "musicbrainz_ws":
+            enrich_release_links(client, evidence)
     return persist(True, len(dump_hits))
 
 

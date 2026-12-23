@@ -41,6 +41,19 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(links[0]["id"], "1761394692")
         self.assertEqual(links[0]["storefront"], "us")
 
+    def test_release_apple_link_fills_missing_recording_link(self):
+        from aria_index_catalog_mb_evidence import merge_apple_links, parse_apple_links
+        evidence = {"linked_song_ids": [], "linked_songs": []}
+        merge_apple_links(evidence, parse_apple_links({
+            "relations": [{
+                "target-type": "url",
+                "type": "streaming",
+                "url": {"resource": "https://music.apple.com/vn/song/1595517354"},
+            }]
+        }))
+        self.assertEqual(evidence["linked_song_ids"], ["1595517354"])
+        self.assertEqual(evidence["linked_songs"][0]["storefront"], "vn")
+
     def test_ws_evidence_extracts_credit_and_isrc(self):
         body = {
             "id": "2bdcd499-64d9-431c-9c67-02b438d10cc9",

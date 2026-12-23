@@ -131,6 +131,7 @@ class AriaIndexCatalogReconciliationLiveTest {
                 val linked = evidence.arr("linked_songs").map { it.jsonObject }
                 val begin = System.nanoTime()
                 searchComplete = true
+                val mbIsrcs = isrcs.mapNotNull { normalizedRecordingIsrc(it) }.toSet()
                 for (query in queries(title, credit, isrcs)) {
                     val (extra, label) = retryCall {
                         gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
@@ -139,6 +140,33 @@ class AriaIndexCatalogReconciliationLiveTest {
                     usedQueries += query
                     queryOutcomes += label
                     candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
+                }
+                val brHasIsrc = candidates.any { normalizedRecordingIsrc(it.str("isrc").orEmpty()) in mbIsrcs }
+                if (!brHasIsrc) {
+                    val extraStores = if (route == "v-pop") listOf("vn", "us") else listOf("us")
+                    val followed = mutableSetOf<String>()
+                    for (storefront in extraStores) {
+                        for (query in queries(title, credit, isrcs).take(2)) {
+                            val (extra, label) = retryCall {
+                                gateway.search(AppleMusicWebKind.SONG, query, storefront, limit = 10)
+                            }
+                            usedQueries += "$storefront:$query"
+                            queryOutcomes += label
+                            val hits = value(extra)?.items.orEmpty()
+                            candidates += hits.map { candidate(it, "search-$storefront") }
+                            if (mbIsrcs.isEmpty()) continue
+                            for (hit in hits) {
+                                val isrc = normalizedRecordingIsrc(hit.isrc.orEmpty()) ?: continue
+                                if (isrc !in mbIsrcs || !followed.add(isrc)) continue
+                                val (byIsrc, isrcLabel) = retryCall {
+                                    gateway.search(AppleMusicWebKind.SONG, isrc, "br", limit = 10)
+                                }
+                                usedQueries += "br:$isrc"
+                                queryOutcomes += isrcLabel
+                                candidates += value(byIsrc)?.items.orEmpty().map { candidate(it, "isrc-br") }
+                            }
+                        }
+                    }
                 }
                 for (link in linked.take(4)) {
                     val id = link.str("id") ?: continue

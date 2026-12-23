@@ -17,6 +17,11 @@ FEAT_RE = re.compile(
     r"\s+(?:feat\.?|ft\.?|featuring|with|prod\.?|produced by)\s+",
     re.IGNORECASE,
 )
+FEAT_TITLE_RE = re.compile(
+    r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\b[^)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+LEADING_ARTICLE_RE = re.compile(r"^(?:the|a|an)\s+", re.IGNORECASE)
 CREDIT_SPLIT_RE = re.compile(
     r"\s+(?:feat\.?|ft\.?|featuring|with|and|e|&|x|vs\.?|/|,)\s+",
     re.IGNORECASE,
@@ -82,7 +87,8 @@ def credit_parts(credit: str | None) -> set[str]:
 
 
 def title_core(title: str | None) -> str:
-    return fold(VERSION_RE.sub(" ", title or ""))
+    text = FEAT_TITLE_RE.sub(" ", title or "")
+    return fold(VERSION_RE.sub(" ", text))
 
 
 def duration_close(left: Any, right: Any, window: int) -> bool:
@@ -101,13 +107,21 @@ def titles_compatible(mb_title: str | None, ams_title: str | None) -> bool:
     return bool(core_mb) and core_mb == core_ams
 
 
+def credit_key(credit: str | None) -> str:
+    return LEADING_ARTICLE_RE.sub("", fold(credit or "")).strip()
+
+
 def credits_compatible(mb_credit: str | None, ams_credit: str | None) -> bool:
     if compact(mb_credit) and compact(mb_credit) == compact(ams_credit):
         return True
+    if credit_key(mb_credit) and credit_key(mb_credit) == credit_key(ams_credit):
+        return True
     mb_parts, ams_parts = credit_parts(mb_credit), credit_parts(ams_credit)
+    mb_parts = {LEADING_ARTICLE_RE.sub("", part).strip() for part in mb_parts}
+    ams_parts = {LEADING_ARTICLE_RE.sub("", part).strip() for part in ams_parts}
     if not mb_parts or not ams_parts:
         return False
-    if fold(primary_credit(mb_credit)) and fold(primary_credit(mb_credit)) == fold(primary_credit(ams_credit)):
+    if credit_key(primary_credit(mb_credit)) and credit_key(primary_credit(mb_credit)) == credit_key(primary_credit(ams_credit)):
         return True
     return bool(mb_parts & ams_parts)
 
@@ -181,22 +195,28 @@ def match_identity(evidence: dict[str, Any], candidates: list[dict[str, Any]],
         and credits_compatible(evidence.get("credit"), row.get("artist"))
     ]
 
-    isrc_hits = [
-        row for row in compatible
-        if normalized_isrc(row.get("isrc")) in mb_isrcs
-        and duration_close(evidence.get("duration_ms"), row.get("duration_ms"), DURATION_STRONG_MS)
-    ]
+    # Exact ISRC is strong proof even when the store title or credit differs.
+    # Duration is recorded by the caller; it does not veto a unique ISRC.
+    isrc_hits = [row for row in pool if normalized_isrc(row.get("isrc")) in mb_isrcs]
     isrc_hits = _tie_break(evidence, isrc_hits)
     if isrc_hits:
         chosen = sorted(isrc_hits, key=lambda row: _rank(evidence, row))[0]
-        return _result("AMS_ISRC_MATCH", chosen, "isrc")
+        cause = "isrc"
+        if evidence.get("duration_ms") and chosen.get("duration_ms"):
+            delta = abs(int(evidence["duration_ms"]) - int(chosen["duration_ms"]))
+            if delta > DURATION_STRONG_MS:
+                cause = "isrc_duration_disagrees"
+        return _result("AMS_ISRC_MATCH", chosen, cause)
 
     link_ids = {str(x) for x in evidence.get("linked_song_ids") or []}
-    link_hits = [
-        row for row in compatible
-        if _candidate_id(row) in link_ids
-        and duration_close(evidence.get("duration_ms"), row.get("duration_ms"), DURATION_STRONG_MS)
-    ]
+    link_hits = []
+    for row in pool:
+        if _candidate_id(row) not in link_ids:
+            continue
+        isrc_agrees = normalized_isrc(row.get("isrc")) in mb_isrcs
+        duration_ok = duration_close(evidence.get("duration_ms"), row.get("duration_ms"), 5000)
+        if isrc_agrees or duration_ok:
+            link_hits.append(row)
     link_hits = _tie_break(evidence, link_hits)
     if link_hits:
         chosen = sorted(link_hits, key=lambda row: _rank(evidence, row))[0]

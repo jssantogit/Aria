@@ -47,6 +47,47 @@ class MatchingTest(unittest.TestCase):
         self.assertTrue(titles_compatible("Anh chưa từng biết", "Anh chua tung biet"))
         self.assertTrue(credits_compatible("Mỹ Tâm", "My Tam"))
 
+    def test_exact_isrc_confirms_despite_store_title_and_credit(self):
+        result = match_identity(
+            evidence(
+                title="PrizeFighter",
+                credit="Trisha Yearwood feat. Kelly Clarkson",
+                isrcs=["US6XF1400050"],
+                duration_ms=247773,
+            ),
+            [song(
+                id="1836052177",
+                title="Prizefighter (feat. Kelly Clarkson)",
+                artist="Trisha Yearwood",
+                isrc="US6XF1400050",
+                duration_ms=247773,
+            )],
+        )
+        self.assertEqual(result["identity_status"], "AMS_ISRC_MATCH")
+        self.assertEqual(result["cause"], "isrc")
+
+    def test_exact_isrc_survives_duration_disagreement(self):
+        result = match_identity(
+            evidence(title="Moan (Trentemøller remix)", credit="Trentemøller",
+                     isrcs=["DEL020620082"], duration_ms=495000),
+            [song(title="Moan (Trentemøller Remix)", artist="Trentemøller",
+                  isrc="DEL020620082", duration_ms=445390)],
+        )
+        self.assertEqual(result["identity_status"], "AMS_ISRC_MATCH")
+        self.assertEqual(result["cause"], "isrc_duration_disagrees")
+
+    def test_leading_article_and_feat_title_are_compatible(self):
+        self.assertTrue(credits_compatible("Commodores", "The Commodores"))
+        self.assertTrue(titles_compatible("Beautiful Pain", "Beautiful Pain (feat. Sheryl Crow)"))
+
+    def test_apple_link_confirms_when_duration_is_within_five_seconds(self):
+        result = match_identity(
+            evidence(isrcs=[], linked_song_ids=["111"], duration_ms=240000),
+            [],
+            linked_rows=[song(isrc="", duration_ms=244000)],
+        )
+        self.assertEqual(result["identity_status"], "AMS_EXPLICIT_LINK_MATCH")
+
     def test_feat_credit_and_primary_artist(self):
         self.assertEqual(primary_credit("Nervosa feat. Guilherme Miranda"), "Nervosa")
         self.assertTrue(credits_compatible("Nervosa feat. Guilherme Miranda", "Nervosa"))
