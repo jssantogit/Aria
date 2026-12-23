@@ -187,11 +187,42 @@ def evidence_from_dump(core: Path, mbids: set[str]) -> dict[str, dict]:
     return out
 
 
-def resolve_sample(sample: list[dict], cache_dir: Path, core: Path | None) -> dict:
+def evidence_snapshot(resolved: dict, infra: list[dict], dump_fallback: int, complete: bool) -> dict:
+    unresolved = [item for item in infra if item["mbid"] not in resolved]
+    return {
+        "resolved": resolved,
+        "infra_failures": unresolved,
+        "dump_fallback": dump_fallback,
+        "cache_or_live": sum(1 for row in resolved.values() if row.get("source") == "musicbrainz_ws"),
+        "complete": complete,
+        "pending_dump": [item["mbid"] for item in unresolved],
+    }
+
+
+def write_evidence(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def resolve_sample(
+    sample: list[dict],
+    cache_dir: Path,
+    core: Path | None,
+    partial_path: Path | None = None,
+) -> dict:
     client = MusicBrainzClient(cache_dir)
     resolved = {}
     missing = []
     infra = []
+
+    def persist(complete: bool, dump_fallback: int = 0) -> dict:
+        snapshot = evidence_snapshot(resolved, infra, dump_fallback, complete)
+        if partial_path is not None:
+            write_evidence(partial_path, snapshot)
+        return snapshot
+
     for row in sample:
         mbid = str(UUID(row["mbid"]))
         path = f"recording/{mbid}?fmt=json&inc=isrcs+artist-credits+url-rels+releases"
@@ -204,20 +235,19 @@ def resolve_sample(sample: list[dict], cache_dir: Path, core: Path | None) -> di
         else:
             missing.append(mbid)
             infra.append({"mbid": mbid, "mb_http": status, "mb_retries": retries})
+        persist(False)
     dump_hits = {}
     if missing and core is not None:
-        dump_hits = evidence_from_dump(core, set(missing))
+        try:
+            dump_hits = evidence_from_dump(core, set(missing))
+        except Exception:
+            persist(False)
+            raise
         for mbid, evidence in dump_hits.items():
             evidence["mb_http"] = "dump"
             evidence["mb_retries"] = 0
             resolved[mbid] = evidence
-    unresolved = [item for item in infra if item["mbid"] not in resolved]
-    return {
-        "resolved": resolved,
-        "infra_failures": unresolved,
-        "dump_fallback": len(dump_hits),
-        "cache_or_live": sum(1 for row in resolved.values() if row.get("source") == "musicbrainz_ws"),
-    }
+    return persist(True, len(dump_hits))
 
 
 def main() -> None:
@@ -226,12 +256,14 @@ def main() -> None:
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--core", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--partial", type=Path)
     args = parser.parse_args()
     corpus = json.loads(args.sample.read_text(encoding="utf-8"))
     if corpus.get("snapshot") != "20261216-002810":
         raise SystemExit("unfrozen corpus")
-    result = resolve_sample(corpus["sample"], args.cache, args.core)
-    args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    partial = args.partial or args.output.with_name(args.output.stem + ".partial.json")
+    result = resolve_sample(corpus["sample"], args.cache, args.core, partial)
+    write_evidence(args.output, result)
     print(
         f"MB evidence resolved={len(result['resolved'])} "
         f"dump_fallback={result['dump_fallback']} infra={len(result['infra_failures'])}"

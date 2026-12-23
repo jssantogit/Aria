@@ -49,11 +49,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:compileDevDebugUnitTestKotlin
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .mb-cache
-          key: mb-ws-20261216-002810-v2
+          key: mb-ws-20261216-002810-v3
           restore-keys: |
+            mb-ws-20261216-002810-v3-
             mb-ws-20261216-002810-
       - name: Verify matching official core and derived snapshots
         shell: bash
@@ -87,7 +88,25 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$ARIA_MB_CACHE"
-          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 scripts/aria_index_catalog_mb_evidence.py --sample catalog-validation-sample.json --cache "$ARIA_MB_CACHE" --core mbdump.tar.bz2 --output mb-evidence.json | tee -a "$GITHUB_STEP_SUMMARY"
+          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 scripts/aria_index_catalog_mb_evidence.py --sample catalog-validation-sample.json --cache "$ARIA_MB_CACHE" --core mbdump.tar.bz2 --output mb-evidence.json --partial mb-evidence.partial.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ensure MusicBrainz cache directory exists
+        if: always()
+        run: mkdir -p "$ARIA_MB_CACHE"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .mb-cache
+          key: mb-ws-20261216-002810-v3-resolved-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-mb-evidence-partial
+          path: |
+            mb-evidence.partial.json
+            mb-evidence.json
+            catalog-validation-sample.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Collect AMS candidates for resolved identities
         env:
           ARIA_CATALOG_DEPTH_VALIDATE: '1'
@@ -105,27 +124,34 @@ jobs:
           SAMPLE: ${{ github.workspace }}/catalog-validation-sample.json
           REPORT: ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
         run: python3 scripts/aria_index_catalog_semantic_review.py --sample "$SAMPLE" --live --cache "$ARIA_MB_CACHE" --output "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .mb-cache
+          key: mb-ws-20261216-002810-v3-semantic-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: catalog-depth-reconciliation
           path: ${{ runner.temp }}/catalog-depth-reconciliation/reconciliation.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: catalog-depth-semantic-review
           path: ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: catalog-depth-mb-evidence
-          path: mb-evidence.json
-          if-no-files-found: ignore
+          path: |
+            mb-evidence.json
+            mb-evidence.partial.json
+          if-no-files-found: warn
           retention-days: 14
       - name: Remove temporary raw inputs and dumps
         if: always()
-        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 catalog-validation-sample.json mb-evidence.json
+        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 catalog-validation-sample.json mb-evidence.json mb-evidence.partial.json
