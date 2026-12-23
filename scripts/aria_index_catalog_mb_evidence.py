@@ -139,9 +139,10 @@ def evidence_from_dump(core: Path, mbids: set[str]) -> dict[str, dict]:
             if rid in isrcs and code:
                 isrcs[rid].append(code)
         elif name == "track" and len(parts) >= 4:
+            # Dump columns: id, gid, recording, medium, ...
             rid = int(parts[2])
             if rid in tracks:
-                tracks[rid].add(int(parts[1]))
+                tracks[rid].add(int(parts[3]))
     needed_mediums = {medium for mediums in tracks.values() for medium in mediums}
     medium_release: dict[int, int] = {}
     for name, parts in iter_dump_rows(core, {"medium"}):
