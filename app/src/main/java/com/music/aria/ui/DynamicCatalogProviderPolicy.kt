@@ -145,6 +145,12 @@ internal fun rememberAmsSupplementalShelfArtwork(
     val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
     val editorial = gate?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, provider)
     val search = gate?.open(ProviderCapability.CATALOG_SEARCH, provider)
+    val context = LocalContext.current.applicationContext
+    val recordingIndex = remember(context) {
+        runCatching { context.assets.open("ams-recording-artwork.tsv").bufferedReader().use {
+            parseAmsRecordingArtworkIndex(it.readText())
+        } }.getOrDefault(emptyMap())
+    }
     val community = remember(state) {
         (state as? UiState.Success)?.data.orEmpty()
             .filter { it.catalogRole?.name == "GENRE_COMMUNITY_SONGS" }
@@ -156,7 +162,7 @@ internal fun rememberAmsSupplementalShelfArtwork(
             delay(150)
             for (card in community) {
                 if (!gate.accept(editorial) || !gate.accept(search) || ProviderRuntime.gateOrNull() !== gate) break
-                if (session.cachedShelfArtwork(card) != null) continue
+                if (indexedAmsRecordingArtwork(card,recordingIndex) != null || session.cachedShelfArtwork(card) != null) continue
                 if (!amsSupplementalArtworkWorkers.tryAcquire()) break
                 try { session.supplementalShelfArtwork(card) }
                 finally { amsSupplementalArtworkWorkers.release() }
@@ -166,7 +172,7 @@ internal fun rememberAmsSupplementalShelfArtwork(
     return { card ->
         if (!active || gate == null || editorial == null || search == null ||
             !gate.accept(editorial) || !gate.accept(search) || amsSupplementalArtworkKind(card) == null) null
-        else androidx.compose.runtime.key(card, gate, policy) {
+        else indexedAmsRecordingArtwork(card,recordingIndex) ?: androidx.compose.runtime.key(card, gate, policy) {
             val image = androidx.compose.runtime.produceState<String?>(session.cachedShelfArtwork(card), card) {
                 fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(editorial) && gate.accept(search)
                 repeat(2) { attempt ->

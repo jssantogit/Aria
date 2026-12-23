@@ -85,8 +85,8 @@ class AriaIndexTrackCoverageLiveTest {
         val artists = r.array("artist_credit_mbids").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
         if (artists != candidate.orderedArtistMbids.map(UUID::toString)) return null
         if (r.array("tags").none { it is JsonObject && it.str("tag")==exactTag && (it.str("count")?.toIntOrNull() ?: 0)>0 }) return null
-        val name=r.str("recording_name")?.takeIf { it.isNotBlank() && it.length<=240 } ?: return null
-        val credit=r.str("artist_credit_name")?.takeIf { it.isNotBlank() && it.length<=512 } ?: return null
+        val name=r.str("recording_name")?.takeIf { it.isNotBlank() && it.length<=240 && it.none(Char::isISOControl) } ?: return null
+        val credit=r.str("artist_credit_name")?.takeIf { it.isNotBlank() && it.length<=512 && it.none(Char::isISOControl) } ?: return null
         val length=r.str("length")?.toLongOrNull()?.takeIf { it>0 } ?: return null
         return AmsMbArtworkEvidence(name,credit,emptySet(),length,setOfNotNull(r.str("release_name")),emptySet())
     }
@@ -166,5 +166,92 @@ class AriaIndexTrackCoverageLiveTest {
         }
         report()
         assertTrue("No signed genre recordings found",samples.values.any { it.isNotEmpty() })
+    }
+
+    /** An additional visual-only route for same recording metadata: exact album
+     * and duration distinguish editions; never use another artist or title. */
+    private fun offlineArtwork(metadata:AmsMbArtworkEvidence, rows:List<AppleMusicWebItem>): Pair<AppleMusicWebItem,String>? {
+        val duration=metadata.durationMs ?: return null
+        val matching=rows.filter { row ->
+            row.kind==AppleMusicWebKind.SONG && row.storefront=="br" && amsSongStorefront(row.scopedId)=="br" &&
+                amsIndexedArtworkName(row.title)==amsIndexedArtworkName(metadata.title) &&
+                amsIndexedArtworkName(row.artistName)==amsIndexedArtworkName(metadata.credit) &&
+                row.durationMillis?.let { kotlin.math.abs(it-duration)<=2000 }==true
+        }.groupBy { it.scopedId }.values.mapNotNull { it.distinct().singleOrNull() }
+        val releaseNames=metadata.releaseTitles.map(::amsIndexedArtworkName).filter(String::isNotBlank).toSet()
+        val sameAlbum=matching.filter { amsIndexedArtworkName(it.albumName) in releaseNames }
+        val pool=sameAlbum.ifEmpty { matching }
+        // Distinct editions are acceptable only when they share the same source image.
+        // Conflicting versions must fall back instead of guessing.
+        if(pool.isEmpty()) return null
+        val urls=pool.map { safeAppleArtwork(appleMusicWebArtworkUrl(it.artworkUrl)) }.distinct()
+        if(urls.size!=1 || urls.single()==null) return null
+        val row=pool.first()
+        return image(row)?.let { row to it }
+    }
+
+    @Test fun generateVerifiedArtworkSidecar() = runBlocking {
+        assumeTrue(System.getenv("ARIA_INDEX_ARTWORK_GENERATE")=="1")
+        val bundle=File(requireNotNull(System.getenv("AMS_PORTRAIT_BUNDLE")))
+        val publicKey=KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(
+            File(requireNotNull(System.getenv("AMS_PORTRAIT_TRUST_KEY"))).readBytes()))
+        val now=System.currentTimeMillis()/1000L
+        val age=365L*24*3600
+        val manifest=(MusicBrainzCompactManifestVerifier.verify(
+            File(bundle,"manifest.bin").readBytes(),File(bundle,"signature.der").readBytes(),
+            publicKey,null,now,age,{true}) as MusicBrainzManifestRead.Available).manifest
+        val desired=System.getenv("ARIA_INDEX_ARTWORK_TAGS")?.split('|')?.map(String::trim)?.filter(String::isNotBlank)?.toSet()
+            ?: setOf("progressive metal","thrash metal","djent","v-pop","k-pop","heavy metal","death metal","black metal","power metal",
+                "progressive rock","jazz fusion","bebop","cool jazz","hip hop","rnb","ambient","folk","country","classical","disco","funk")
+        require(desired.size in 1..40)
+        val samples=linkedMapOf<String,List<MusicBrainzCompactCandidate>>()
+        manifest.entries.forEachIndexed { i,entry ->
+            val d=entry.descriptor
+            if(d.exactTag !in desired || d.exactTag in samples) return@forEachIndexed
+            val bytes=File(bundle,"shard-$i.bin").readBytes()
+            require(bytes.size==entry.sizeBytes)
+            val shard=(MusicBrainzCompactShardReader.read(bytes,d,now,age,{true}) as MusicBrainzCompactShardRead.Available).shard
+            val sorted=shard.candidates.sortedByDescending { it.netVotes }
+            samples[d.exactTag]=(sorted.distinctBy { it.orderedArtistMbids.firstOrNull() } + sorted).distinctBy { it.recordingMbid }.take(16)
+        }
+        val gateway=gateway()
+        val output=File(requireNotNull(System.getenv("ARIA_INDEX_TRACK_OUTPUT"))).apply { mkdirs() }
+        val baseline=System.getenv("ARIA_INDEX_ARTWORK_BASELINE")?.let{File(it)}?.takeIf{it.isFile}?.let{parseAmsRecordingArtworkIndex(it.readText())}.orEmpty()
+        val lines=baseline.mapValues { (id,a)->listOf(id,a.title,a.credit,a.duration.toString(),a.isrc.orEmpty(),a.url).joinToString("\t") }.toMutableMap()
+        val attempted=mutableSetOf<String>()
+        fun report() {
+            File(output,"ams-recording-artwork.tsv").writeText(lines.toSortedMap().values.joinToString("\n",postfix="\n"))
+            File(output,"coverage.json").writeText(buildJsonObject {
+                put("baseline",baseline.size);put("total",lines.size);put("requested_genres",desired.size);put("matched_genres",samples.size)
+                counts.toSortedMap().forEach { (k,v)->put(k,v) }
+            }.toString())
+        }
+        for((tag,candidates) in samples) for(candidate in candidates) {
+            count("sample.$tag")
+            val mbid=candidate.recordingMbid.toString()
+            if(mbid in lines) { count("covered.$tag"); continue }
+            if(!attempted.add(mbid)) continue
+            count("attempted")
+            delay(500)
+            val metadata=labsEvidence(read("https://labs.api.listenbrainz.org/recording-mbid-lookup/json?recording_mbid=$mbid","lb_metadata"),candidate,tag)
+            if(metadata==null) { report();continue }
+            count("metadata")
+            val primary=value(gateway.search(AppleMusicWebKind.SONG,"${metadata.title} ${metadata.credit}".take(120),"br",limit=25))?.items.orEmpty()
+            val found=offlineArtwork(metadata,primary) ?: run {
+                val secondary=value(gateway.search(AppleMusicWebKind.SONG,metadata.title.take(120),"br",limit=25))?.items.orEmpty()
+                offlineArtwork(metadata,(primary+secondary).distinct())
+            }
+            if(found!=null) {
+                val (row,url)=found
+                val isrc=normalizedRecordingIsrc(row.isrc.orEmpty()).orEmpty()
+                lines[mbid]=listOf(mbid,metadata.title,metadata.credit,requireNotNull(metadata.durationMs).toString(),isrc,url).joinToString("\t")
+                count("covered.$tag");count("new_verified")
+            }
+            report()
+        }
+        report()
+        assertTrue("No signed samples",samples.values.any{it.isNotEmpty()})
+        assertTrue("No new or existing artworks",lines.isNotEmpty())
+        assertEquals(lines.size,parseAmsRecordingArtworkIndex(lines.values.joinToString("\n")).size)
     }
 }
