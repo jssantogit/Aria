@@ -41,6 +41,7 @@ DURATION_META_MS = 2000
 
 STRONG = {"AMS_ISRC_MATCH", "AMS_EXPLICIT_LINK_MATCH"}
 INCONCLUSIVE = {"AMS_INCONCLUSIVE", "MB_INCONCLUSIVE"}
+INFRA = {"MB_INFRA_FAILURE"}
 
 
 def fold(value: str | None) -> str:
@@ -220,7 +221,9 @@ def match_identity(evidence: dict[str, Any], candidates: list[dict[str, Any]],
     if not search_complete:
         return _result("AMS_INCONCLUSIVE", None, "ams_search_incomplete")
     if link_ids and not linked_rows:
-        return _result("AMS_INCONCLUSIVE", None, "ams_link_unresolved")
+        # Search finished: unresolved Apple IDs are a catalog/region miss, not ambiguity.
+        cause = "ams_link_unresolved" if not pool else classify_no_proof(evidence, pool)
+        return _result("AMS_NO_PROOF", None, cause)
     if not pool:
         return _result("AMS_NO_PROOF", None, "catalog_br_absent")
     return _result("AMS_NO_PROOF", None, classify_no_proof(evidence, pool))
@@ -311,16 +314,20 @@ def summarize(rows: list[dict[str, Any]], status_key: str = "identity_status") -
         if status in INCONCLUSIVE:
             causes[row.get("cause") or classify_baseline_inconclusive(row)] += 1
     def rates(counter: Counter, n: int) -> dict[str, Any]:
+        infra = counter["MB_INFRA_FAILURE"]
+        rated = n - infra
         strong = counter["AMS_ISRC_MATCH"] + counter["AMS_EXPLICIT_LINK_MATCH"]
         inconclusive = counter["AMS_INCONCLUSIVE"] + counter["MB_INCONCLUSIVE"]
         return {
             "n": n,
+            "n_rated": rated,
+            "infra_failure": infra,
             "strong": strong,
             "metadata_only": counter["AMS_METADATA_ONLY"],
             "no_proof": counter["AMS_NO_PROOF"],
             "inconclusive": inconclusive,
-            "confirmation_rate": round(100.0 * strong / n, 1) if n else 0.0,
-            "inconclusive_rate": round(100.0 * inconclusive / n, 1) if n else 0.0,
+            "confirmation_rate": round(100.0 * strong / rated, 1) if rated else 0.0,
+            "inconclusive_rate": round(100.0 * inconclusive / rated, 1) if rated else 0.0,
         }
     tiers = {}
     for tier, counter in sorted(by_tier.items()):

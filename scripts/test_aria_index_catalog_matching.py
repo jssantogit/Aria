@@ -108,9 +108,9 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(result["identity_status"], "AMS_NO_PROOF")
         self.assertEqual(result["cause"], "catalog_br_absent")
 
-    def test_unresolved_apple_link_is_inconclusive(self):
+    def test_unresolved_apple_link_after_complete_search_is_no_proof(self):
         result = match_identity(evidence(linked_song_ids=["999"]), [], search_complete=True)
-        self.assertEqual(result["identity_status"], "AMS_INCONCLUSIVE")
+        self.assertEqual(result["identity_status"], "AMS_NO_PROOF")
         self.assertEqual(result["cause"], "ams_link_unresolved")
 
     def test_search_queries_include_isrc_and_primary_credit(self):

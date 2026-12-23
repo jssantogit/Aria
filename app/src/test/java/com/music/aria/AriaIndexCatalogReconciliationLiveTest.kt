@@ -4,18 +4,15 @@ import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
-import java.net.URI
 import java.util.UUID
-import javax.net.ssl.HttpsURLConnection
 
-/** Phase 5 study only: retry MB, collect AMS candidates, keep production proof unchanged. */
+/** Phase 5 study only: MB evidence is pre-resolved; this test only queries AMS BR. */
 class AriaIndexCatalogReconciliationLiveTest {
     private fun gateway(): AppleMusicWebEditorialGateway {
         val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
@@ -30,6 +27,7 @@ class AriaIndexCatalogReconciliationLiveTest {
 
     private fun JsonObject.str(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.arr(key: String) = (get(key) as? JsonArray).orEmpty()
+    private fun JsonObject.long(key: String) = (get(key) as? JsonPrimitive)?.longOrNull
     private fun <T> outcome(result: ProviderCallResult<AppleMusicWebEditorialResult<T>>) =
         (result as? ProviderCallResult.Success)?.value?.outcome
     private fun <T> value(result: ProviderCallResult<AppleMusicWebEditorialResult<T>>): T? =
@@ -39,45 +37,10 @@ class AriaIndexCatalogReconciliationLiveTest {
             else -> null
         }
 
-    private fun isrcMatch(e: AmsMbArtworkEvidence, row: AppleMusicWebItem) =
-        normalizedRecordingIsrc(row.isrc.orEmpty()) in e.isrcs
-
-    private data class MbRead(val status: String, val body: JsonObject?, val retries: Int)
-
-    private fun readOnce(mbid: String): Pair<String, JsonObject?> = runCatching {
-        val url = "https://musicbrainz.org/ws/2/recording/$mbid?fmt=json&inc=isrcs+artist-credits+url-rels+releases"
-        val c = URI(url).toURL().openConnection() as HttpsURLConnection
-        try {
-            c.instanceFollowRedirects = false
-            c.connectTimeout = 8_000
-            c.readTimeout = 12_000
-            c.setRequestProperty("User-Agent", "AriaCatalogDepthStudy/1.0 (https://github.com/jssantogit/Aria)")
-            c.setRequestProperty("Accept", "application/json")
-            val status = c.responseCode
-            if (status != 200) return "http$status" to null
-            val bytes = c.inputStream.use { it.readNBytes(2_097_153) }
-            if (bytes.size > 2_097_152) return "oversize" to null
-            "http200" to (Json.parseToJsonElement(String(bytes, Charsets.UTF_8)) as? JsonObject)
-        } finally {
-            c.disconnect()
-        }
-    }.getOrElse { "transport_or_decode_error" to null }
-
-    private suspend fun read(mbid: String): MbRead {
-        var retries = 0
-        var last = readOnce(mbid)
-        while (retries < 4 && last.first in setOf("http429", "http500", "http502", "http503", "http504", "transport_or_decode_error")) {
-            retries += 1
-            delay(2_000L * retries)
-            last = readOnce(mbid)
-        }
-        return MbRead(last.first, last.second, retries)
-    }
-
     private fun primaryCredit(credit: String) =
         credit.split(Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s+"), limit = 2).first().trim()
 
-    private fun queries(title: String, credit: String, isrcs: Set<String>): List<String> {
+    private fun queries(title: String, credit: String, isrcs: List<String>): List<String> {
         val primary = primaryCredit(credit)
         return listOf("$title $credit", "$title $primary", title)
             .plus(isrcs.take(2))
@@ -94,18 +57,25 @@ class AriaIndexCatalogReconciliationLiveTest {
         row.durationMillis?.let { put("duration_ms", it) }
         put("album", row.albumName.orEmpty())
         put("store_url", row.storeUrl.orEmpty())
+        put("storefront", row.storefront)
         put("genre_names", JsonArray(row.genreNames.map { JsonPrimitive(it) }))
         put("source", source)
     }
 
+    private suspend fun lookupSong(gateway: AppleMusicWebEditorialGateway, id: String, storefront: String): AppleMusicWebItem? =
+        runCatching { value(gateway.songCollections(id, storefront))?.song?.takeIf { it.id == id } }.getOrNull()
+
     @Test fun reconcileStratifiedCatalogDepth() = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_DEPTH_VALIDATE") == "1")
         val input = File(requireNotNull(System.getenv("ARIA_CATALOG_DEPTH_SAMPLE")))
+        val evidenceFile = File(requireNotNull(System.getenv("ARIA_CATALOG_DEPTH_MB_EVIDENCE")))
         val output = File(requireNotNull(System.getenv("ARIA_CATALOG_DEPTH_OUTPUT"))).apply { mkdirs() }
         val corpus = Json.parseToJsonElement(input.readText()).jsonObject
+        val mb = Json.parseToJsonElement(evidenceFile.readText()).jsonObject
         require(corpus.str("snapshot") == "20261216-002810")
         val samples = corpus.arr("sample").map { it.jsonObject }
         require(samples.size in 1..204)
+        val resolved = mb["resolved"]!!.jsonObject
         val gateway = gateway()
         val reports = mutableListOf<JsonObject>()
         fun save() {
@@ -120,53 +90,51 @@ class AriaIndexCatalogReconciliationLiveTest {
             val mbid = requireNotNull(sample.str("mbid"))
             val sid = requireNotNull(sample.str("sample_id"))
             require(tier in setOf("A", "B", "C") && UUID.fromString(mbid).toString() == mbid)
-            delay(1250)
-            val mbStart = System.nanoTime()
-            val mb = read(mbid)
-            val mbMs = (System.nanoTime() - mbStart) / 1_000_000
-            val raw = mb.body?.takeIf { it.str("id") == mbid }
-            val evidence = raw?.let { parseAmsMbArtworkEvidence(it.toString(), mbid, "recording") }
-            var baseline = "MB_INCONCLUSIVE"
+            val evidence = resolved[mbid]?.jsonObject
             var searchComplete = false
             var amsMs = 0L
             val candidates = mutableListOf<JsonObject>()
             val linkedRows = mutableListOf<JsonObject>()
             val usedQueries = mutableListOf<String>()
+            val linkNotes = mutableListOf<String>()
             if (evidence != null) {
+                val title = requireNotNull(evidence.str("title"))
+                val credit = requireNotNull(evidence.str("credit"))
+                val isrcs = evidence.arr("isrcs").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                val linked = evidence.arr("linked_songs").map { it.jsonObject }
                 val begin = System.nanoTime()
-                val firstQuery = "${evidence.title} ${evidence.credit}".take(120)
-                val search = gateway.search(AppleMusicWebKind.SONG, firstQuery, "br", limit = 25)
-                searchComplete = outcome(search) is AppleMusicWebOutcome.Complete
-                usedQueries += firstQuery
-                val firstItems = value(search)?.items.orEmpty()
-                candidates += firstItems.map { candidate(it, "search") }
-                val textRows = amsIdentityArtworkRows(evidence, firstItems, AppleMusicWebKind.SONG)
-                val exact = textRows.filter { isrcMatch(evidence, it) }
-                var matched = exact.firstOrNull()
-                if (matched != null) {
-                    baseline = "AMS_ISRC_MATCH"
-                } else {
-                    val links = evidence.linkedSongIds.take(4)
-                    val direct = links.mapNotNull { id ->
-                        value(gateway.songCollections(id, "br"))?.song?.takeIf { it.id == id }
-                    }
-                    linkedRows += direct.map { candidate(it, "link") }
-                    val checked = amsIdentityArtworkRows(evidence, direct, AppleMusicWebKind.SONG)
-                    matched = checked.firstOrNull()
-                    if (matched != null) {
-                        baseline = if (isrcMatch(evidence, matched)) "AMS_ISRC_MATCH" else "AMS_EXPLICIT_LINK_MATCH"
-                    } else if (textRows.isNotEmpty()) {
-                        baseline = "AMS_METADATA_ONLY"
-                    } else {
-                        baseline = if (searchComplete && evidence.linkedSongIds.isEmpty()) "AMS_NO_PROOF" else "AMS_INCONCLUSIVE"
-                    }
+                searchComplete = true
+                for (query in queries(title, credit, isrcs)) {
+                    val extra = gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
+                    if (outcome(extra) !is AppleMusicWebOutcome.Complete) searchComplete = false
+                    usedQueries += query
+                    candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
                 }
-                if (baseline !in setOf("AMS_ISRC_MATCH", "AMS_EXPLICIT_LINK_MATCH")) {
-                    for (query in queries(evidence.title, evidence.credit, evidence.isrcs).drop(1)) {
-                        val extra = gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
-                        if (outcome(extra) !is AppleMusicWebOutcome.Complete) searchComplete = false
-                        usedQueries += query
-                        candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
+                for (link in linked.take(4)) {
+                    val id = link.str("id") ?: continue
+                    val origin = link.str("storefront") ?: "br"
+                    val br = lookupSong(gateway, id, "br")
+                    if (br != null) {
+                        linkedRows += candidate(br, "link-br")
+                        linkNotes += "br:$id"
+                        continue
+                    }
+                    val foreign = if (origin != "br") lookupSong(gateway, id, origin) else null
+                        ?: lookupSong(gateway, id, "us")
+                    if (foreign != null) {
+                        linkNotes += "foreign:${foreign.storefront}:$id"
+                        val isrc = normalizedRecordingIsrc(foreign.isrc.orEmpty())
+                        if (isrc != null) {
+                            val byIsrc = gateway.search(AppleMusicWebKind.SONG, isrc, "br", limit = 25)
+                            if (outcome(byIsrc) !is AppleMusicWebOutcome.Complete) searchComplete = false
+                            usedQueries += isrc
+                            val hits = value(byIsrc)?.items.orEmpty()
+                            candidates += hits.map { candidate(it, "isrc-fallback") }
+                            hits.filter { normalizedRecordingIsrc(it.isrc.orEmpty()) == isrc }
+                                .forEach { linkedRows += candidate(it, "link-isrc") }
+                        }
+                    } else {
+                        linkNotes += "unresolved:$origin:$id"
                     }
                 }
                 amsMs = (System.nanoTime() - begin) / 1_000_000
@@ -176,21 +144,24 @@ class AriaIndexCatalogReconciliationLiveTest {
                 put("route", route)
                 put("tier", tier)
                 put("mbid", mbid)
-                put("baseline_status", baseline)
-                put("mb_http", mb.status)
-                put("mb_retries", mb.retries)
+                put("baseline_status", sample.str("baseline_status") ?: "")
+                put("mb_http", evidence?.str("mb_http") ?: "missing")
+                put("mb_retries", evidence?.long("mb_retries") ?: 0)
+                put("mb_source", evidence?.str("source") ?: "")
                 put("search_complete", searchComplete)
-                put("mb_ms", mbMs)
                 put("ams_ms", amsMs)
                 evidence?.let {
-                    put("title", it.title)
-                    put("credit", it.credit)
-                    put("isrcs", JsonArray(it.isrcs.map { code -> JsonPrimitive(code) }))
-                    it.durationMs?.let { ms -> put("duration_ms", ms) }
-                    put("release_titles", JsonArray(it.releaseTitles.map { title -> JsonPrimitive(title) }))
-                    put("linked_song_ids", JsonArray(it.linkedSongIds.map { id -> JsonPrimitive(id) }))
+                    put("title", it.str("title").orEmpty())
+                    put("credit", it.str("credit").orEmpty())
+                    put("isrcs", it["isrcs"] ?: JsonArray(emptyList()))
+                    it.long("duration_ms")?.let { ms -> put("duration_ms", ms) }
+                    put("release_titles", it["release_titles"] ?: JsonArray(emptyList()))
+                    put("linked_song_ids", JsonArray(it.arr("linked_song_ids").mapNotNull { id ->
+                        (id as? JsonPrimitive)?.contentOrNull?.let(::JsonPrimitive)
+                    }))
                 }
                 put("queries", JsonArray(usedQueries.map { JsonPrimitive(it) }))
+                put("link_notes", JsonArray(linkNotes.map { JsonPrimitive(it) }))
                 put("candidates", JsonArray(candidates.distinctBy { it.str("id") }))
                 put("linked_rows", JsonArray(linkedRows.distinctBy { it.str("id") }))
             }

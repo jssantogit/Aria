@@ -31,11 +31,13 @@ def improved_row(sample: dict) -> dict:
         "release_titles": sample.get("release_titles") or [],
         "linked_song_ids": sample.get("linked_song_ids") or [],
     }
-    if sample.get("mb_http") != "http200" or not sample.get("title") or not sample.get("credit"):
-        status = "MB_INCONCLUSIVE"
-        cause = classify_baseline_inconclusive({
+    mb_http = str(sample.get("mb_http") or "")
+    if mb_http not in {"http200", "cache", "dump"} or not sample.get("title") or not sample.get("credit"):
+        infra = mb_http.startswith("http5") or mb_http in {"http429", "transport_or_decode_error", "http503"}
+        status = "MB_INFRA_FAILURE" if infra or mb_http not in {"http200", "cache", "dump"} else "MB_INCONCLUSIVE"
+        cause = "mb_infra_failure" if status == "MB_INFRA_FAILURE" else classify_baseline_inconclusive({
             "identity_status": status,
-            "mb_http": sample.get("mb_http"),
+            "mb_http": mb_http,
         })
         return {
             **_keys(sample),

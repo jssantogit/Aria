@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import time
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from aria_index_catalog_matching import fold
+from aria_index_catalog_mb_client import MusicBrainzClient
 
 UA = "AriaCatalogDepthStudy/1.0 (https://github.com/jssantogit/Aria)"
 PRIORITY = {"djent", "thrash metal", "v-pop"}
@@ -53,24 +54,17 @@ def parent_only(route: str, label: str | None) -> bool:
     return fold(label) in {fold(x) for x in PARENTS.get(route, set())}
 
 
-def mb_get(path: str, retries: int = 4) -> dict | None:
-    url = "https://musicbrainz.org/ws/2/" + path
-    delay = 1.2
-    for attempt in range(retries):
-        time.sleep(delay if attempt == 0 else min(8.0, 2.0 * attempt))
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as response:
-                if response.status != 200:
-                    continue
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            if exc.code in {429, 500, 502, 503, 504}:
-                continue
-            return None
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-            continue
-    return None
+_MB: MusicBrainzClient | None = None
+
+
+def mb_get(path: str, retries: int = 6) -> dict | None:
+    client = _MB or MusicBrainzClient(Path(tempfile_dir()), min_interval=1.05)
+    status, body, _ = client.get(path, retries=retries)
+    return body if status in {"http200", "cache"} else None
+
+
+def tempfile_dir() -> str:
+    return str(Path(os.environ.get("ARIA_MB_CACHE", "/tmp/aria-mb-cache")))
 
 
 def wikidata_get(qid: str) -> dict | None:
@@ -219,7 +213,10 @@ def precision(rows: list[dict]) -> dict:
     }
 
 
-def review_sample(sample: list[dict], live: bool) -> dict:
+def review_sample(sample: list[dict], live: bool, cache_dir: Path | None = None) -> dict:
+    global _MB
+    if live:
+        _MB = MusicBrainzClient(cache_dir or Path(tempfile_dir()))
     reviewed = []
     cache: dict[str, dict | None] = {}
     for row in sample:
@@ -284,11 +281,12 @@ def main() -> None:
     parser.add_argument("--sample", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--cache", type=Path, default=Path("/tmp/aria-mb-cache"))
     args = parser.parse_args()
     corpus = json.loads(args.sample.read_text(encoding="utf-8"))
     if corpus.get("snapshot") != "20261216-002810":
         raise SystemExit("unfrozen corpus")
-    report = review_sample(corpus["sample"], live=args.live)
+    report = review_sample(corpus["sample"], live=args.live, cache_dir=args.cache)
     report["snapshot"] = corpus["snapshot"]
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(markdown(report), end="")
