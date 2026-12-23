@@ -68,12 +68,23 @@ def tempfile_dir() -> str:
 
 
 def wikidata_get(qid: str) -> dict | None:
+    cache_dir = Path(tempfile_dir()) / "wikidata"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached = cache_dir / f"{qid}.json"
+    if cached.exists():
+        try:
+            return json.loads(cached.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
     url = "https://www.wikidata.org/wiki/Special:EntityData/" + urllib.parse.quote(qid) + ".json"
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=20) as response:
             payload = json.loads(response.read().decode("utf-8"))
-        return payload.get("entities", {}).get(qid)
+        entity = payload.get("entities", {}).get(qid)
+        if entity:
+            cached.write_text(json.dumps(entity, ensure_ascii=False), encoding="utf-8")
+        return entity
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, urllib.error.HTTPError):
         return None
 
@@ -213,13 +224,20 @@ def precision(rows: list[dict]) -> dict:
     }
 
 
-def review_sample(sample: list[dict], live: bool, cache_dir: Path | None = None) -> dict:
+def review_sample(
+    sample: list[dict],
+    live: bool,
+    cache_dir: Path | None = None,
+    partial_path: Path | None = None,
+) -> dict:
     global _MB
     if live:
         _MB = MusicBrainzClient(cache_dir or Path(tempfile_dir()))
+        if cache_dir is not None:
+            os.environ["ARIA_MB_CACHE"] = str(cache_dir)
     reviewed = []
     cache: dict[str, dict | None] = {}
-    for row in sample:
+    for index, row in enumerate(sample, 1):
         mbid = row["mbid"]
         recording = None
         extras = {"release_group_labels": [], "work_labels": [], "wikidata_labels": []}
@@ -249,6 +267,14 @@ def review_sample(sample: list[dict], live: bool, cache_dir: Path | None = None)
             "tier": row["tier"],
             **verdict,
         })
+        if partial_path is not None:
+            partial_path.write_text(json.dumps({
+                "complete": False,
+                "reviewed": len(reviewed),
+                "samples": reviewed,
+            }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if live and (index == 1 or index % 10 == 0 or index == len(sample)):
+            print(f"semantic reviewed={index}/{len(sample)}", flush=True)
     by_tier = defaultdict(list)
     by_priority = defaultdict(list)
     for row in reviewed:
@@ -282,12 +308,15 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--cache", type=Path, default=Path("/tmp/aria-mb-cache"))
+    parser.add_argument("--partial", type=Path)
     args = parser.parse_args()
     corpus = json.loads(args.sample.read_text(encoding="utf-8"))
     if corpus.get("snapshot") != "20261216-002810":
         raise SystemExit("unfrozen corpus")
-    report = review_sample(corpus["sample"], live=args.live, cache_dir=args.cache)
+    partial = args.partial or args.output.with_name(args.output.stem + ".partial.json")
+    report = review_sample(corpus["sample"], live=args.live, cache_dir=args.cache, partial_path=partial)
     report["snapshot"] = corpus["snapshot"]
+    report["complete"] = True
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(markdown(report), end="")
 

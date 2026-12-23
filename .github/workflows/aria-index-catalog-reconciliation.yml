@@ -25,7 +25,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360
     env:
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
       ARIA_MB_CACHE: ${{ github.workspace }}/.mb-cache
@@ -114,6 +114,13 @@ jobs:
           ARIA_CATALOG_DEPTH_MB_EVIDENCE: ${{ github.workspace }}/mb-evidence.json
           ARIA_CATALOG_DEPTH_OUTPUT: ${{ runner.temp }}/catalog-depth-reconciliation
         run: ./gradlew :app:testDevDebugUnitTest --tests '*AriaIndexCatalogReconciliationLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-live-evidence
+          path: ${{ runner.temp }}/catalog-depth-reconciliation/live-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Apply improved matching and classify remaining inconclusives
         env:
           LIVE: ${{ runner.temp }}/catalog-depth-reconciliation/live-evidence.json
@@ -123,7 +130,7 @@ jobs:
         env:
           SAMPLE: ${{ github.workspace }}/catalog-validation-sample.json
           REPORT: ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
-        run: python3 scripts/aria_index_catalog_semantic_review.py --sample "$SAMPLE" --live --cache "$ARIA_MB_CACHE" --output "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/aria_index_catalog_semantic_review.py --sample "$SAMPLE" --live --cache "$ARIA_MB_CACHE" --output "$REPORT" --partial "${REPORT%.json}.partial.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/save@v4
         if: always()
         with:
@@ -140,7 +147,9 @@ jobs:
         if: always()
         with:
           name: catalog-depth-semantic-review
-          path: ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
+          path: |
+            ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
+            ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.partial.json
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4

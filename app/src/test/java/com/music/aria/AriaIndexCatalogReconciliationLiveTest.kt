@@ -4,6 +4,7 @@ import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertTrue
@@ -30,6 +31,31 @@ class AriaIndexCatalogReconciliationLiveTest {
     private fun JsonObject.long(key: String) = (get(key) as? JsonPrimitive)?.longOrNull
     private fun <T> outcome(result: ProviderCallResult<AppleMusicWebEditorialResult<T>>) =
         (result as? ProviderCallResult.Success)?.value?.outcome
+    private fun resultLabel(result: ProviderCallResult<*>): String = when (result) {
+        is ProviderCallResult.Success<*> -> when ((result.value as? AppleMusicWebEditorialResult<*>)?.outcome) {
+            is AppleMusicWebOutcome.Complete<*> -> "complete"
+            is AppleMusicWebOutcome.Partial<*> -> "partial"
+            is AppleMusicWebOutcome.Unavailable -> "unavailable"
+            else -> "success"
+        }
+        is ProviderCallResult.Failed -> "failed:${result.cause.javaClass.simpleName}"
+        ProviderCallResult.Denied -> "denied"
+        ProviderCallResult.Stale -> "stale"
+    }
+    private suspend fun <T> retryCall(
+        block: suspend () -> ProviderCallResult<AppleMusicWebEditorialResult<T>>,
+    ): Pair<ProviderCallResult<AppleMusicWebEditorialResult<T>>, String> {
+        var last = block()
+        var label = resultLabel(last)
+        var attempt = 0
+        while (outcome(last) !is AppleMusicWebOutcome.Complete && attempt < 3) {
+            attempt += 1
+            delay(750L * attempt)
+            last = block()
+            label = resultLabel(last)
+        }
+        return last to label
+    }
     private fun <T> value(result: ProviderCallResult<AppleMusicWebEditorialResult<T>>): T? =
         when (val o = outcome(result)) {
             is AppleMusicWebOutcome.Complete -> o.value
@@ -96,6 +122,7 @@ class AriaIndexCatalogReconciliationLiveTest {
             val candidates = mutableListOf<JsonObject>()
             val linkedRows = mutableListOf<JsonObject>()
             val usedQueries = mutableListOf<String>()
+            val queryOutcomes = mutableListOf<String>()
             val linkNotes = mutableListOf<String>()
             if (evidence != null) {
                 val title = requireNotNull(evidence.str("title"))
@@ -105,9 +132,12 @@ class AriaIndexCatalogReconciliationLiveTest {
                 val begin = System.nanoTime()
                 searchComplete = true
                 for (query in queries(title, credit, isrcs)) {
-                    val extra = gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
+                    val (extra, label) = retryCall {
+                        gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
+                    }
                     if (outcome(extra) !is AppleMusicWebOutcome.Complete) searchComplete = false
                     usedQueries += query
+                    queryOutcomes += label
                     candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
                 }
                 for (link in linked.take(4)) {
@@ -125,9 +155,12 @@ class AriaIndexCatalogReconciliationLiveTest {
                         linkNotes += "foreign:${foreign.storefront}:$id"
                         val isrc = normalizedRecordingIsrc(foreign.isrc.orEmpty())
                         if (isrc != null) {
-                            val byIsrc = gateway.search(AppleMusicWebKind.SONG, isrc, "br", limit = 25)
+                            val (byIsrc, label) = retryCall {
+                                gateway.search(AppleMusicWebKind.SONG, isrc, "br", limit = 25)
+                            }
                             if (outcome(byIsrc) !is AppleMusicWebOutcome.Complete) searchComplete = false
                             usedQueries += isrc
+                            queryOutcomes += label
                             val hits = value(byIsrc)?.items.orEmpty()
                             candidates += hits.map { candidate(it, "isrc-fallback") }
                             hits.filter { normalizedRecordingIsrc(it.isrc.orEmpty()) == isrc }
@@ -161,6 +194,7 @@ class AriaIndexCatalogReconciliationLiveTest {
                     }))
                 }
                 put("queries", JsonArray(usedQueries.map { JsonPrimitive(it) }))
+                put("query_outcomes", JsonArray(queryOutcomes.map { JsonPrimitive(it) }))
                 put("link_notes", JsonArray(linkNotes.map { JsonPrimitive(it) }))
                 put("candidates", JsonArray(candidates.distinctBy { it.str("id") }))
                 put("linked_rows", JsonArray(linkedRows.distinctBy { it.str("id") }))
