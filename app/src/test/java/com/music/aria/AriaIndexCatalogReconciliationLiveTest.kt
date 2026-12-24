@@ -46,18 +46,25 @@ class AriaIndexCatalogReconciliationLiveTest {
         ProviderCallResult.Denied -> "denied"
         ProviderCallResult.Stale -> "stale"
     }
+    private suspend fun pace() = delay(1_200L)
+
     private suspend fun <T> retryCall(
         block: suspend () -> ProviderCallResult<AppleMusicWebEditorialResult<T>>,
     ): Pair<ProviderCallResult<AppleMusicWebEditorialResult<T>>, String> {
+        pace()
         var last = block()
         var label = resultLabel(last)
         var attempt = 0
-        while (outcome(last) !is AppleMusicWebOutcome.Complete && attempt < 5) {
+        while (outcome(last) !is AppleMusicWebOutcome.Complete && attempt < 4) {
             attempt += 1
             val status = ((last as? ProviderCallResult.Failed)?.cause as? AppleMusicWebHttpException)?.status
-            val transient = status == null || status in setOf(403, 429, 500, 502, 503, 504)
-            val base = if (transient) 2_000L else 750L
-            delay(base * attempt + (0..400).random())
+            // A 429 means the study is over quota. Short retries prolong the block.
+            val wait = when (status) {
+                403, 429 -> 90_000L * attempt
+                500, 502, 503, 504 -> 8_000L * attempt
+                else -> 2_000L * attempt
+            }
+            delay(wait + (0..1_000).random())
             last = block()
             label = resultLabel(last)
         }
@@ -95,8 +102,15 @@ class AriaIndexCatalogReconciliationLiveTest {
         put("source", source)
     }
 
-    private suspend fun lookupSong(gateway: AppleMusicWebEditorialGateway, id: String, storefront: String): AppleMusicWebItem? =
-        runCatching { value(gateway.songCollections(id, storefront))?.song?.takeIf { it.id == id } }.getOrNull()
+    private suspend fun lookupSong(gateway: AppleMusicWebEditorialGateway, id: String, storefront: String): AppleMusicWebItem? {
+        repeat(3) { attempt ->
+            pace()
+            val song = runCatching { value(gateway.songCollections(id, storefront))?.song?.takeIf { it.id == id } }.getOrNull()
+            if (song != null) return song
+            if (attempt < 2) delay(30_000L * (attempt + 1))
+        }
+        return null
+    }
 
     @Test fun reconcileStratifiedCatalogDepth() = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_DEPTH_VALIDATE") == "1")
@@ -139,6 +153,7 @@ class AriaIndexCatalogReconciliationLiveTest {
                 val begin = System.nanoTime()
                 searchComplete = true
                 val mbIsrcs = isrcs.mapNotNull { normalizedRecordingIsrc(it) }.toSet()
+                var brHasIsrc = false
                 for (query in queries(title, credit, isrcs)) {
                     val (extra, label) = retryCall {
                         gateway.search(AppleMusicWebKind.SONG, query, "br", limit = 25)
@@ -147,8 +162,12 @@ class AriaIndexCatalogReconciliationLiveTest {
                     usedQueries += query
                     queryOutcomes += label
                     candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
+                    brHasIsrc = mbIsrcs.isNotEmpty() && candidates.any {
+                        normalizedRecordingIsrc(it.str("isrc").orEmpty()) in mbIsrcs
+                    }
+                    // Exact ISRC is already strong proof; further title queries only spend quota.
+                    if (brHasIsrc || !searchComplete) break
                 }
-                val brHasIsrc = candidates.any { normalizedRecordingIsrc(it.str("isrc").orEmpty()) in mbIsrcs }
                 // Extra storefronts are recovery only. A foreign lookup failure must not
                 // erase a finished BR search, and it must not start while BR is incomplete.
                 if (searchComplete && !brHasIsrc) {
@@ -238,7 +257,7 @@ class AriaIndexCatalogReconciliationLiveTest {
                 put("linked_rows", JsonArray(linkedRows.distinctBy { it.str("id") }))
             }
             save()
-            if (!searchComplete) delay(15_000L)
+            if (!searchComplete) delay(120_000L)
         }
         assertTrue("Sample accounting mismatch", reports.size == samples.size)
         val incomplete = reports.count { it["search_complete"]?.jsonPrimitive?.booleanOrNull != true }

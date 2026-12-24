@@ -246,4 +246,4 @@ Critério mínimo para uma promoção futura de um recorte tier/gênero: busca A
 
 ### O que segue aberto
 
-A run 51444573095 não conclui a identidade da fase 6. A busca AMS precisa ser refeita com backoff maior, falha HTTP registrada com status, storefront extra sem anular uma busca BR completa, e falha AMS classificada como `AMS_INFRA_FAILURE` fora da taxa. Essa remedição é a próxima run. Até ela terminar, os 7 ambíguos, o NO de Djent C e a falta de ISRC em V-pop B/C permanecem como decidido acima, e nenhum recorte é promovido.
+A run 51444573095 não conclui a identidade da fase 6. A remedição [51476221943](https://github.com/jssantogit/Aria/actions/runs/51476221943) também não fecha a taxa: 147/203 buscas BR ficaram incompletas, todas por HTTP 429, e o job falhou em vez de publicar essa coleta. Os retries curtos depois do primeiro 429 prolongaram o bloqueio. A coleta seguinte espaça as consultas, espera o 429 esfriar e interrompe as buscas BR assim que o ISRC aparece. Até uma run com busca AMS completa, os 7 ambíguos, o NO de Djent C e a falta de ISRC em V-pop B/C permanecem como decidido acima, e nenhum recorte é promovido.
