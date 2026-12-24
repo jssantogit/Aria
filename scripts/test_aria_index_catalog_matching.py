@@ -144,6 +144,12 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(result["identity_status"], "AMS_NO_PROOF")
         self.assertEqual(result["cause"], "duration_mismatch")
 
+    def test_incomplete_ams_search_is_infra_failure(self):
+        result = match_identity(evidence(), [], search_complete=False)
+        self.assertEqual(result["identity_status"], "AMS_INFRA_FAILURE")
+        self.assertEqual(result["cause"], "ams_search_incomplete")
+        self.assertFalse(result["strong"])
+
     def test_empty_complete_search_is_catalog_absence(self):
         result = match_identity(evidence(), [], search_complete=True)
         self.assertEqual(result["identity_status"], "AMS_NO_PROOF")

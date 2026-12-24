@@ -13,7 +13,7 @@ import org.junit.Test
 import java.io.File
 import java.util.UUID
 
-/** Phase 5 study only: MB evidence is pre-resolved; this test only queries AMS BR. */
+/** Phase 6 study only: MB evidence is pre-resolved; AMS lookups stay in the test harness. */
 class AriaIndexCatalogReconciliationLiveTest {
     private fun gateway(): AppleMusicWebEditorialGateway {
         val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
@@ -38,7 +38,11 @@ class AriaIndexCatalogReconciliationLiveTest {
             is AppleMusicWebOutcome.Unavailable -> "unavailable"
             else -> "success"
         }
-        is ProviderCallResult.Failed -> "failed:${result.cause.javaClass.simpleName}"
+        is ProviderCallResult.Failed -> {
+            val cause = result.cause
+            if (cause is AppleMusicWebHttpException) "failed:http_${cause.status}"
+            else "failed:${cause.javaClass.simpleName}"
+        }
         ProviderCallResult.Denied -> "denied"
         ProviderCallResult.Stale -> "stale"
     }
@@ -48,9 +52,12 @@ class AriaIndexCatalogReconciliationLiveTest {
         var last = block()
         var label = resultLabel(last)
         var attempt = 0
-        while (outcome(last) !is AppleMusicWebOutcome.Complete && attempt < 3) {
+        while (outcome(last) !is AppleMusicWebOutcome.Complete && attempt < 5) {
             attempt += 1
-            delay(750L * attempt)
+            val status = ((last as? ProviderCallResult.Failed)?.cause as? AppleMusicWebHttpException)?.status
+            val transient = status == null || status in setOf(403, 429, 500, 502, 503, 504)
+            val base = if (transient) 2_000L else 750L
+            delay(base * attempt + (0..400).random())
             last = block()
             label = resultLabel(last)
         }
@@ -142,7 +149,9 @@ class AriaIndexCatalogReconciliationLiveTest {
                     candidates += value(extra)?.items.orEmpty().map { candidate(it, "search") }
                 }
                 val brHasIsrc = candidates.any { normalizedRecordingIsrc(it.str("isrc").orEmpty()) in mbIsrcs }
-                if (!brHasIsrc) {
+                // Extra storefronts are recovery only. A foreign lookup failure must not
+                // erase a finished BR search, and it must not start while BR is incomplete.
+                if (searchComplete && !brHasIsrc) {
                     val extraStores = if (route == "v-pop") listOf("vn", "us") else listOf("us")
                     val followed = mutableSetOf<String>()
                     for (storefront in extraStores) {
@@ -161,6 +170,7 @@ class AriaIndexCatalogReconciliationLiveTest {
                                 val (byIsrc, isrcLabel) = retryCall {
                                     gateway.search(AppleMusicWebKind.SONG, isrc, "br", limit = 10)
                                 }
+                                if (outcome(byIsrc) !is AppleMusicWebOutcome.Complete) searchComplete = false
                                 usedQueries += "br:$isrc"
                                 queryOutcomes += isrcLabel
                                 candidates += value(byIsrc)?.items.orEmpty().map { candidate(it, "isrc-br") }
@@ -228,8 +238,11 @@ class AriaIndexCatalogReconciliationLiveTest {
                 put("linked_rows", JsonArray(linkedRows.distinctBy { it.str("id") }))
             }
             save()
+            if (!searchComplete) delay(15_000L)
         }
         assertTrue("Sample accounting mismatch", reports.size == samples.size)
+        val incomplete = reports.count { it["search_complete"]?.jsonPrimitive?.booleanOrNull != true }
         save()
+        assertTrue("AMS BR search incomplete for $incomplete samples", incomplete == 0)
     }
 }

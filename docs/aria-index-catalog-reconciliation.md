@@ -1,4 +1,4 @@
-# Aria Index — reconciliação de identidade e validação semântica (fase 5)
+# Aria Index — reconciliação de identidade e validação semântica (fases 5 e 6)
 
 Estudo independente. Sem alteração de `main`, do APK, do matcher de produção ou da PR #250. Snapshot congelado `20261216-002810`. Amostra estratificada idêntica à fase 4 (203 gravações; seed `aria-depth-p4-20261216-v1`). Medição final: run [51393082685](https://github.com/jssantogit/Aria/actions/runs/51393082685), HEAD `a2830fba`.
 
@@ -128,3 +128,122 @@ Nenhum tier está pronto para promoção ao Aria Index V2 de produção.
 - Tier C tem 23,5% de confirmação, 4 inconclusivos e 62/68 UNKNOWN na revisão semântica. V-pop C e a maior parte de Djent/Thrash C não têm evidência independente suficiente.
 
 Antes de qualquer promoção: manter ISRC ou link Apple como única prova forte; não promover metadado a confirmação; revisar os 7 ambíguos e o NO de Djent C; e não usar o rótulo AMS como verdade de gênero. O matcher desta fase permanece só no estudo.
+
+## Fase 6
+
+Medição: run [51444573095](https://github.com/jssantogit/Aria/actions/runs/51444573095), HEAD `f7d703de`. O workflow terminou verde e o Android CI [51444583953](https://github.com/jssantogit/Aria/actions/runs/51444583953) também. MusicBrainz resolveu 203/203 identidades a partir do cache (`infra=0`, dump 0). A revisão semântica reutilizou o cache e repetiu o resultado da fase 5.
+
+A coleta AMS desta run não serve como taxa de identidade. As primeiras 26 buscas BR fecharam. A partir da amostra 27, consultas passaram a falhar com `AppleMusicWebHttpException`. Houve uma recuperação curta e, da amostra 56 até a 203, a busca ficou incompleta. Resultado: 151/203 amostras com `search_complete=false`, 739 resultados `failed:AppleMusicWebHttpException` e 200 `complete`. A causa publicada foi `ams_search_incomplete` em 138 casos. Uma falha HTTP do AMS não é ausência de catálogo nem ambiguidade de matching.
+
+O matcher da fase 6 aceita ISRC exato mesmo com título ou crédito diferente, e aceita link Apple resolvido. Metadado continua fora da confirmação. A busca passou a olhar releases e, quando o storefront BR não devolvia o ISRC do MusicBrainz, US e, no V-pop, VN.
+
+### Fase 5 → fase 6, confirmação forte
+
+Os números da fase 6 abaixo são os da run 51444573095, inclusive as buscas incompletas. Eles medem o que a run gravou. Não medem o catálogo.
+
+| Fase | Tier | n | Forte | Só metadados | Sem prova | Inconclusivo | Confirmação |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 5 | A | 67 | 38 | 9 | 20 | 0 | 56,7% |
+| 5 | B | 68 | 15 | 25 | 25 | 3 | 22,1% |
+| 5 | C | 68 | 16 | 12 | 36 | 4 | 23,5% |
+| 5 | ALL | 203 | 69 | 46 | 81 | 7 | 34,0% |
+| 6 | A | 67 | 24 | 1 | 3 | 39 | 35,8% |
+| 6 | B | 68 | 9 | 4 | 4 | 51 | 13,2% |
+| 6 | C | 68 | 5 | 1 | 12 | 50 | 7,4% |
+| 6 | ALL | 203 | 38 | 6 | 19 | 140 | 18,7% |
+
+A confirmação forte da fase 6 cai de 69 para 38 porque 13 confirmações sobreviveram só quando o ISRC ou o link BR já tinham aparecido antes da falha seguinte. Das 38 provas fortes, 37 são `AMS_ISRC_MATCH` e 1 é `AMS_EXPLICIT_LINK_MATCH`. Os 140 inconclusivos são 138 buscas AMS incompletas e 2 `ambiguous_candidates` que ainda tinham busca completa.
+
+### Gêneros prioritários na run 51444573095
+
+| Rota | Tier | n | Forte | Só metadados | Sem prova | Inconclusivo |
+|---|---|---:|---:|---:|---:|---:|
+| Djent | A | 12 | 5 | 0 | 0 | 7 |
+| Djent | B | 12 | 4 | 1 | 1 | 6 |
+| Djent | C | 12 | 3 | 0 | 1 | 8 |
+| Thrash Metal | A | 12 | 3 | 0 | 1 | 8 |
+| Thrash Metal | B | 12 | 4 | 0 | 1 | 7 |
+| Thrash Metal | C | 12 | 0 | 0 | 3 | 9 |
+| V-pop | A | 11 | 11 | 0 | 0 | 0 |
+| V-pop | B | 12 | 0 | 2 | 0 | 10 |
+| V-pop | C | 12 | 0 | 0 | 1 | 11 |
+
+V-pop A fechou 11/11 nesta run: 10 por ISRC e 1 por link Apple (`EM TIÊN`, Tóc Tiên). V-pop B e C continuam sem prova forte nas amostras cuja busca chegou a terminar.
+
+### Releases irmãos e storefronts US/VN
+
+A evidência MB da fase 6 tem os mesmos 18 links Apple e os mesmos 90 conjuntos de ISRC da fase 5. A busca em releases irmãos não acrescentou link nem ISRC. Confirmações vindas de release irmão: **0**.
+
+Links Apple: 16 resolveram no storefront BR, como na fase 5. Continuam sem resolução direta `1595517354` (V-pop A) e `485207548`.
+
+Storefronts extras: 180 amostras chegaram a consultar US ou VN. Só 29 dessas buscas ficaram completas. Candidatos gravados: 151 linhas `search-us` e 20 `search-vn`. Confirmações cuja prova de ISRC apareceu só fora do BR: **1**, Thrash A `2c6ddef086731912` (`Odds & Frauds`, Voivod). O storefront US devolveu o ISRC `US2420607405`; a busca BR da fase 5 tinha ficado `catalog_br_absent`. Confirmações vindas só do storefront VN: **0**. A busca BR por esse ISRC foi disparada e não gravou linha `isrc-br`.
+
+Nas duas amostras V-pop B que terminaram a busca, US/VN não produziram ISRC nem link. As outras 22 amostras V-pop B/C ficaram com busca incompleta, então esta run não fecha a falta de ISRC desses tiers.
+
+### Reaplicação offline do matcher, só como diagnóstico
+
+A última coleta AMS completa continua sendo a da fase 5 (203/203 buscas `complete`). Reaplicar o matcher da fase 6 sobre essa evidência, sem novas consultas US/VN, muda 15 estados e sobe a confirmação forte para 83/203 (40,9%): A 44/67 (65,7%), B 21/68 (30,9%), C 18/68 (26,5%). Os 7 ambíguos permanecem ambíguos. Isso mostra o efeito do ISRC exato. Não substitui uma run fase 6 com busca AMS completa, e não inclui o ganho US de `Odds & Frauds`.
+
+Nesse diagnóstico, os gêneros prioritários ficam: Djent A 11/12, B 7/12, C 10/12; Thrash A 4/12, B 8/12, C 2/12; V-pop A 11/11, B 0/12, C 0/12. V-pop B segue 12/12 só com metadado, por ISRC ausente. Thrash A continua em 4/12: 4 só metadado e 4 sem prova (`duration_mismatch` em 3, `catalog_br_absent` em `Odds & Frauds` nesta evidência BR).
+
+### Os 7 casos `ambiguous_candidates`
+
+Decisão para os 7: permanecem sem confirmação. Nenhum tem ISRC do MusicBrainz presente numa única faixa AMS, e o desempate por duração e álbum não isola um identificador.
+
+| Amostra | Tier | Gravação | Decisão |
+|---|---|---|---|
+| `3efbcda8a9898b1b` | disco C | True Love, Sister Sledge | Sem ISRC MB. A duração 282466 ms aproxima `And Now... Again` (282173 ms), mas há dois IDs AMS com o mesmo ISRC `ITQ031300057`, além de versões live e remix. |
+| `8ee9ab64cbb72bcc` | rnb B | Truth Without Love, Alicia Keys | O ISRC MB `USRC12004083` não aparece. As faixas AMS repetem `USRC12000366` com a mesma duração 154239 ms. ISRC divergente não confirma. |
+| `a695df07522fa15d` | disco C | Love Really Hurts Without You, Billy Ocean | Sem ISRC e sem duração MB. Várias edições com `GBBBM7600007` e `GBAHK9700121`. |
+| `ae042225559f828d` | country C | I Was the One, Elvis Presley | Sem ISRC e sem duração. Mistura estúdio, live e remaster, com ISRCs diferentes. |
+| `c2d065995b7feb73` | thrash metal C | For Whom the Bell Tolls, Metallica | O release MB é o live de Lisboa em 2009-07-09. A busca devolve o remaster de estúdio e outros lives. Sem ISRC e sem duração, o live de Lisboa não fica isolado. |
+| `dd5fbb915a888496` | folk B | Come Along and Ride This Train, Johnny Cash | Sem ISRC e sem duração. Um candidato é o live da TV; o outro é demo. |
+| `f542308b7bc38227` | folk B | Farewell to Ireland, The Dubliners | Sem ISRC e sem duração. Duas faixas repetem `IEAOF0700032` e outra traz `IEAOF1600108`. |
+
+Na run 51444573095, só `3efbcda8a9898b1b` e `3a9a5b08b35efea2` ficaram `ambiguous_candidates` com busca completa. `3a9a5b08b35efea2` (Frak The Gods, instrumental, progressive metal B) era só metadado na fase 5; a busca incompleta das outras amostras não reabre os 7 casos acima. A decisão dos 7 usa a coleta completa da fase 5.
+
+### O NO de Djent C `ea6a07279eec1e78`
+
+Gravação: Wise Hands, The Safety Fire, release `Mouth of Swords`. Identidade na fase 5: `AMS_METADATA_ONLY` / `missing_isrc`. Gêneros e tags MB da gravação: `heavy metal`, `progressive rock`, `rock`. Não há rótulo djent independente. A decisão permanece **NO**. A amostra não entra como djent no Index V2. Djent C fica com precisão 50% sobre 2 amostras adjudicadas (1 YES, 1 NO) e 10 UNKNOWN.
+
+### Precisão semântica
+
+Precisão = YES / (YES + NO). UNKNOWN fica fora do denominador. A fase 6 repetiu a fase 5.
+
+| Recorte | n | YES | NO | UNKNOWN | Precisão |
+|---|---:|---:|---:|---:|---:|
+| A | 67 | 67 | 0 | 0 | 100,0% |
+| B | 68 | 66 | 0 | 2 | 100,0% |
+| C | 68 | 5 | 1 | 62 | 83,3% |
+| ALL | 203 | 138 | 1 | 64 | 99,3% |
+| Djent | 36 | 25 | 1 | 10 | 96,2% |
+| Thrash Metal | 36 | 25 | 0 | 11 | 100,0% |
+| V-pop | 35 | 23 | 0 | 12 | 100,0% |
+
+Por tier prioritário: Djent A 12/12 YES, B 12/12 YES, C 50% (1 YES, 1 NO, 10 UNKNOWN). Thrash A 12/12, B 12/12, C 100% sobre 1 adjudicado e 11 UNKNOWN. V-pop A 11/11, B 12/12, C sem adjudicação (12 UNKNOWN).
+
+No tier B, a precisão de 100% ainda depende sobretudo de rótulo do grupo de lançamento. No tier C, 62/68 são UNKNOWN.
+
+### Política de promoção para o Index V2
+
+Prova exigida, em qualquer tier: ISRC exato da gravação MusicBrainz presente no AMS, ou link Apple do MusicBrainz resolvido para a faixa. Metadado, duração, álbum e rótulo AMS nunca confirmam identidade. Gênero de promoção exige adjudicação semântica independente YES; UNKNOWN não conta como YES; um NO no recorte impede promover aquele gênero/tier.
+
+Nenhum tier e nenhum gênero prioritário é promovido a partir da run 51444573095. A taxa de identidade dessa run está contaminada por falha HTTP do AMS.
+
+Combinações que ficam pendentes mesmo depois de uma coleta AMS completa, com base na última evidência completa e no diagnóstico do matcher:
+
+| Recorte | Situação | Motivo |
+|---|---|---|
+| V-pop A | pendente de remedição, melhor candidato | 11/11 forte no diagnóstico e na run 51444573095; semântica 11/11 YES. Só promove depois de uma run com busca AMS completa. |
+| Djent A | pendente | diagnóstico 11/12 forte e semântica 12/12 YES. Falta 1 prova forte e a remedição. |
+| Thrash A | não promover | diagnóstico 4/12 forte. Semântica A é 12/12 YES, mas a identidade não fecha. |
+| Demais rotas do tier A | não promover o tier inteiro | o diagnóstico ainda deixa amostras A sem prova forte. |
+| V-pop B e V-pop C | não promover | 0 prova forte. B é só metadado por falta de ISRC; C mistura metadado e ausência de prova. V-pop permanece no app e no fluxo. |
+| Djent B, Thrash B, tier B em geral | não promover | confirmação forte incompleta; a precisão B depende de rótulo do grupo de lançamento. |
+| Djent C, Thrash C, V-pop C, tier C | não promover | Djent C tem o NO `ea6a07279eec1e78`; C tem 62/68 UNKNOWN. |
+
+Critério mínimo para uma promoção futura de um recorte tier/gênero: busca AMS completa, zero falha de infraestrutura na taxa, prova forte em todas as amostras promovidas, precisão semântica 100% com pelo menos uma adjudicação independente por amostra promovida, e nenhum NO. Amostra sem ISRC e sem link Apple fica de fora, mesmo com metadado único.
+
+### O que segue aberto
+
+A run 51444573095 não conclui a identidade da fase 6. A busca AMS precisa ser refeita com backoff maior, falha HTTP registrada com status, storefront extra sem anular uma busca BR completa, e falha AMS classificada como `AMS_INFRA_FAILURE` fora da taxa. Essa remedição é a próxima run. Até ela terminar, os 7 ambíguos, o NO de Djent C e a falta de ISRC em V-pop B/C permanecem como decidido acima, e nenhum recorte é promovido.

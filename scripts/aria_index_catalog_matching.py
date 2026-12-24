@@ -46,7 +46,7 @@ DURATION_META_MS = 2000
 
 STRONG = {"AMS_ISRC_MATCH", "AMS_EXPLICIT_LINK_MATCH"}
 INCONCLUSIVE = {"AMS_INCONCLUSIVE", "MB_INCONCLUSIVE"}
-INFRA = {"MB_INFRA_FAILURE"}
+INFRA = {"MB_INFRA_FAILURE", "AMS_INFRA_FAILURE"}
 
 
 def fold(value: str | None) -> str:
@@ -239,7 +239,8 @@ def match_identity(evidence: dict[str, Any], candidates: list[dict[str, Any]],
         return _result("AMS_INCONCLUSIVE", None, "ambiguous_candidates")
 
     if not search_complete:
-        return _result("AMS_INCONCLUSIVE", None, "ams_search_incomplete")
+        # A failed AMS lookup is infrastructure, not a catalog ambiguity.
+        return _result("AMS_INFRA_FAILURE", None, "ams_search_incomplete")
     if link_ids and not linked_rows:
         # Search finished: unresolved Apple IDs are a catalog/region miss, not ambiguity.
         cause = "ams_link_unresolved" if not pool else classify_no_proof(evidence, pool)
@@ -334,7 +335,7 @@ def summarize(rows: list[dict[str, Any]], status_key: str = "identity_status") -
         if status in INCONCLUSIVE:
             causes[row.get("cause") or classify_baseline_inconclusive(row)] += 1
     def rates(counter: Counter, n: int) -> dict[str, Any]:
-        infra = counter["MB_INFRA_FAILURE"]
+        infra = counter["MB_INFRA_FAILURE"] + counter["AMS_INFRA_FAILURE"]
         rated = n - infra
         strong = counter["AMS_ISRC_MATCH"] + counter["AMS_EXPLICIT_LINK_MATCH"]
         inconclusive = counter["AMS_INCONCLUSIVE"] + counter["MB_INCONCLUSIVE"]

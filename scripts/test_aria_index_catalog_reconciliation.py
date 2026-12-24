@@ -66,6 +66,33 @@ class ReconciliationTest(unittest.TestCase):
         self.assertEqual(statuses["aaa"], "AMS_ISRC_MATCH")
         self.assertEqual(statuses["bbb"], "AMS_METADATA_ONLY")
 
+    def test_incomplete_ams_search_is_excluded_from_rates(self):
+        live = {
+            "snapshot": "20261216-002810",
+            "samples": [{
+                "sample_id": "ccc",
+                "route": "v-pop",
+                "tier": "A",
+                "baseline_status": "AMS_NO_PROOF",
+                "mb_http": "cache",
+                "title": "Anh chưa từng biết",
+                "credit": "Mỹ Tâm",
+                "isrcs": ["VNA0A1234567"],
+                "duration_ms": 240000,
+                "release_titles": ["Tâm 9"],
+                "linked_song_ids": [],
+                "search_complete": False,
+                "candidates": [],
+                "linked_rows": [],
+            }],
+        }
+        report = reconcile(live)
+        row = report["improved"]["tiers"]["ALL"]
+        self.assertEqual(row["infra_failure"], 1)
+        self.assertEqual(row["n_rated"], 0)
+        self.assertEqual(row["inconclusive"], 0)
+        self.assertEqual(report["samples"][0]["identity_status"], "AMS_INFRA_FAILURE")
+
 
 if __name__ == "__main__":
     unittest.main()
