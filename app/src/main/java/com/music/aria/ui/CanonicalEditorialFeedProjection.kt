@@ -471,7 +471,8 @@ internal fun projectCanonicalGenreDisplay(
     val signedIndex = if ((indexForPrimary || indexForAms) &&
         chosen.state is UiState.Success && mbIndexResolution != null)
         musicBrainzShardCommunityShelf(mbIndexResolution, base,
-            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
+            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence),
+            tag.orEmpty())
     else null
     val community = signedIndex ?: if (chosen.state is UiState.Success && chosen.admittedProvider in communityAuthorized)
         projectGenreCommunityShelf(

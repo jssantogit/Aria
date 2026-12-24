@@ -1,0 +1,166 @@
+name: Aria Index catalog identity reconciliation
+on:
+  push:
+    branches:
+      - 'cursor/aria-index-identity-semantic-6456'
+      - 'study/aria-index-catalog-depth'
+    paths:
+      - '.github/workflows/aria-index-catalog-reconciliation.yml'
+      - 'scripts/aria_index_catalog_matching.py'
+      - 'scripts/test_aria_index_catalog_matching.py'
+      - 'scripts/aria_index_catalog_reconciliation.py'
+      - 'scripts/test_aria_index_catalog_reconciliation.py'
+      - 'scripts/aria_index_catalog_semantic_review.py'
+      - 'scripts/test_aria_index_catalog_semantic_review.py'
+      - 'scripts/aria_index_catalog_validation_sample.py'
+      - 'scripts/aria_index_catalog_mb_client.py'
+      - 'scripts/aria_index_catalog_mb_evidence.py'
+      - 'scripts/test_aria_index_catalog_mb_evidence.py'
+      - 'app/src/test/java/com/music/aria/AriaIndexCatalogReconciliationLiveTest.kt'
+permissions:
+  contents: read
+concurrency:
+  group: aria-index-catalog-reconciliation
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      ARIA_MB_CACHE: ${{ github.workspace }}/.mb-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic controls
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_matching.py
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_reconciliation.py
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_semantic_review.py
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_validation_sample.py
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_mb_evidence.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile live test before expensive snapshot download
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugUnitTestKotlin
+      - uses: actions/cache/restore@v4
+        with:
+          path: .mb-cache
+          key: mb-ws-20261216-002810-v3
+          restore-keys: |
+            mb-ws-20261216-002810-v3-
+            mb-ws-20261216-002810-
+      - name: Verify matching official core and derived snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport
+          snapshot=20261216-002810
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          root="$base/$snapshot"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --silent --show-error --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Select frozen stratified samples from official recording eligibility
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq lbzip2
+          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 scripts/aria_index_catalog_validation_sample.py --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --snapshot "$SNAPSHOT" --output catalog-validation-sample.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Resolve MB identity with cache, retry and dump fallback
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARIA_MB_CACHE"
+          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 scripts/aria_index_catalog_mb_evidence.py --sample catalog-validation-sample.json --cache "$ARIA_MB_CACHE" --core mbdump.tar.bz2 --output mb-evidence.json --partial mb-evidence.partial.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ensure MusicBrainz cache directory exists
+        if: always()
+        run: mkdir -p "$ARIA_MB_CACHE"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .mb-cache
+          key: mb-ws-20261216-002810-v3-resolved-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-mb-evidence-partial
+          path: |
+            mb-evidence.partial.json
+            mb-evidence.json
+            catalog-validation-sample.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Collect AMS candidates for resolved identities
+        env:
+          ARIA_CATALOG_DEPTH_VALIDATE: '1'
+          ARIA_CATALOG_DEPTH_SAMPLE: ${{ github.workspace }}/catalog-validation-sample.json
+          ARIA_CATALOG_DEPTH_MB_EVIDENCE: ${{ github.workspace }}/mb-evidence.json
+          ARIA_CATALOG_DEPTH_OUTPUT: ${{ runner.temp }}/catalog-depth-reconciliation
+        run: ./gradlew :app:testDevDebugUnitTest --tests '*AriaIndexCatalogReconciliationLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-live-evidence
+          path: ${{ runner.temp }}/catalog-depth-reconciliation/live-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Apply improved matching and classify remaining inconclusives
+        env:
+          LIVE: ${{ runner.temp }}/catalog-depth-reconciliation/live-evidence.json
+          REPORT: ${{ runner.temp }}/catalog-depth-reconciliation/reconciliation.json
+        run: python3 scripts/aria_index_catalog_reconciliation.py --live "$LIVE" --output "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Independent semantic genre review
+        env:
+          SAMPLE: ${{ github.workspace }}/catalog-validation-sample.json
+          REPORT: ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
+        run: python3 scripts/aria_index_catalog_semantic_review.py --sample "$SAMPLE" --live --cache "$ARIA_MB_CACHE" --output "$REPORT" --partial "${REPORT%.json}.partial.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .mb-cache
+          key: mb-ws-20261216-002810-v3-semantic-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-reconciliation
+          path: ${{ runner.temp }}/catalog-depth-reconciliation/reconciliation.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-semantic-review
+          path: |
+            ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.json
+            ${{ runner.temp }}/catalog-depth-reconciliation/semantic-review.partial.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-mb-evidence
+          path: |
+            mb-evidence.json
+            mb-evidence.partial.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove temporary raw inputs and dumps
+        if: always()
+        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 catalog-validation-sample.json mb-evidence.json mb-evidence.partial.json

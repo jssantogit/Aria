@@ -53,11 +53,13 @@ internal fun musicBrainzShardCommunityShelf(
     resolution: MusicBrainzShardResolution,
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
+    route: String = "",
 ): HomeShelf? {
     val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
         CatalogEditorialSurface.GENRE, "index_community_projection")
     val existingRoutes = genreVisibleSongRoutes(existing)
-    val projected = musicBrainzShardGenreDiscoveryRows(resolution).mapNotNull { row ->
+    val admitted = ariaIndexV2AdmitRows(route, musicBrainzShardGenreDiscoveryRows(resolution), currentAriaIndexV2Promotion())
+    val projected = admitted.mapNotNull { row ->
         musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
     }
     val novel = projected.filter { candidate ->
@@ -139,9 +141,10 @@ internal fun musicBrainzShardCommunityShelf(
     authorized: Boolean,
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
+    route: String = "",
 ): HomeShelf? = currentMusicBrainzShardResolution(
     session, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
-)?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids) }
+)?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids, route) }
 
 /** Distinct research-only request identity for a signed index, not a Last.fm snapshot. */
 internal data class MusicBrainzIndexGenreDiscoveryRequest(
