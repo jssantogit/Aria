@@ -1,6 +1,6 @@
 # Aria Index — reconciliação de identidade e validação semântica (fases 5 e 6)
 
-Estudo independente. Sem alteração de `main`, do APK, do matcher de produção ou da PR #250. Snapshot congelado `20261216-002810`. Amostra estratificada idêntica à fase 4 (203 gravações; seed `aria-depth-p4-20261216-v1`). Medição final: run [51393082685](https://github.com/jssantogit/Aria/actions/runs/51393082685), HEAD `a2830fba`.
+Estudo independente. Sem alteração de `main` ou da PR #250. A promoção de V-pop A em 2026-12-24 usa só o registro de allowlist; o matcher de estudo continua fora do APK. Snapshot congelado `20261216-002810`. Amostra estratificada idêntica à fase 4 (203 gravações; seed `aria-depth-p4-20261216-v1`). Medição final: run [51393082685](https://github.com/jssantogit/Aria/actions/runs/51393082685), HEAD `a2830fba`.
 
 MusicBrainz define gênero e identidade. AMS fornece equivalentes de loja e imagens. AMS não é taxonomia de referência. Ordem visual permanece artista > álbum > faixa > gradiente.
 
@@ -228,7 +228,7 @@ Critério mínimo de um recorte tier/gênero: busca AMS completa, zero falha de 
 
 | Recorte | Situação | Motivo |
 |---|---|---|
-| V-pop A | elegível | 11/11 com prova forte e 11/11 YES semântico. A promoção cobre só gravação com ISRC ou link Apple resolvido. V-pop permanece no app. |
+| V-pop A | promovido em 2026-12-24 | 11/11 com prova forte e 11/11 YES semântico. O registro `docs/aria-index-v2-promotion.json` é a allowlist. |
 | Djent A | pendente | 11/12 forte e 12/12 YES. Falta a prova de `CRITIKAL BILBO`. |
 | Thrash A | pendente | 5/12 forte. Semântica A é 12/12 YES, e a identidade não fecha. |
 | Tier A inteiro | pendente | 45/67 forte. 22 amostras A não têm ISRC nem link resolvido. |
@@ -238,4 +238,24 @@ Critério mínimo de um recorte tier/gênero: busca AMS completa, zero falha de 
 
 ### O que segue aberto
 
-V-pop A é o único recorte prioritário que fecha o critério nesta amostra. Djent A, Thrash A, o tier A inteiro, V-pop B/C, o tier B e o tier C ficam pendentes. Os 9 ambíguos e o NO de Djent C permanecem fora da confirmação. A promoção de V-pop A ao Index V2 de produção ainda depende de autorização do dono. O matcher desta fase permanece só no estudo.
+## Promoção de V-pop A — 2026-12-24
+
+Joao autorizou a promoção em 2026-12-24. O registro reversível está em `docs/aria-index-v2-promotion.json`. A política lê esse registro. `enabled: false` desfaz a promoção sem reescrever a evidência da fase 6.
+
+Entram só as 11 gravações V-pop A da run [51521921283](https://github.com/jssantogit/Aria/actions/runs/51521921283), todas com prova forte e YES semântico. Metadado sozinho não promove. MusicBrainz continua sendo a fonte de gênero e identidade. Apple Music fornece equivalente e imagem. A ordem visual permanece artista > álbum > faixa > gradiente.
+
+| sample_id | MBID | Gravação | Prova | AMS |
+|---|---|---|---|---|
+| `232f27c2a7e004a4` | `2c284935-29c2-4d65-a5d7-78c6d3d1c03e` | Em Là Nhà — TIEP. | ISRC `QT6E92690475` | `6784125856` |
+| `24e624847682f60c` | `45ea7610-d1fd-47c7-acab-24dcb893e1f8` | Ngọt Ngào Bên Em — TIEP. | ISRC `QT6E92690473` | `6784125854` |
+| `2c715acf974e05e6` | `850c85ad-ae1a-46bc-b900-55ca28e052bf` | Cà phê — MIN | ISRC `FR2X42288930` | `1784208119` |
+| `3a7808b901b285b1` | `68f8cf10-96b0-4f03-a76f-e26d7f256ade` | Đoạn tuyệt nàng đi (remix version) — Phát Huy T4 | ISRC `FRX872152123` | `1882492911` |
+| `3b314126184e9dbb` | `de83ee25-9faf-41c8-898a-f8fc110b666a` | EM TIÊN — Tóc Tiên | link Apple | `6812978489` |
+| `54a178a4bb99a242` | `71b150c4-f41a-4557-ba3b-ef46ab421be1` | Phiên Bản Limited — TIEP. | ISRC `QT6E92690471` | `6784125852` |
+| `6bb34efcd790b8a3` | `9bd387ef-05c2-48d5-92b3-49891745cc34` | Chuyện Tình Đôi Ta — TIEP. | ISRC `QT6E92690472` | `6784125853` |
+| `997dbd02250711f6` | `5e6ab2ae-244c-470e-bae0-5039a65bfaab` | Đi Trốn Với Anh — TIEP. | ISRC `QT6EU2618884` | `6786969407` |
+| `a80cd65b95243e5a` | `8bcd7479-435d-4504-97dd-bad94ad863a1` | Khoảnh Khắc Đó — TIEP. | ISRC `QT6E92690474` | `6784125855` |
+| `a9c48c17f9ad3e2d` | `bd3b0a9d-00ea-408a-8d54-688f72b2a153` | Thanh Xuân Rực Rỡ — TIEP. | ISRC `QT3F42639969` | `6775298324` |
+| `aa259280bbec7a96` | `7753736f-46e1-44a0-86c3-67bdd3847484` | Đừng Làm Trái Tim Anh Đau — Sơn Tùng M-TP | ISRC `VNA0M1936465` | `1749963740` |
+
+Continuam pendentes: Djent A, Thrash A, o restante do tier A, V-pop B, V-pop C, e todos os tiers B e C. Os 9 ambíguos e o NO de Djent C `ea6a07279eec1e78` ficam fora. Esta promoção não publica índice novo e não altera `main`.
