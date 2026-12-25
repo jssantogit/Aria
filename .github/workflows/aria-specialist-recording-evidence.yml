@@ -1,0 +1,73 @@
+name: Aria specialist recording evidence (metadata only)
+on:
+  push:
+    branches: [study/aria-specialist-recording-evidence-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-recording-evidence.yml'
+      - 'scripts/aria_index_specialist_recording_evidence.py'
+      - 'scripts/test_aria_index_specialist_recording_evidence.py'
+      - 'app/src/test/java/com/music/aria/AriaSpecialistRecordingEvidenceLiveTest.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic controls
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_specialist_recording_evidence.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_specialist_index_overlap.py -v
+      - name: Replay fixed specialist study
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-recordings"
+          mkdir "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17813642008/zip" > "$root/study.zip"
+          echo "b32c1769ad3a330cb10482d1fedf7143af5486d19e45dc2a0dcbfe2776d8fbb2  $root/study.zip" | sha256sum --strict -c -
+          unzip -q "$root/study.zip" -d "$root/study"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Sample three top songs per verified BR artist
+        env:
+          ARIA_SPECIALIST_RECORDINGS: '1'
+          ARIA_SPECIALIST_RECORDING_INPUT: ${{ runner.temp }}/specialist-recordings/study/seeds.json
+          ARIA_SPECIALIST_RECORDING_OUTPUT: ${{ runner.temp }}/specialist-recordings/tracks.json
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaSpecialistRecordingEvidenceLiveTest'
+      - name: Obtain authenticated published baseline through existing read-only workflow
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-recordings"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$root/public.der" --output "$root/index"
+      - name: Verify recording identities and exact genre evidence and count real shard gaps
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-recordings"
+          python3 scripts/aria_index_specialist_recording_evidence.py --bundle "$root/index" --trusted-key "$root/public.der" --seeds "$root/study/seeds.json" --tracks "$root/tracks.json" --cache "$root/cache" --output "$root/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: specialist-recording-evidence
+          path: |
+            ${{ runner.temp }}/specialist-recordings/tracks.json
+            ${{ runner.temp }}/specialist-recordings/report.json
+          retention-days: 14
+      - name: Remove scratch index and source metadata
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/specialist-recordings"
