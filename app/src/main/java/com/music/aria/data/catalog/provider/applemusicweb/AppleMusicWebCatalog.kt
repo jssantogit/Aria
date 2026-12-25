@@ -27,9 +27,9 @@ internal enum class AppleMusicWebKind(val apiType: String, val identityType: Str
     LABEL("record-labels", "label"),
 }
 
-@kotlinx.serialization.Serializable
 internal data class AppleMusicWebBatchSongs(val rows: List<AppleMusicWebItem>, val truncated: Boolean)
 
+@kotlinx.serialization.Serializable
 internal data class AppleMusicWebItem(
     val id: String,
     val kind: AppleMusicWebKind,
