@@ -1,0 +1,31 @@
+name: Aria specialist metadata pilot
+on:
+  push:
+    branches: [study/aria-specialist-metadata-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-metadata.yml'
+      - 'scripts/aria_index_specialist_metadata_pilot.py'
+      - 'scripts/test_aria_index_specialist_metadata_pilot.py'
+permissions:
+  contents: read
+concurrency:
+  group: aria-specialist-metadata
+  cancel-in-progress: true
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact identity synthetic controls
+        run: python3 -m unittest discover -s scripts -p test_aria_index_specialist_metadata_pilot.py -v
+      - name: Limited specialist metadata crosswalk
+        run: |
+          python3 scripts/aria_index_specialist_metadata_pilot.py --cache "$RUNNER_TEMP/mb-cache" --output "$RUNNER_TEMP/specialist-metadata.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: specialist-metadata
+          path: ${{ runner.temp }}/specialist-metadata.json
+          retention-days: 14
