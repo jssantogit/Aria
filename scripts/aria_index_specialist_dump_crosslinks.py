@@ -12,6 +12,8 @@ import json
 import os
 import sqlite3
 import tempfile
+from array import array
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,7 +30,6 @@ REL = {"l_artist_url":("artist",2,3),"l_recording_url":("recording",2,3),
 WIDTH = {"url":5,"link":11,"link_type":16,
          **{r:9 for r in REL},"artist":19,"recording":9,"release":14,"release_group":8,"work":6}
 ENTITIES = set(t[0] for t in REL.values())
-MAX_EDGES=2_000_000
 BATCH=20000
 SPECIALIZED_TYPES={"discogs":"discogs","vgmdb":"vgmdb"}
 DB_SCHEMA="""
@@ -152,19 +153,31 @@ def select_edges(db, registry):
     db.execute("""DELETE FROM selected WHERE EXISTS (SELECT 1 FROM bad_url b WHERE b.entity=selected.entity AND b.source=selected.source AND b.hash=selected.hash)
                 OR EXISTS (SELECT 1 FROM bad_ext b WHERE b.entity=selected.entity AND b.source=selected.source AND b.exact_id=selected.exact_id)""")
     count=db.execute("SELECT count(*) FROM selected").fetchone()[0]
-    if count>MAX_EDGES: raise ValueError("candidate edge count exceeds explicit study cap")
+    # Census is not a sample: retain all qualifying edges on disk, and log
+    # scope counts before the second pass so a later failure is diagnosable.
+    print("SPECIALIST_DUMP_SELECTED", json.dumps({
+        "total": count, "conflicts": pre-count,
+        "by_source_entity": [
+            [source, entity, n] for source, entity, n in db.execute(
+                "SELECT source,entity,count(*) FROM selected GROUP BY source,entity ORDER BY source,entity")
+        ]
+    }, sort_keys=True), flush=True)
     db.execute("CREATE INDEX selected_entity ON selected(entity,native)")
     db.commit()
     return pre-count,count
 
 
 def load_identities(db,core):
-    wanted={e:set(r[0] for r in db.execute("SELECT DISTINCT native FROM selected WHERE entity=?",(e,))) for e in ENTITIES}
     for table,stream in tables(core,ENTITIES):
+        # Store only one entity's sorted integer keys, eight bytes each.
+        # Avoid Python sets of millions of boxed IDs for every entity type.
+        wanted=array("Q", (r[0] for r in db.execute(
+            "SELECT DISTINCT native FROM selected WHERE entity=? ORDER BY native",(table,))))
         batch=[]
         for p in rows(stream,table):
             native=ident(p[0])
-            if native not in wanted[table]:
+            i=bisect_left(wanted,native)
+            if i==len(wanted) or wanted[i]!=native:
                 continue
             # A music-video link is not an audio recording candidate.
             if table=="recording" and boolean(p[8])!=0:
@@ -174,7 +187,8 @@ def load_identities(db,core):
                 db.executemany("INSERT INTO identity VALUES (?,?,?)",batch);batch.clear()
         if batch: db.executemany("INSERT INTO identity VALUES (?,?,?)",batch)
         db.commit()
-        print("SPECIALIST_DUMP_IDENTITY",table,flush=True)
+        print("SPECIALIST_DUMP_IDENTITY",table,"candidate_ids",len(wanted),flush=True)
+        del wanted
 
 
 def emit(db,output):
@@ -198,11 +212,20 @@ def emit(db,output):
     return n,distinct,{k:dict(v) for k,v in sorted(counters.items())}
 
 
+def file_sha256(path):
+    digest=hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def run(core,registry,output,snapshot,scratch):
     with sqlite3.connect(scratch/"links.sqlite") as db:
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.execute("PRAGMA temp_store=FILE")
+        db.execute("PRAGMA cache_size=-65536")
         db.executescript(DB_SCHEMA)
         load_relationships(db,core,hosts_for(registry))
         conflicts,selected=select_edges(db,registry)
@@ -211,7 +234,7 @@ def run(core,registry,output,snapshot,scratch):
     return {"snapshot":snapshot,"registry_sources":len(registry["sources"]),
             "sources_with_edges":len(counts),"selected_rows":selected,"conflict_rows":conflicts,
             "identity_edges":n,"distinct_entity_mbids":distinct,"by_source":counts,
-            "edge_sha256":hashlib.sha256(output.read_bytes()).hexdigest(),
+            "edge_sha256":file_sha256(output),
             "scope":"candidate_identity_edges_only_no_genre_or_runtime_admission",
             "license":"MusicBrainz contributors, core CC0; no external source content fetched."}
 

@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import io
 import json
 import sqlite3
@@ -6,7 +7,8 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from aria_index_specialist_dump_crosslinks import WIDTH, REL, ENTITIES, run, classify_url, hosts_for
+from unittest.mock import patch
+from aria_index_specialist_dump_crosslinks import WIDTH, REL, ENTITIES, DB_SCHEMA, run, classify_url, hosts_for, select_edges
 
 class DumpCrosslinksTest(unittest.TestCase):
     def test_fixture_links_roles_and_conflicts(self):
@@ -30,7 +32,9 @@ class DumpCrosslinksTest(unittest.TestCase):
                 for name,content in reversed(list(data.items())):
                     value=content.encode();info=tarfile.TarInfo("mbdump/"+name);info.size=len(value)
                     tar.addfile(info,io.BytesIO(value))
-            report=run(core,registry,out,"test",path)
+            with patch("aria_index_specialist_dump_crosslinks.BATCH", 2):
+                report=run(core,registry,out,"test",path)
+            self.assertEqual(report["edge_sha256"],hashlib.sha256(out.read_bytes()).hexdigest())
             self.assertEqual(report["identity_edges"],2)
             self.assertEqual(report["conflict_rows"],2)
             self.assertEqual(report["distinct_entity_mbids"],2)
@@ -38,6 +42,19 @@ class DumpCrosslinksTest(unittest.TestCase):
             self.assertEqual({r["source"] for r in edges},{"resident_advisor","vgmdb"})
             self.assertTrue(all(r["external_id"] for r in edges))
         self.assertIsNone(classify_url(b"https://ra.co.evil.example/dj/alpha",hosts_for(registry)))
+
+    def test_dense_scope_retains_every_qualifying_edge(self):
+        registry=json.loads(Path("docs/research/aria-specialist-source-registry.json").read_text())
+        with sqlite3.connect(":memory:") as db:
+            db.executescript(DB_SCHEMA)
+            db.execute("INSERT INTO lt VALUES (1,'other databases','artist')")
+            db.execute("INSERT INTO link VALUES (1,1)")
+            db.executemany("INSERT INTO url VALUES (?,?,?,?)",
+                           ((i,"resident_advisor",str(i),str(i)) for i in range(1,8193)))
+            db.executemany("INSERT INTO rel VALUES ('artist',?,?,1)",
+                           ((i,i) for i in range(1,8193)))
+            self.assertEqual(select_edges(db,registry),(0,8192))
+            self.assertEqual(db.execute("SELECT count(*) FROM selected").fetchone()[0],8192)
 
 if __name__=="__main__":
     unittest.main()
