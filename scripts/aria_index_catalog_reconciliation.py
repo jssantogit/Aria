@@ -133,6 +133,8 @@ def markdown(report: dict) -> str:
     ]
     for label, block in (("baseline", report["baseline"]), ("improved", report["improved"])):
         for tier in ("A", "B", "C", "ALL"):
+            if tier not in block["tiers"]:
+                continue
             row = block["tiers"][tier]
             lines.append(
                 f"| {label} | {tier} | {row['n']} | {row['strong']} | {row['metadata_only']} | "

@@ -1,0 +1,104 @@
+name: Aria catalog evidence replay and specialist lookup repair
+on:
+  push:
+    branches: [study/aria-catalog-evidence-replay-20261224]
+    paths:
+      - '.github/workflows/aria-catalog-evidence-replay.yml'
+      - 'scripts/aria_index_catalog_reconciliation.py'
+      - 'scripts/aria_index_catalog_phase7_replay.py'
+      - 'scripts/aria_index_specialist_recording_evidence.py'
+      - 'scripts/test_aria_index_catalog_reconciliation.py'
+      - 'scripts/test_aria_index_specialist_recording_evidence.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  phase7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify single-tier reconciliation contract
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_reconciliation.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_catalog_matching.py -v
+      - name: Replay all exact phase 7 evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/phase7-replay"
+          mkdir "$root"
+          fetch() {
+            local id="$1" sum="$2" dir="$3"
+            mkdir "$root/$dir"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$dir.zip"
+            echo "$sum  $root/$dir.zip" | sha256sum --strict -c -
+            unzip -q "$root/$dir.zip" -d "$root/$dir"
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51691497975" | jq -e '.head_sha=="38ae531f39c489a05fc8344c5ad731c1134b4401" and .conclusion=="success"' >/dev/null
+          fetch 17745531650 49fd553173b18933a71b539613a1dcd58500cb174bff2ab4a1b35aa453f973b8 prior
+          fetch 17816027573 71cf303b4a192c42c5154554efbc3ecc8e3a6a570adb206dd03ffc5e72a0f9e0 sample
+          fetch 17816083648 15cd21f1f73a01d27eca96c0c0ab97ddb9201813a419be7df98eac672cbef545 evidence
+          fetch 17815793144 73733f9d39ce9179f75107470b71ca3d8a67484765e4f8076f082ce4d1c6db06 live
+          fetch 17817715084 76c619f3390ca5702ac609e8abb2d4ad2890f56205a53f5e13cb4efdd5a508d0 original
+          fetch 17817685145 0184bacf705d70057ff727cb99163996e1cefe17ecbba7c75b98d04cec4dc2d1 semantic
+          python3 scripts/aria_index_catalog_phase7_replay.py --sample "$root/sample/catalog-validation-sample.json" --prior "$root/prior/catalog-validation-sample.json" --evidence "$root/evidence/mb-evidence.json" --live "$root/live/live-evidence.json" --original "$root/original/reconciliation.json" --semantic "$root/semantic/semantic-review.json" --output "$root/replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase7-joint-replay
+          path: ${{ runner.temp }}/phase7-replay/replay.json
+          retention-days: 14
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/phase7-replay"
+  specialist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline lookup and credit contracts
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_specialist_recording_evidence.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_specialist_index_overlap.py -v
+      - name: Reuse verified AMS metadata rather than issue new AMS requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-replay"
+          mkdir "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51705109261" | jq -e '.head_sha=="2fc7033696582b00aa689deef08e028afe442df2" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17817272022/zip" > "$root/track.zip"
+          echo "3c83e8455203295589a2b8eb7dc5b740e0ca984272f73ff2db4d221000e06d6f  $root/track.zip" | sha256sum --strict -c -
+          unzip -q "$root/track.zip" -d "$root/track"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17813642008/zip" > "$root/study.zip"
+          echo "b32c1769ad3a330cb10482d1fedf7143af5486d19e45dc2a0dcbfe2776d8fbb2  $root/study.zip" | sha256sum --strict -c -
+          unzip -q "$root/study.zip" -d "$root/study"
+      - name: Read signed published index with existing trust anchor
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-replay"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$root/public.der" --output "$root/index"
+      - name: Retry corrected MusicBrainz lookup only
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-replay"
+          python3 scripts/aria_index_specialist_recording_evidence.py --bundle "$root/index" --trusted-key "$root/public.der" --seeds "$root/study/seeds.json" --tracks "$root/track/tracks.json" --cache "$root/cache" --output "$root/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: specialist-recording-replay
+          path: ${{ runner.temp }}/specialist-replay/report.json
+          retention-days: 14
+      - name: Remove raw metadata and signed index
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/specialist-replay"

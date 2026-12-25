@@ -47,8 +47,7 @@ def positive(entity, kind):
 def official_groups(rec):
     return sorted({r["release-group"]["id"] for r in rec.get("releases",[]) if
                    str(r.get("status")).lower()=="official" and
-                   mbid((r.get("release-group") or {}).get("id")) and
-                   r["release-group"].get("primary-type") in {"Album","EP","Single"}})
+                   mbid((r.get("release-group") or {}).get("id"))}
 
 
 def confirm_genres(rec, groups, known_tags):
@@ -57,6 +56,24 @@ def confirm_genres(rec, groups, known_tags):
     negative = {row["name"].strip().lower() for g in groups for row in g.get("tags",[]) if
                 isinstance(row.get("name"),str) and int(row.get("count") or 0)<0}
     return sorted((direct & group_labels)-negative), sorted(direct), sorted(group_labels & known_tags)
+
+
+def lookup_isrc(client, isrc):
+    # The identifier endpoint may reject expanded inc values. Resolve identity
+    # first, then use the documented recording lookup contract.
+    status, body, _ = client.get(f"isrc/{isrc}?fmt=json", retries=2)
+    if body is None:
+        return None, ("mb_no_isrc" if status == "http404" else
+                      "mb_request_error" if status == "http400" else "mb_unavailable"), status
+    ids = {r["id"] for r in body.get("recordings", []) if mbid(r.get("id"))}
+    if len(ids) != 1:
+        return None, "ambiguous_isrc" if ids else "no_isrc_match", status
+    gid = next(iter(ids))
+    status, record, _ = client.get(
+        f"recording/{gid}?fmt=json&inc=artist-credits+releases+release-groups+url-rels+tags+genres+work-rels+isrcs", retries=2)
+    if record is None or record.get("id") != gid:
+        return None, "mb_request_error" if status == "http400" else "mb_recording_unavailable", status
+    return record, "resolved", status
 
 
 def analyze(bundle, seed_doc, track_doc, client, now):
@@ -85,10 +102,10 @@ def analyze(bundle, seed_doc, track_doc, client, now):
             isrc=normalized_isrc(track.get("isrc"))
             if not isrc:
                 rows.append({**base,"status":"missing_isrc_or_track_metadata"}); continue
-            status, body,_=client.get(f"isrc/{isrc}?fmt=json&inc=artist-credits+isrcs+releases+release-groups+genres+tags",retries=1)
-            if body is None:
-                rows.append({**base,"status":"mb_no_isrc" if status=="http404" else "mb_unavailable","http":status}); continue
-            rec, verdict=match_recording(track,artist,body.get("recordings",[]))
+            record, lookup, http = lookup_isrc(client,isrc)
+            if record is None:
+                rows.append({**base,"status":lookup,"http":http}); continue
+            rec, verdict=match_recording(track,artist,[record])
             if not rec:
                 rows.append({**base,"status":verdict}); continue
             gid=rec["id"]
@@ -132,6 +149,8 @@ def main():
     print("SPECIALIST_RECORDINGS",json.dumps({k:v for k,v in result.items() if k!="rows"},sort_keys=True))
     for n,r in enumerate(result["rows"],1):
         print("SPECIALIST_RECORDING_ROW",n,json.dumps({k:v for k,v in r.items() if k not in {"artist","apple_id","recording_mbid"}},sort_keys=True))
+    if result["outcomes"].get("mb_request_error"):
+        raise SystemExit("Metadata API rejected request syntax; inspect before any conclusion")
 
 
 if __name__=="__main__":

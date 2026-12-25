@@ -1,6 +1,6 @@
 import unittest
 
-from aria_index_catalog_reconciliation import reconcile
+from aria_index_catalog_reconciliation import reconcile, markdown
 
 
 class ReconciliationTest(unittest.TestCase):
@@ -91,6 +91,9 @@ class ReconciliationTest(unittest.TestCase):
         self.assertEqual(row["infra_failure"], 1)
         self.assertEqual(row["n_rated"], 0)
         self.assertEqual(row["inconclusive"], 0)
+        rendered=markdown(report)
+        self.assertIn("| improved | A | 1 |",rendered)
+        self.assertNotIn("| improved | B |",rendered)
         self.assertEqual(report["samples"][0]["identity_status"], "AMS_INFRA_FAILURE")
 
 
