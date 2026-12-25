@@ -1,0 +1,91 @@
+name: Aria specialist recording and artist enrichment (metadata proof)
+on:
+  push:
+    branches: [study/aria-specialist-dump-crosslinks-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-census-enrich.yml'
+      - 'scripts/aria_index_specialist_census_enrich.py'
+      - 'scripts/aria_index_specialist_census_ams.py'
+      - 'scripts/test_aria_index_specialist_census_enrich.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Local proof contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_specialist_census_enrich.py -v
+      - name: Verify exact previous overlap artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-enrich"
+          mkdir "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51722291136" | jq -e '.head_sha=="02abf92451301b19e1d3d39ff5946e2151f7a0f5" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17823591850/zip" > "$root/overlap.zip"
+          echo "84874f8030a83161502fbe9368722a20ff0d0e9c12393fdf3716f29ebdec6f8b  $root/overlap.zip" | sha256sum --strict -c -
+          unzip -q "$root/overlap.zip" -d "$root/prior"
+      - name: Verify same signed baseline
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-enrich"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/key.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$root/key.der" --output "$root/index"
+      - name: Validate recording-level and artist metadata, bounded lead-credit expansion
+        id: prepare
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-enrich"
+          python3 scripts/aria_index_specialist_census_enrich.py --bundle "$root/index" --trusted-key "$root/key.der" --overlap "$root/prior/overlap.json" --cache "$root/cache" --output "$root/prepared" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ams_count=$(jq '.sample | length' "$root/prepared/sample.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-specialist-candidate-evidence
+          path: ${{ runner.temp }}/specialist-enrich/prepared/
+          retention-days: 14
+      - uses: actions/setup-java@v4
+        if: steps.prepare.outputs.ams_count != '0'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.prepare.outputs.ams_count != '0'
+      - name: Existing AMS metadata-only search harness (BR plus recovery storefronts)
+        if: steps.prepare.outputs.ams_count != '0'
+        env:
+          ARIA_CATALOG_DEPTH_VALIDATE: '1'
+          ARIA_CATALOG_DEPTH_SAMPLE: ${{ runner.temp }}/specialist-enrich/prepared/sample.json
+          ARIA_CATALOG_DEPTH_MB_EVIDENCE: ${{ runner.temp }}/specialist-enrich/prepared/mb-evidence.json
+          ARIA_CATALOG_DEPTH_OUTPUT: ${{ runner.temp }}/specialist-enrich/live
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaIndexCatalogReconciliationLiveTest'
+      - name: Strict evidence replay per observed storefront
+        if: always() && steps.prepare.outputs.ams_count != '0' && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-enrich"
+          test -f "$root/live/live-evidence.json"
+          python3 scripts/aria_index_specialist_census_ams.py --prepared "$root/prepared/report.json" --live "$root/live/live-evidence.json" --output "$root/ams-report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.prepare.outcome == 'success'
+        with:
+          name: aria-specialist-ams-observations
+          path: |
+            ${{ runner.temp }}/specialist-enrich/live/live-evidence.json
+            ${{ runner.temp }}/specialist-enrich/ams-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Clean temporary evidence
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/specialist-enrich"
