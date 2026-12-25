@@ -19,12 +19,12 @@ jobs:
         route: [jpop, vpop]
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      STUDY_ROOT: ${{ runner.temp }}/pop-depth
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Set temporary study path
+        run: echo "STUDY_ROOT=$RUNNER_TEMP/pop-depth" >> "$GITHUB_ENV"
       - name: Current claim and strict match tests
         run: python3 -m unittest discover -s scripts -p test_aria_index_pop_regional_depth.py -v
       - name: Verify prior regional graph and immutable ZIP digest
