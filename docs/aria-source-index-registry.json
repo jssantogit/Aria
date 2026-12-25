@@ -916,7 +916,7 @@
       "home": "https://rateyourmusic.com/",
       "mode": "mb_crosslink",
       "evidence_url": "https://www.wikidata.org/wiki/Wikidata:WikiProject_Music/Lists/Music_genres_by_external_identifiers",
-      "note": "Taxonomy crosslinks only; no bulk scraping."
+      "note": "Taxonomy crosslinks via Wikidata P9173 (RYM genre ID) and P8052 (MusicBrainz genre ID); P279 relationships are Wikidata evidence, not RYM hierarchy. No direct bulk scraping or automatic membership grants."
     },
     {
       "id": "discogs",

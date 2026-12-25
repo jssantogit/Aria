@@ -14,7 +14,7 @@ from catalog_recording_tag_global_eligibility import tables, ident
 from catalog_musicbrainz_compact_shard import MAX_BYTES,MAX_ROWS,MAX_CREDIT_ARTISTS
 from stage_musicbrainz_index_assets import stage,decode_manifest,read_bounded
 
-def baseline(bundle):
+def baseline(bundle, on_recording=None):
     now=int(time.time())
     data=read_bounded(bundle/"manifest.bin",4_000_000)
     entries=decode_manifest(data,now,allow_aged=True)
@@ -39,6 +39,7 @@ def baseline(bundle):
             a=tuple(uid() for _ in range(n));require(r not in seen and credits.setdefault(r,a)==a,"duplicate or inconsistent credit")
             order=(-votes,UUID(r).bytes);require(previous is None or previous<order,"shard order");previous=order
             seen.add(r);known.add(r);artists.update(a)
+            if on_recording is not None: on_recording(str(genre),tag,r,votes,a)
         require(off==len(blob),"shard trailing")
     return {"generation":generation,"snapshot":snapshot,"manifest_sha256":hashlib.sha256(data).hexdigest(),
             "shards":len(entries),"artists":len(artists),"recordings":len(known)},known
