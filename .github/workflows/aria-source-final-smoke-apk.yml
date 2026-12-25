@@ -1,0 +1,88 @@
+name: Aria Source Index — final Android CI and physical smoke APK
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/smoke-apk-request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-source-index-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact generated projection and explicit approved smoke request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/smoke-apk-request.json
+          jq -e '.schema==1 and (.source_head|test("^[0-9a-f]{40}$")) and (.projection_run|type=="number") and (.projection_head|test("^[0-9a-f]{40}$"))' "$req" >/dev/null
+          approved="$(jq -r .source_head "$req")"
+          test "$(git rev-parse HEAD^)" = "$approved"
+          test "$(git diff --name-only "$approved" HEAD)" = "$req"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .projection_run "$req")" | jq -e --arg head "$(jq -r .projection_head "$req")" '.conclusion=="success" and .head_sha==$head' >/dev/null
+          jq -e '.purpose=="bounded_editorial_hints_not_genre_admission" and (.artists|length)>=21 and .source_projection.snapshot=="20261216-002810"' app/src/main/assets/aria-source-artists-v1.json >/dev/null
+          jq -e '.purpose=="verified_br_source_recording_metadata_not_playback" and (.recordings|length)>0 and .source_projection.snapshot=="20261216-002810"' app/src/main/assets/aria-source-tracks-v1.json >/dev/null
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Full Android unit test suite on exact smoke code
+        env:
+          ARIA_SOURCE_FINAL_PROJECTION: '1'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest
+      - name: Assemble installable devDebug APK (production app untouched)
+        run: ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:assembleDevDebug
+      - name: Verify signed ARM64 APK and record exact source identity
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-source-smoke"
+          mkdir -p "$root"
+          apk="$(find app/build/outputs/apk/dev/debug -maxdepth 1 -name '*arm64-v8a*.apk' -type f -print -quit)"
+          test -n "$apk"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          signer="$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+          test -n "$signer" && test -n "$aapt"
+          "$signer" verify "$apk"
+          "$aapt" dump badging "$apk" > "$root/apk-badging.txt"
+          grep -q "native-code:.*arm64-v8a" "$root/apk-badging.txt"
+          grep -q "package: name='com.dev.aria'" "$root/apk-badging.txt"
+          cp "$apk" "$root/Aria-SourceIndex-dev-arm64-v8a.apk"
+          unzip -p "$apk" assets/aria-source-artists-v1.json > "$root/artist-check.json"
+          unzip -p "$apk" assets/aria-source-tracks-v1.json > "$root/track-check.json"
+          cmp app/src/main/assets/aria-source-artists-v1.json "$root/artist-check.json"
+          cmp app/src/main/assets/aria-source-tracks-v1.json "$root/track-check.json"
+          rm "$root/artist-check.json" "$root/track-check.json"
+          {
+            echo "approved_source=$(jq -r .source_head .github/aria-source-index/smoke-apk-request.json)"
+            echo "build_head=$(git rev-parse HEAD)"
+            echo "artists=$(jq '.artists|length' app/src/main/assets/aria-source-artists-v1.json)"
+            echo "tracks=$(jq '.recordings|length' app/src/main/assets/aria-source-tracks-v1.json)"
+            (cd "$root"; sha256sum Aria-SourceIndex-dev-arm64-v8a.apk)
+          } > "$root/apk-manifest.txt"
+          cat "$root/apk-manifest.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-SourceIndex-dev-arm64-v8a
+          path: ${{ runner.temp }}/aria-source-smoke/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: aria-source-smoke-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore

@@ -49,7 +49,8 @@ class AriaSourceArtistIndexTest {
     @Test fun bundledProjectionIsTypedAndBounded() {
         val file=listOf(File("src/main/assets/aria-source-artists-v1.json"),File("app/src/main/assets/aria-source-artists-v1.json")).first{it.isFile}
         val parsed=parseAriaSourceArtistSeeds(file.readText())
-        assertEquals(21,parsed.size)
+        assertEquals(21,parsed.count{it.route=="v-pop" && it.qid.isNotEmpty()})
+        assertTrue(parsed.size>=21)
         assertEquals(12,ariaSourceArtistCandidates(parsed,"v-pop","br").size)
         assertEquals(0,ariaSourceArtistCandidates(parsed,"v-pop","us").size)
     }

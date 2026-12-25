@@ -5,6 +5,7 @@ import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class AriaSourceTrackIndexTest {
     private val mbid="12345678-1234-4234-8234-123456789abc"
@@ -13,6 +14,17 @@ class AriaSourceTrackIndexTest {
     private fun parse(vararg rows:String)=parseAriaSourceTrackSeeds("""{"schema":1,"purpose":"verified_br_source_recording_metadata_not_playback","recordings":[${rows.joinToString(",")}]}""")
     private fun item()=AppleMusicWebItem("123",AppleMusicWebKind.SONG,"br","Track",artistName="Artist",
         durationMillis=180000,isrc="USAAA1234567",storeUrl="https://music.apple.com/br/album/example/456?i=123")
+    @Test fun generatedProjectionParsesWhenRequired(){
+        val file=listOf(File("src/main/assets/aria-source-tracks-v1.json"),File("app/src/main/assets/aria-source-tracks-v1.json")).firstOrNull{it.isFile}
+        if(file==null){
+            assertNotEquals("1",System.getenv("ARIA_SOURCE_FINAL_PROJECTION"))
+            return
+        }
+        val parsed=parseAriaSourceTrackSeeds(file.readText())
+        if(System.getenv("ARIA_SOURCE_FINAL_PROJECTION")=="1")assertTrue("Verified source track projection empty",parsed.isNotEmpty())
+        assertTrue(parsed.size<=8192)
+        assertTrue(parsed.all{it.storefront=="br" && it.votes>0})
+    }
     @Test fun onlyJointScopedMetadata(){
         val seeds=parse(row(),row(id="456",store="us"),row(id="789",tier="artist_context_review"))
         assertEquals(1,seeds.size)
