@@ -80,7 +80,8 @@ def run(client):
             outcomes[tag]={**info,"status":"provider_denied_or_rate_limited"};break
         if not exact_tag(t,tag):
             outcomes[tag]={**info,"status":"tag_not_exact_or_unavailable"};continue
-        params={"tagId":t["id"],"songTypes":"Original","childTags":"false","start":0,"maxResults":CAP,"getTotalCount":"false","sort":"TagUsageCount","fields":"Tags","lang":"English"}
+        # SongApiController.GetList binds FromQuery(Name="tagId[]"), not tagId.
+        params={"tagId[]":t["id"],"songTypes":"Original","childTags":"false","start":0,"maxResults":CAP,"getTotalCount":"false","sort":"TagUsageCount","fields":"Tags","lang":"English"}
         state,body=client.get("songs?"+urlencode(params));info["songs_http"]=state
         if state in {"http401","http403","http429"}:
             outcomes[tag]={**info,"status":"provider_denied_or_rate_limited"};break

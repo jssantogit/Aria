@@ -12,6 +12,18 @@ class VocaDbTests(unittest.TestCase):
         self.assertIsNone(parse_song({**SONG,"songType":"Cover"},TAG))
         self.assertIsNone(parse_song({**SONG,"tags":[{"tag":{**TAG,"categoryName":"Content"},"count":3}]},TAG))
         self.assertIsNone(parse_song({**SONG,"tags":[{"tag":TAG,"count":0}]},TAG))
+    def test_bracketed_tag_query_contract(self):
+        from urllib.parse import urlparse,parse_qs
+        class Fake:
+            def get(self,path):
+                if path.startswith("tags/byName/"):
+                    return ("http200",TAG) if path.startswith("tags/byName/rock?") else ("http200",{})
+                params=parse_qs(urlparse(path).query)
+                assert params["tagId[]"]==["42"] and "tagId" not in params
+                assert params["fields"]==["Tags"] and params["childTags"]==["false"]
+                return "http200",{"items":[SONG]}
+        r=run(Fake())
+        self.assertEqual(r["summary"]["native_recordings"],1)
     def test_provider_stop(self):
         class Fake:
             def get(self,path):return "http429",None
