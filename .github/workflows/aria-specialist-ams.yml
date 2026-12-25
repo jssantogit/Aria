@@ -1,0 +1,55 @@
+name: Aria specialist AMS BR metadata verification
+on:
+  push:
+    branches: [study/aria-specialist-ams-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-ams.yml'
+      - 'scripts/aria_index_specialist_prepare_ams.py'
+      - 'app/src/test/java/com/music/aria/AriaSpecialistAmsMetadataLiveTest.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile test before live metadata queries
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugUnitTestKotlin
+      - name: Prepare exact linked-artist hints from pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-ams"
+          mkdir -p "$root"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17812121291/zip" > "$root/pilot.zip"
+          echo "72d407521efcfc6dd513cc87a11fef8ddc527ad702393a3b1461a154b6c7481e  $root/pilot.zip" | sha256sum --strict -c -
+          unzip -q "$root/pilot.zip" -d "$root"
+          python3 scripts/aria_index_specialist_prepare_ams.py --input "$root/specialist-metadata.json" \
+            --cache "$root/mb-cache" --output "$root/hints.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify exact artist IDs and names in AMS BR (metadata only)
+        env:
+          ARIA_SPECIALIST_AMS: '1'
+          ARIA_SPECIALIST_INPUT: ${{ runner.temp }}/specialist-ams/hints.json
+          ARIA_SPECIALIST_OUTPUT: ${{ runner.temp }}/specialist-ams/verification.json
+        run: ./gradlew :app:testDevDebugUnitTest --tests '*AriaSpecialistAmsMetadataLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: specialist-ams-verification
+          path: |
+            ${{ runner.temp }}/specialist-ams/hints.json
+            ${{ runner.temp }}/specialist-ams/verification.json
+          if-no-files-found: warn
+          retention-days: 14
