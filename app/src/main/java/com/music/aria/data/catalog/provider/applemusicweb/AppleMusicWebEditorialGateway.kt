@@ -573,6 +573,15 @@ internal class AppleMusicWebEditorialGateway(
             AppleMusicWebOutcome.Complete(rows)
         }
 
+    suspend fun linkedSongMetadata(ids: List<String>, isrcs: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebBatchSongs>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
+            val batch = catalog.linkedSongMetadata(ids, isrcs, storefront)
+            validateItems(batch.rows, storefront, setOf(AppleMusicWebKind.SONG))
+            // A returned page is positive evidence only; truncated=true forbids an absence claim.
+            AppleMusicWebOutcome.Complete(batch)
+        }
+
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String):
         ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->

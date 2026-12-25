@@ -75,6 +75,28 @@ class AppleMusicWebTransportPolicyTest {
         assertEquals(listOf(false), token.calls)
     }
 
+    @Test fun linkedSongBatchRequiresExactMetadataParameters() = runBlocking {
+        val gate = ProviderPolicyGate(policy(setOf(search, disco)))
+        val token = FakeToken()
+        var calls = 0
+        val transport = AppleMusicWebPolicyTransport(
+            AppleMusicWebExchange { _, path, _, _, _ ->
+                calls++
+                assertEquals("/v1/catalog/br/songs",path)
+                AppleMusicWebHttpResponse(200,"""{"data":[]}""")
+            },token,RateLimitedProviderTransport { gate })
+        transport.get(disco,"/v1/catalog/br/songs",mapOf("ids" to "11,22","include" to "artists"))
+        transport.get(disco,"/v1/catalog/br/songs",mapOf("filter[isrc]" to "USAAA1234567","include" to "artists","limit" to "25"))
+        for (p in listOf(emptyMap(),mapOf("ids" to "11,11","include" to "artists"),
+            mapOf("filter[isrc]" to "bad","include" to "artists","limit" to "25"),
+            mapOf("ids" to "11","include" to "library"),
+            mapOf("ids" to "11","include" to "artists","filter[isrc]" to "USAAA1234567"))) {
+            try { transport.get(disco,"/v1/catalog/br/songs",p);fail("Invalid batch dispatched") }
+            catch (_:IllegalArgumentException) { }
+        }
+        assertEquals(2,calls)
+    }
+
     @Test fun deniedSearchNeverAttemptsTokenOrNetwork() = runBlocking {
         val gate = ProviderPolicyGate(policy(emptySet()))
         val token = FakeToken()

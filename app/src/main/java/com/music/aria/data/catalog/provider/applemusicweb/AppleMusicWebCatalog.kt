@@ -28,6 +28,8 @@ internal enum class AppleMusicWebKind(val apiType: String, val identityType: Str
 }
 
 @kotlinx.serialization.Serializable
+internal data class AppleMusicWebBatchSongs(val rows: List<AppleMusicWebItem>, val truncated: Boolean)
+
 internal data class AppleMusicWebItem(
     val id: String,
     val kind: AppleMusicWebKind,
@@ -1072,6 +1074,37 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 throw AppleMusicWebProtocolException("Wrong linked album identity")
             convert(raw,sf) ?: throw AppleMusicWebProtocolException("Invalid linked album")
         }
+    }
+
+    /** Bounded catalog metadata by exact independently known identifiers. No media fetch. */
+    suspend fun linkedSongMetadata(ids: List<String>, isrcs: List<String>, country: String): AppleMusicWebBatchSongs {
+        val sf = storefront(country)
+        require((ids.isNotEmpty() && isrcs.isEmpty()) || (ids.isEmpty() && isrcs.isNotEmpty()))
+        val params = if (ids.isNotEmpty()) {
+            require(ids.size in 1..25 && ids.distinct().size == ids.size)
+            ids.forEach { resourceId(it, AppleMusicWebKind.SONG) }
+            mapOf("ids" to ids.joinToString(","), "include" to "artists")
+        } else {
+            require(isrcs.size in 1..20 && isrcs.distinct().size == isrcs.size &&
+                isrcs.all { it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")) })
+            mapOf("filter[isrc]" to isrcs.joinToString(","), "include" to "artists", "limit" to "25")
+        }
+        val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY, "/v1/catalog/$sf/songs", params))
+        if ("errors" in body || body["data"] !is JsonArray)
+            throw AppleMusicWebProtocolException("Invalid linked song metadata envelope")
+        val seen = hashSetOf<String>()
+        val rows = body.objects("data").map { raw ->
+            val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing linked song ID")
+            if (raw.str("type") != "songs" || !seen.add(id) ||
+                (ids.isNotEmpty() && id !in ids))
+                throw AppleMusicWebProtocolException("Wrong linked song identity")
+            resourceId(id, AppleMusicWebKind.SONG)
+            val row = convert(raw, sf) ?: throw AppleMusicWebProtocolException("Invalid linked song")
+            if (isrcs.isNotEmpty() && (row.isrc == null || row.isrc !in isrcs))
+                throw AppleMusicWebProtocolException("Unrequested ISRC")
+            row
+        }
+        return AppleMusicWebBatchSongs(rows, !body.str("next").isNullOrBlank())
     }
 
     suspend fun album(id: String, country: String): AppleMusicWebAlbum =

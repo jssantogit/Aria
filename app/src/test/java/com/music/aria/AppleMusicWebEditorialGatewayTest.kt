@@ -38,6 +38,27 @@ class AppleMusicWebEditorialGatewayTest {
         return ProviderPolicyGate(policy)
     }
 
+    @Test fun linkedSongBatchEnforcesRequestedIsrcAndCapability() = runBlocking {
+        var calls = 0
+        val transport=AppleMusicWebTransport { _,path,params ->
+            calls++;assertEquals("/v1/catalog/br/songs",path)
+            assertEquals("USAAA1234567",params["filter[isrc]"])
+            """{"data":[{"id":"121","type":"songs","attributes":{"name":"Song","isrc":"USAAA1234567"}}],"next":"/v1/catalog/br/songs?offset=25"}"""
+        }
+        val denied=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),gate(search))
+        assertEquals(ProviderCallResult.Denied,denied.linkedSongMetadata(emptyList(),listOf("USAAA1234567"),"br"))
+        assertEquals(0,calls)
+        val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),gate(discography))
+        val result=gateway.linkedSongMetadata(emptyList(),listOf("USAAA1234567"),"br") as ProviderCallResult.Success
+        val value=(result.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertTrue(value.truncated)
+        assertEquals("121",value.rows.single().id)
+        val wrong=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,_,_ ->
+            """{"data":[{"id":"121","type":"songs","attributes":{"name":"Song","isrc":"USAAA1234568"}}]}"""
+        }),gate(discography))
+        assertTrue(wrong.linkedSongMetadata(emptyList(),listOf("USAAA1234567"),"br") is ProviderCallResult.Failed)
+    }
+
     @Test fun searchDeniedBeforeTransportAndNeverFallsBackToItunes() = runBlocking {
         var requests = 0
         val gateway = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(
