@@ -1,0 +1,1261 @@
+{
+  "schema": 1,
+  "checked_on": "2026-12-24",
+  "purpose": "Offline source discovery registry, not active integrations. No source membership implies artist/recording genre; no runtime calls.",
+  "license_policy": "Only ingest licensed metadata via documented source APIs/dumps; when unclear, use public CC0 Wikidata IDs and MusicBrainz links under respective licenses. No copyrighted media, lyrics, artwork, notation or textual reviews. Any bulk source export requires separate license check.",
+  "sources": [
+    {
+      "id": "progarchives",
+      "name": "ProgArchives",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.progarchives.com/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P7670",
+      "property": "P7670",
+      "pilot": "previous_validated"
+    },
+    {
+      "id": "metal_archives",
+      "name": "Encyclopaedia Metallum",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.metal-archives.com/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P1952",
+      "property": "P1952",
+      "pilot": "previous_validated"
+    },
+    {
+      "id": "metal_music_archives",
+      "name": "Metal Music Archives",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.metalmusicarchives.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "spirit_metal",
+      "name": "Spirit of Metal",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.spirit-of-metal.com/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P13110",
+      "property": "P13110",
+      "pilot": "wave1",
+      "id_pattern": "[1-9][0-9]*",
+      "hosts": [
+        "spirit-of-metal.com"
+      ],
+      "path_pattern": "/[a-z]{2}/artist/[^/]+/([1-9][0-9]*)/?",
+      "role": "artist_candidate"
+    },
+    {
+      "id": "spirit_rock",
+      "name": "Spirit of Rock",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.spirit-of-rock.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "japanese_metal",
+      "name": "Japanese Metal resource",
+      "family": "progressive_rock_metal",
+      "scope": [
+        "artist"
+      ],
+      "home": "http://japanesemetal.gooside.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "visual_kei_db",
+      "name": "VKDB",
+      "family": "asian_pop",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://www.vkdb.jp/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "jazz_music_archives",
+      "name": "Jazz Music Archives",
+      "family": "jazz_blues_soul",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.jazzmusicarchives.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "jazz_discography",
+      "name": "Jazz Discography Project",
+      "family": "jazz_blues_soul",
+      "scope": [
+        "release",
+        "release_group"
+      ],
+      "home": "https://www.jazzdisco.org/",
+      "mode": "factual_reference",
+      "evidence_url": "https://www.jazzdisco.org/",
+      "pilot": "previous_validated",
+      "note": "Use discrete label/catalog number facts, not bulk copying. Earlier GFDL 1.3+ review."
+    },
+    {
+      "id": "dahr",
+      "name": "Discography of American Historical Recordings",
+      "family": "jazz_blues_soul",
+      "scope": [
+        "artist",
+        "recording",
+        "release"
+      ],
+      "home": "https://adp.library.ucsb.edu/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P4457",
+      "property": "P4457",
+      "pilot": "wave1",
+      "id_pattern": "[1-9][0-9]*",
+      "hosts": [
+        "adp.library.ucsb.edu"
+      ],
+      "path_pattern": "/(?:names|index[.]php/mastertalent/detail)/([1-9][0-9]*)/?",
+      "role": "historical_artist_candidate"
+    },
+    {
+      "id": "resident_advisor",
+      "name": "Resident Advisor",
+      "family": "electronic",
+      "scope": [
+        "artist",
+        "event"
+      ],
+      "home": "https://ra.co/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P6600",
+      "property": "P6600",
+      "pilot": "wave1",
+      "id_pattern": "[a-zA-Z0-9_-]{1,100}",
+      "hosts": [
+        "ra.co",
+        "residentadvisor.net"
+      ],
+      "path_pattern": "/dj/([a-zA-Z0-9_-]{1,100})/?",
+      "role": "artist_candidate"
+    },
+    {
+      "id": "beatport",
+      "name": "Beatport",
+      "family": "electronic",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://www.beatport.com/",
+      "mode": "crosslink_partner_api",
+      "evidence_url": "https://support.beatport.com/hc/en-us/articles/56071880268820-How-to-Apply-for-Beatport-API-Access",
+      "property": "P6894",
+      "property_evidence": "https://www.wikidata.org/wiki/Property:P6894",
+      "pilot": "wave1",
+      "id_pattern": "[1-9][0-9]*",
+      "hosts": [
+        "beatport.com"
+      ],
+      "path_pattern": "/artist/[^/]+/([1-9][0-9]*)/?",
+      "role": "artist_candidate",
+      "note": "Direct API requires application; current study only Wikidata/MB links."
+    },
+    {
+      "id": "psydb",
+      "name": "PsyDB",
+      "family": "electronic",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "https://www.psydb.net/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "rolldabeats",
+      "name": "RollDaBeats",
+      "family": "electronic",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "http://www.rolldabeats.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "mixesdb",
+      "name": "MixesDB",
+      "family": "electronic",
+      "scope": [
+        "release_group",
+        "artist",
+        "event"
+      ],
+      "home": "https://www.mixesdb.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "rap_music_guide",
+      "name": "Rap Music Guide",
+      "family": "hiphop_rap",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.rapmusicguide.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.rapmusicguide.com/about.php"
+    },
+    {
+      "id": "dhhu",
+      "name": "Danske Hip Hop Udgivelser",
+      "family": "hiphop_rap",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "http://www.dhhu.dk/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "whosampled",
+      "name": "WhoSampled",
+      "family": "hiphop_rap",
+      "scope": [
+        "recording",
+        "work"
+      ],
+      "home": "https://www.whosampled.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist",
+      "note": "Samples/covers are relations, not identity equivalence."
+    },
+    {
+      "id": "vocadb",
+      "name": "VocaDB",
+      "family": "vocal_synth_doujin",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://vocadb.net/",
+      "mode": "official_metadata_api",
+      "evidence_url": "https://github.com/VocaDB/vocadb",
+      "property": "P11077",
+      "pilot": "previous_validated",
+      "license": "CC BY metadata; preserve attribution; exclude media"
+    },
+    {
+      "id": "utaitedb",
+      "name": "UtaiteDB",
+      "family": "vocal_synth_doujin",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://utaitedb.net/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://github.com/VocaDB/vocadb"
+    },
+    {
+      "id": "touhoudb",
+      "name": "TouhouDB",
+      "family": "vocal_synth_doujin",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://touhoudb.com/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://github.com/VocaDB/vocadb"
+    },
+    {
+      "id": "thbwiki",
+      "name": "THBWiki",
+      "family": "vocal_synth_doujin",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://thwiki.cc/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "miku_wiki",
+      "name": "Hatsune Miku Wiki",
+      "family": "vocal_synth_doujin",
+      "scope": [
+        "artist",
+        "release",
+        "recording"
+      ],
+      "home": "https://www5.atwiki.jp/hmiku/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "vgmdb",
+      "name": "VGMdb",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://vgmdb.net/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P3435",
+      "property": "P3435",
+      "pilot": "wave1",
+      "id_pattern": "[1-9][0-9]*",
+      "hosts": [
+        "vgmdb.net"
+      ],
+      "path_pattern": "/artist/([1-9][0-9]*)/?",
+      "role": "composer_or_artist_candidate"
+    },
+    {
+      "id": "anidb",
+      "name": "AniDB",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist",
+        "recording",
+        "release"
+      ],
+      "home": "https://anidb.net/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "anison",
+      "name": "Anison",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist",
+        "recording"
+      ],
+      "home": "http://anison.info/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "animethemes",
+      "name": "AnimeThemes",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist",
+        "recording"
+      ],
+      "home": "https://animethemes.moe/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://animethemes.moe/"
+    },
+    {
+      "id": "ann",
+      "name": "Anime News Network Encyclopedia",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://www.animenewsnetwork.com/encyclopedia/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P1982",
+      "note": "Staff credits only; not all people are musicians."
+    },
+    {
+      "id": "anilist",
+      "name": "AniList",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://anilist.co/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist",
+      "note": "Staff/character identity only."
+    },
+    {
+      "id": "soundtrackcollector",
+      "name": "SoundtrackCollector",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "release_group",
+        "artist"
+      ],
+      "home": "https://www.soundtrackcollector.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "ocremix",
+      "name": "OverClocked ReMix",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist",
+        "recording",
+        "work"
+      ],
+      "home": "https://ocremix.org/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist",
+      "note": "Arrangements are separate recordings, not originals; no audio."
+    },
+    {
+      "id": "mobygames",
+      "name": "MobyGames",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://www.mobygames.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist",
+      "note": "Game personnel; not soundtrack identity."
+    },
+    {
+      "id": "vndb",
+      "name": "VNDB",
+      "family": "soundtracks_anime_games",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://vndb.org/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist",
+      "note": "Visual novel music credits only."
+    },
+    {
+      "id": "generasia",
+      "name": "Generasia",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.generasia.com/wiki/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "stage48",
+      "name": "Stage48",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "http://stage48.net/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "maniadb",
+      "name": "maniadb",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "http://www.maniadb.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "circle_chart",
+      "name": "Circle Chart",
+      "family": "asian_pop",
+      "scope": [
+        "release",
+        "recording"
+      ],
+      "home": "https://circlechart.kr/",
+      "mode": "reference_only",
+      "evidence_url": "https://circlechart.kr/",
+      "note": "Popularity signal, not genre or rights proof."
+    },
+    {
+      "id": "rism",
+      "name": "RISM",
+      "family": "classical_opera",
+      "scope": [
+        "artist",
+        "work",
+        "source"
+      ],
+      "home": "https://rism.online/",
+      "mode": "open_metadata",
+      "evidence_url": "https://rism.info/community/data-services.html",
+      "property": "P5504",
+      "property_evidence": "https://www.wikidata.org/wiki/Property:P5504",
+      "pilot": "wave1",
+      "id_pattern": "people/[1-9][0-9]*",
+      "hosts": [
+        "rism.online"
+      ],
+      "path_pattern": "/(people/[1-9][0-9]*)/?",
+      "role": "authority_person_only",
+      "license": "CC BY 3.0; attribution; no scores/audio"
+    },
+    {
+      "id": "doremus",
+      "name": "DOREMUS",
+      "family": "classical_opera",
+      "scope": [
+        "work",
+        "recording",
+        "release"
+      ],
+      "home": "https://data.doremus.org/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://data.doremus.org/"
+    },
+    {
+      "id": "classical_archives",
+      "name": "Classical Archives",
+      "family": "classical_opera",
+      "scope": [
+        "artist",
+        "work"
+      ],
+      "home": "https://www.classicalarchives.com/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P9686",
+      "property": "P9686",
+      "pilot": "wave1",
+      "id_pattern": "[1-9][0-9]*",
+      "hosts": [
+        "classicalarchives.com"
+      ],
+      "path_pattern": "/newca/?#!/Composer/([1-9][0-9]*)/?",
+      "role": "composer_authority_only",
+      "fragment": true
+    },
+    {
+      "id": "ircam_brahms",
+      "name": "IRCAM BRAHMS",
+      "family": "classical_opera",
+      "scope": [
+        "artist",
+        "work"
+      ],
+      "home": "https://brahms.ircam.fr/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "operabase",
+      "name": "Operabase",
+      "family": "classical_opera",
+      "scope": [
+        "artist",
+        "work",
+        "event"
+      ],
+      "home": "https://www.operabase.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "opera_discography",
+      "name": "Opera Discographies",
+      "family": "classical_opera",
+      "scope": [
+        "release",
+        "work"
+      ],
+      "home": "http://operadis-opera-discography.org.uk/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "castalbums",
+      "name": "CastAlbums",
+      "family": "classical_opera",
+      "scope": [
+        "release_group",
+        "artist"
+      ],
+      "home": "https://castalbums.org/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "ibdb",
+      "name": "IBDb",
+      "family": "classical_opera",
+      "scope": [
+        "artist",
+        "work",
+        "event"
+      ],
+      "home": "https://www.ibdb.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "the_session",
+      "name": "The Session",
+      "family": "folk_traditional",
+      "scope": [
+        "work",
+        "release_group"
+      ],
+      "home": "https://thesession.org/",
+      "mode": "open_metadata",
+      "evidence_url": "https://github.com/adactio/TheSession-data",
+      "license": "ODbL dataset, no tunes/notation/audio in Aria"
+    },
+    {
+      "id": "traditional_tune_archive",
+      "name": "Traditional Tune Archive",
+      "family": "folk_traditional",
+      "scope": [
+        "work"
+      ],
+      "home": "https://tunearch.org/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "mainly_norfolk",
+      "name": "Mainly Norfolk",
+      "family": "folk_traditional",
+      "scope": [
+        "artist",
+        "release_group",
+        "work"
+      ],
+      "home": "https://mainlynorfolk.info/folk/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "irish_tune",
+      "name": "Irish Traditional Music Tune Index",
+      "family": "folk_traditional",
+      "scope": [
+        "work",
+        "recording"
+      ],
+      "home": "https://www.irishtune.info/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "cape_breton",
+      "name": "Cape Breton Fiddle Recording Index",
+      "family": "folk_traditional",
+      "scope": [
+        "recording",
+        "work"
+      ],
+      "home": "http://www.cbfiddle.com/rx/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "folkwiki",
+      "name": "FolkWiki",
+      "family": "folk_traditional",
+      "scope": [
+        "work"
+      ],
+      "home": "https://www.folkwiki.se/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "cravo_albin",
+      "name": "Dicionário Cravo Albin",
+      "family": "brazil_latin",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://dicionariompb.com.br/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P4351",
+      "property": "P4351",
+      "pilot": "wave1",
+      "id_pattern": "(?:artista|grupo)/[a-zA-Z0-9_-]{1,200}",
+      "hosts": [
+        "dicionariompb.com.br"
+      ],
+      "path_pattern": "/((?:artista|grupo)/[a-zA-Z0-9_-]{1,200})/?",
+      "role": "artist_candidate"
+    },
+    {
+      "id": "discos_brasil",
+      "name": "Discos do Brasil",
+      "family": "brazil_latin",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.discosdobrasil.com.br/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "discografia_brasileira",
+      "name": "Discografia Brasileira - IMS",
+      "family": "brazil_latin",
+      "scope": [
+        "recording",
+        "artist",
+        "release"
+      ],
+      "home": "https://discografiabrasileira.com.br/",
+      "mode": "reference_only",
+      "evidence_url": "https://ims.com.br/acervos/musica/"
+    },
+    {
+      "id": "rock_argentina",
+      "name": "Rock.com.ar",
+      "family": "brazil_latin",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.rock.com.ar/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "afrodisc",
+      "name": "Afrodisc",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://afrodisc.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://afrodisc.com/"
+    },
+    {
+      "id": "african_music_library",
+      "name": "African Music Library",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "genre",
+        "release"
+      ],
+      "home": "https://africanmusiclibrary.org/",
+      "mode": "reference_only",
+      "evidence_url": "https://africanmusiclibrary.org/"
+    },
+    {
+      "id": "ama_mainz",
+      "name": "African Music Archive Mainz",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.blogs.uni-mainz.de/fb07-ifeas-ama-eng/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.blogs.uni-mainz.de/fb07-ifeas-ama-eng/collection/"
+    },
+    {
+      "id": "african_cassettes",
+      "name": "African Cassettes",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://african-cassettes.uni-mainz.de/wiki/Main_Page",
+      "mode": "reference_only",
+      "evidence_url": "https://african-cassettes.uni-mainz.de/wiki/Main_Page"
+    },
+    {
+      "id": "african_center",
+      "name": "Center for African Music",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "recording",
+        "genre"
+      ],
+      "home": "https://centerforafricanmusic.org/",
+      "mode": "reference_only",
+      "evidence_url": "https://centerforafricanmusic.org/"
+    },
+    {
+      "id": "samap",
+      "name": "South African Music Archive Project",
+      "family": "african_caribbean",
+      "scope": [
+        "artist",
+        "recording"
+      ],
+      "home": "https://samap.ukzn.ac.za/",
+      "mode": "reference_only",
+      "evidence_url": "https://samap.ukzn.ac.za/"
+    },
+    {
+      "id": "rock_in_china",
+      "name": "Rock in China",
+      "family": "regional_scenes",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "http://www.rockinchina.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "rockipedia",
+      "name": "Rockipedia",
+      "family": "regional_scenes",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.rockipedia.no/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "rockit",
+      "name": "Rockit",
+      "family": "regional_scenes",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "https://www.rockit.it/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "italian_discography",
+      "name": "Discografia Nazionale della canzone italiana",
+      "family": "regional_scenes",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "http://discografia.dds.it/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "quebec_info_musique",
+      "name": "Québec Info Musique",
+      "family": "regional_scenes",
+      "scope": [
+        "artist",
+        "release"
+      ],
+      "home": "http://www.qim.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "triple_j_unearthed",
+      "name": "triple j Unearthed",
+      "family": "regional_scenes",
+      "scope": [
+        "artist",
+        "recording"
+      ],
+      "home": "https://www.abc.net.au/triplej/unearthed/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "rateyourmusic",
+      "name": "Rate Your Music",
+      "family": "general_taxonomy",
+      "scope": [
+        "genre",
+        "artist",
+        "release_group"
+      ],
+      "home": "https://rateyourmusic.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Wikidata:WikiProject_Music/Lists/Music_genres_by_external_identifiers",
+      "note": "Taxonomy crosslinks only; no bulk scraping."
+    },
+    {
+      "id": "discogs",
+      "name": "Discogs",
+      "family": "general_taxonomy",
+      "scope": [
+        "artist",
+        "release",
+        "recording",
+        "genre"
+      ],
+      "home": "https://www.discogs.com/",
+      "mode": "partner_existing_api",
+      "evidence_url": "https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use",
+      "note": "Existing authorized integration; separate open dump terms review."
+    },
+    {
+      "id": "45cat",
+      "name": "45cat",
+      "family": "historical_formats",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "https://www.45cat.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "45worlds",
+      "name": "45worlds",
+      "family": "historical_formats",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "https://www.45worlds.com/",
+      "mode": "mb_crosslink",
+      "evidence_url": "https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist"
+    },
+    {
+      "id": "riddimguide",
+      "name": "Riddimguide",
+      "family": "reggae_dancehall",
+      "scope": [
+        "recording",
+        "artist",
+        "work"
+      ],
+      "home": "https://www.riddimguide.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.riddimguide.com/",
+      "note": "Riddim relationship is not recording identity."
+    },
+    {
+      "id": "roots_archives",
+      "name": "Roots Archives",
+      "family": "reggae_dancehall",
+      "scope": [
+        "release",
+        "artist"
+      ],
+      "home": "https://www.roots-archives.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.roots-archives.com/about/"
+    },
+    {
+      "id": "country_music_hof",
+      "name": "Country Music Hall of Fame Digital Archive",
+      "family": "country_americana",
+      "scope": [
+        "recording",
+        "artist",
+        "release"
+      ],
+      "home": "https://digi.countrymusichalloffame.org/digital/",
+      "mode": "reference_only",
+      "evidence_url": "https://digi.countrymusichalloffame.org/digital/"
+    },
+    {
+      "id": "country_music_records",
+      "name": "Country Music Records: A Discography, 1921–1942",
+      "family": "country_americana",
+      "scope": [
+        "recording",
+        "release",
+        "artist"
+      ],
+      "home": "https://academic.oup.com/book/48930",
+      "mode": "reference_only",
+      "evidence_url": "https://academic.oup.com/book/48930",
+      "note": "Published reference work; do not copy book or bulk ingest."
+    },
+    {
+      "id": "album_of_the_year",
+      "name": "Album of the Year",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.albumoftheyear.org/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P7050",
+      "note": "CC0 Wikidata P7050 artist / P7067 album identity hints; no bulk reviews or ratings; album tags not automatically track genres.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "recentmusic",
+      "name": "RecentMusic",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "release_group",
+        "genre"
+      ],
+      "home": "https://recentmusic.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://recentmusic.com/terms/",
+      "note": "Third-party aggregate; licence/automation not established; genre and release leads only.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "ifpi_sea_charts",
+      "name": "Official Southeast Asia Charts (IFPI)",
+      "family": "asian_pop",
+      "scope": [
+        "recording",
+        "artist"
+      ],
+      "home": "https://www.officialseacharts.com/",
+      "mode": "factual_reference",
+      "evidence_url": "https://www.ifpi.org/ifpi-launches-official-southeast-asia-charts-hub-with-creation-of-new-charts-in-philippines-and-vietnam/",
+      "note": "Vietnam, Thailand, Philippines, Indonesia, Malaysia, Singapore. Chart prominence is not genre or exact recording identity.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "melodigging",
+      "name": "Melodigging",
+      "family": "pop_global",
+      "scope": [
+        "genre",
+        "artist",
+        "release_group"
+      ],
+      "home": "https://www.melodigging.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.melodigging.com/about",
+      "note": "Derived from Every Noise, MusicBrainz, Spotify and research; no independent counting or bulk use.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "soridata",
+      "name": "Soridata",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "recording",
+        "release_group"
+      ],
+      "home": "https://soridata.com/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://soridata.com/en/database_download.html",
+      "note": "SQL download exists; automatic access and redistribution rights need verification. No CAPTCHA or contact.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "jpopdb",
+      "name": "J-POPdb",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release_group",
+        "release"
+      ],
+      "home": "https://www.jpopdb.net/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://www.jpopdb.net/",
+      "note": "Japanese discography resource; no bulk permission proven.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "streetdb_vietnam",
+      "name": "StreetDB Vietnam",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://streetdb.vn/en/music",
+      "mode": "reference_only",
+      "evidence_url": "https://streetdb.vn/en/about",
+      "note": "Vietnamese hip hop/urban scene; discovery, not blanket V-pop.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "dmai_vietnam",
+      "name": "DMAI Vietnam",
+      "family": "asian_pop",
+      "scope": [
+        "work",
+        "recording"
+      ],
+      "home": "https://dmai.vn/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://dmai.vn/",
+      "note": "Announced identifier and rights lookup; official access/terms required before use. No audio/fingerprinting.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "vpopdle",
+      "name": "VPopdle",
+      "family": "asian_pop",
+      "scope": [
+        "artist"
+      ],
+      "home": "https://vpopdle.com/artists",
+      "mode": "reference_only",
+      "evidence_url": "https://vpopdle.com/artists",
+      "note": "Artist directory/game; no independent genre or identity proof.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "kpop_profiles",
+      "name": "Kpop Profiles",
+      "family": "asian_pop",
+      "scope": [
+        "artist",
+        "release_group"
+      ],
+      "home": "https://kprofiles.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://kprofiles.com/kpop-discographies/",
+      "note": "K-pop/T-pop profile and discography reference; no bulk rights demonstrated.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "ultimate_music_database",
+      "name": "Ultimate Music Database",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "release_group",
+        "release"
+      ],
+      "home": "https://umdmusic.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://umdmusic.com/default.asp?Lang=English&View=N",
+      "note": "Global pop discography; no open database reuse verified.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "imudb",
+      "name": "IMUDB",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "recording",
+        "genre"
+      ],
+      "home": "https://imudb.co/",
+      "mode": "reference_only",
+      "evidence_url": "https://imudb.co/how-to-use.php",
+      "note": "MusicBrainz copy plus other services; never count MB-derived identity twice.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "pop_archives_aus",
+      "name": "Pop Archives (Australia)",
+      "family": "regional_scenes",
+      "scope": [
+        "work",
+        "recording",
+        "artist"
+      ],
+      "home": "https://poparchives.com.au/",
+      "mode": "factual_reference",
+      "evidence_url": "https://poparchives.com.au/about/",
+      "note": "Historical cover/original links, not global pop DB or genre label.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "vietnam_culture_demo",
+      "name": "Vietnam National Digital Culture data showcase",
+      "family": "asian_pop",
+      "scope": [
+        "genre",
+        "artist"
+      ],
+      "home": "https://cdt.gov.vn/data/v-pop",
+      "mode": "reference_only",
+      "evidence_url": "https://cdt.gov.vn/data?q=Nh%E1%BA%A1c+%C4%91%E1%BA%A1i+ch%C3%BAng",
+      "note": "Illustrative/demo records; explicitly not reliable production inventory or independent source.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "allmusic",
+      "name": "AllMusic",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "release_group",
+        "genre",
+        "recording"
+      ],
+      "home": "https://www.allmusic.com/",
+      "mode": "crosslink",
+      "evidence_url": "https://www.wikidata.org/wiki/Property:P1728",
+      "note": "Use CC0 P1728/P1729/P1730 external identifiers; no bulk proprietary classifications or biographies.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "every_noise",
+      "name": "Every Noise at Once",
+      "family": "pop_global",
+      "scope": [
+        "genre",
+        "artist"
+      ],
+      "home": "https://everynoise.com/",
+      "mode": "reference_only",
+      "evidence_url": "https://www.melodigging.com/about",
+      "note": "Historical genre map used by Melodigging; no automatic independent evidence, stopped updating 2023.",
+      "ingestion_status": "candidate_only"
+    },
+    {
+      "id": "lastfm",
+      "name": "Last.fm",
+      "family": "pop_global",
+      "scope": [
+        "artist",
+        "recording",
+        "genre"
+      ],
+      "home": "https://www.last.fm/",
+      "mode": "api_terms_review",
+      "evidence_url": "https://www.last.fm/api/intro",
+      "note": "Official API requires key and applicable terms; tag candidates only, no media.",
+      "ingestion_status": "candidate_only"
+    }
+  ]
+}
