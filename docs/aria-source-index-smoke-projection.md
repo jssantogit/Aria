@@ -1,0 +1,7 @@
+# Aria Source Index — test APK projection
+
+The source index remains offline and separate from the production signed MusicBrainz generation. The APK bundles only compact per-route verified identity facts, not the full offline database or media. The recording candidates have positive direct MusicBrainz recording and official release-group genre evidence; the Apple metadata must independently match an exact link or an unambiguous ISRC, title, complete credit, duration and BR storefront. Related artist context uses an exact linked artist identity and is not a recording genre grant.
+
+The existing MusicBrainz source spelling crosswalk determines exact app routes; there is no parent-label propagation. The app performs at most one bounded artist and one bounded exact song metadata batch for a requested route and market through the existing provider gate, rejects stale or mismatched IDs, retains existing results, and does not query specialist services. No audio or lyrics are requested or distributed. Provider availability is regional and time-dependent; physical smoke still required.
+
+Data attribution (separate from GPL application code): MusicBrainz contributors, core CC0; derived genre data CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Original V-pop hints also use Wikidata CC0. Verified factual catalog identifiers are used only for scoped metadata identity, not as a playback authorization. See source_projection in each JSON asset for immutable inputs and modifications.

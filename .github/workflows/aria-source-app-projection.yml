@@ -1,0 +1,72 @@
+name: Aria source index — materialize verified compact Android assets
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/projection-request.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: aria-source-app-projection
+  cancel-in-progress: false
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Authenticate pinned identity and provider artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/projection-request.json
+          root="$RUNNER_TEMP/source-projection"
+          mkdir -p "$root"
+          jq -e '.schema==1 and ([.hints,.verified]|all(.[];(.run|type=="number") and (.head|test("^[0-9a-f]{40}$")) and (.id|type=="number") and (.sha256|test("^[0-9a-f]{64}$"))))' "$req" >/dev/null
+          for name in hints verified; do
+            run="$(jq -r ".${name}.run" "$req")"
+            head="$(jq -r ".${name}.head" "$req")"
+            artifact="$(jq -r ".${name}.id" "$req")"
+            sha="$(jq -r ".${name}.sha256" "$req")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+          done
+      - name: Generate scoped compact assets with original artist seeds preserved
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-projection"
+          python3 -m unittest discover -s scripts -p test_aria_source_app_projection.py -v
+          python3 scripts/aria_source_app_projection.py --hints "$root/hints/provider-hints.json" --verified "$root/verified/ams-verified.json" \
+            --old-artists app/src/main/assets/aria-source-artists-v1.json --root . --provenance .github/aria-source-index/projection-request.json \
+            --output "$root/output" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.projected_track_rows>0 or .new_artist_rows>0' "$root/output/projection-summary.json" >/dev/null
+          cp "$root/output/aria-source-artists-v1.json" "$root/output/aria-source-tracks-v1.json" app/src/main/assets/
+          git diff --stat
+      - name: Commit only generated assets on unchanged implementation branch
+        run: |
+          set -euo pipefail
+          branch=catalog/aria-source-index-implementation-20261225
+          test "$GITHUB_REF" = "refs/heads/$branch"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
+          git add app/src/main/assets/aria-source-artists-v1.json app/src/main/assets/aria-source-tracks-v1.json
+          test "$(git diff --cached --name-only | sort)" = "$(printf '%s\n' app/src/main/assets/aria-source-artists-v1.json app/src/main/assets/aria-source-tracks-v1.json | sort)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Generate scoped verified Aria Source Index assets"
+          git push origin "HEAD:refs/heads/$branch"
+          echo "ARIA_SOURCE_PROJECTION_COMMIT $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-app-projection-summary
+          path: ${{ runner.temp }}/source-projection/output/projection-summary.json
+          retention-days: 14
+      - name: Clean raw input evidence
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/source-projection"
