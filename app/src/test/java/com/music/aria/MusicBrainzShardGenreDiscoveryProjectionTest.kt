@@ -110,6 +110,12 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
             listOf(legacy, extra, unapproved), 3, 0, 0,
             supplementalRecordingMbids = setOf(approved, id(3)),
         )
+        val actionRows = com.music.aria.ui.musicBrainzShardGenreDiscoveryRowsForRoute(resolution, "v-pop")
+        assertEquals(listOf(id(1).toString(), approved.toString()), actionRows.map { it.musicBrainzId })
+        val disabled = com.music.aria.ui.currentAriaIndexV2Promotion().copy(enabled = false)
+        assertEquals(listOf(id(1).toString()),
+            com.music.aria.ui.musicBrainzShardGenreDiscoveryRowsForRoute(resolution, "v-pop", disabled)
+                .map { it.musicBrainzId })
         val shelf = requireNotNull(com.music.aria.ui.musicBrainzShardCommunityShelf(
             resolution, emptyList(), emptySet(), "v-pop",
         ))

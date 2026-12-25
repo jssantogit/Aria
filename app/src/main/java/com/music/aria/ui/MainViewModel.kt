@@ -592,13 +592,11 @@ data class MusicBrainzGenreDiscoverySession(
         displayedIndex: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution?,
         signedOnly: Boolean = false,
     ): CanonicalCatalogSearchRow? {
-        val indexRows = displayedIndex?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
-            .let { ariaIndexV2AdmitRows(tag, it, currentAriaIndexV2Promotion()) }
+        val indexRows = displayedIndex?.let { musicBrainzShardGenreDiscoveryRowsForRoute(it, tag) }.orEmpty()
         val signedCard = musicBrainzGenreDiscoverySelection(item, indexRows) != null
         if (signedOnly && !signedCard) return null
         val liveRows = if (signedCard) musicBrainzIndexSession.currentResolutionForAction(tag)
-            ?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
-            .let { ariaIndexV2AdmitRows(tag, it, currentAriaIndexV2Promotion()) }
+            ?.let { musicBrainzShardGenreDiscoveryRowsForRoute(it, tag) }.orEmpty()
         else currentMusicBrainzGenreDiscovery(tag)
         return musicBrainzGenreDiscoverySelection(item, liveRows)
     }

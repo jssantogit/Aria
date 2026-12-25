@@ -44,6 +44,18 @@ internal fun musicBrainzShardGenreDiscoveryRows(
     return admittedMusicBrainzGenreDiscoveryProofs(rows)
 }
 
+/** Route-specific candidate admission shared by display and action-time revalidation. */
+internal fun musicBrainzShardGenreDiscoveryRowsForRoute(
+    resolution: MusicBrainzShardResolution,
+    route: String,
+    record: AriaIndexV2PromotionRecord = currentAriaIndexV2Promotion(),
+): List<CanonicalCatalogSearchRow> {
+    val rows = musicBrainzShardGenreDiscoveryRows(resolution)
+    val extras = resolution.supplementalRecordingMbids.map(java.util.UUID::toString).toSet()
+    return rows.filterNot { it.musicBrainzId in extras } +
+        ariaIndexV2SupplementRows(route, rows.filter { it.musicBrainzId in extras }, record)
+}
+
 /**
  * Build the existing community shelf without applying a second text-credit
  * diversity pass. The shard resolver already used canonical artist MBIDs
@@ -58,12 +70,10 @@ internal fun musicBrainzShardCommunityShelf(
     val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
         CatalogEditorialSurface.GENRE, "index_community_projection")
     val existingRoutes = genreVisibleSongRoutes(existing)
-    val rows = musicBrainzShardGenreDiscoveryRows(resolution)
+    val rows = musicBrainzShardGenreDiscoveryRowsForRoute(resolution, route)
     val supplementalIds = resolution.supplementalRecordingMbids.map(java.util.UUID::toString).toSet()
     val legacy = rows.filterNot { it.musicBrainzId in supplementalIds }
-    val supplemental = ariaIndexV2SupplementRows(
-        route, rows.filter { it.musicBrainzId in supplementalIds }, currentAriaIndexV2Promotion(),
-    )
+    val supplemental = rows.filter { it.musicBrainzId in supplementalIds }
     fun project(source: List<CanonicalCatalogSearchRow>) = source.mapNotNull { row ->
         musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
     }
