@@ -1,0 +1,82 @@
+[
+  {
+    "source": "discografia_brasileira",
+    "entity": "artist",
+    "url": "https://discografiabrasileira.com.br/artista/1685/pixinguinha",
+    "name": "Pixinguinha",
+    "born": "1897-04-23",
+    "died": "1973-02-17"
+  },
+  {
+    "source": "african_cassettes",
+    "entity": "artist",
+    "url": "https://african-cassettes.uni-mainz.de/wiki/Ali_Birra",
+    "name": "Ali Birra",
+    "born": "1950-09-29",
+    "died": "2022-11-06"
+  },
+  {
+    "source": "afrodisc",
+    "entity": "artist",
+    "url": "https://afrodisc.com/artists/artists-sam-mangwana/artists-sam-mangwana-original-releases-overview/",
+    "name": "Sam Mangwana",
+    "born": "1945-02-21",
+    "birth_area": "Kinshasa"
+  },
+  {
+    "source": "roots_archives",
+    "entity": "release",
+    "url": "https://www.roots-archives.com/album/119",
+    "artist": "Bob Marley & The Wailers",
+    "title": "Catch a Fire",
+    "catalog": "ILPS 9241",
+    "label": "Island",
+    "year": 1973
+  },
+  {
+    "source": "roots_archives",
+    "entity": "release",
+    "url": "https://www.roots-archives.com/album/118",
+    "artist": "Bob Marley & The Wailers",
+    "title": "Burnin'",
+    "catalog": "ILPS 9256",
+    "label": "Island",
+    "year": 1973
+  },
+  {
+    "source": "rap_music_guide",
+    "entity": "release",
+    "url": "https://www.rapmusicguide.com/cd/1130/eazye-just-tah-let-u-know",
+    "artist": "Eazy-E",
+    "title": "Just Tah Let U Know",
+    "catalog": "88561-5532-2",
+    "label": "Ruthless Records",
+    "barcode": "088561553227",
+    "year": 1995
+  },
+  {
+    "source": "rap_music_guide",
+    "entity": "release",
+    "url": "https://www.rapmusicguide.com/cd/3107/nas-illmatic",
+    "artist": "Nas",
+    "title": "Illmatic",
+    "catalog": "CK 57684",
+    "barcode": "074645768427",
+    "year": 1994
+  },
+  {
+    "source": "45worlds",
+    "entity": "release",
+    "url": "http://www.45worlds.com/78rpm/record/40238",
+    "provenance_url": "https://www.wikidata.org/wiki/Q83380382",
+    "artist": "Leon Payne",
+    "title": "I Love You Because / A Link in the Chain of Broken Hearts",
+    "titles": [
+      "I Love You Because / A Link in the Chain of Broken Hearts",
+      "I Love You Because / A Link in the Chain of Broken Heart"
+    ],
+    "catalog": "57-40238",
+    "label": "Capitol Records",
+    "year": 1949
+  }
+]

@@ -1,0 +1,33 @@
+name: Aria specialist 16 unresolved sources (separate metadata audit)
+on:
+  push:
+    branches: [study/aria-specialist-gap-followup-20261225]
+    paths:
+      - '.github/workflows/aria-specialist-gap-followup.yml'
+      - 'scripts/aria_index_specialist_gap_followup.py'
+      - 'scripts/test_aria_index_specialist_gap_followup.py'
+      - 'docs/research/aria-specialist-gap-facts.json'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Source scope, current-claim and factual-match contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_specialist_gap_followup.py -v
+      - name: Independent Wikidata and DOREMUS identity references, factual MB checks
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_specialist_gap_followup.py --registry docs/research/aria-specialist-source-registry.json --facts docs/research/aria-specialist-gap-facts.json --cache "$RUNNER_TEMP/gap16-cache" --output "$RUNNER_TEMP/gap16.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-specialist-gap-followup
+          path: ${{ runner.temp }}/gap16.json
+          retention-days: 14
+      - name: Remove temporary metadata
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gap16-cache" "$RUNNER_TEMP/gap16.json"
