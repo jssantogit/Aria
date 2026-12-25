@@ -12,16 +12,16 @@ import java.util.Locale
 
 /** Bundled, precomputed typed artist-context hints. Never recording membership or playback. */
 internal data class AriaSourceArtistSeed(
-    val route:String,val id:String,val name:String,val qid:String,val storefront:String,
+    val route:String,val id:String,val name:String,val qid:String,val storefront:String,val mbid:String="",
 )
 private val sourceArtistId=Regex("[1-9][0-9]{0,11}")
 private val sourceQid=Regex("Q[1-9][0-9]*")
-private fun sourceNameKey(s:String)=Normalizer.normalize(s.trim(),Normalizer.Form.NFKC)
+internal fun sourceNameKey(s:String)=Normalizer.normalize(s.trim(),Normalizer.Form.NFKC)
     .lowercase(Locale.ROOT).replace(Regex("\\s+")," ")
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 internal fun parseAriaSourceArtistSeeds(raw:String):List<AriaSourceArtistSeed> {
-    if(raw.length>512_000)return emptyList()
+    if(raw.length>1_500_000)return emptyList()
     return runCatching {
         val root=Json.parseToJsonElement(raw).jsonObject
         if(root["schema"]?.jsonPrimitive?.intOrNull!=1 ||
@@ -30,12 +30,12 @@ internal fun parseAriaSourceArtistSeeds(raw:String):List<AriaSourceArtistSeed> {
         if(rows.size>4096)return emptyList()
         val valid=rows.mapNotNull{node->
             val r=node as? JsonObject?:return@mapNotNull null
-            val route=r.text("route");val id=r.text("id");val name=r.text("name");val qid=r.text("qid");val store=r.text("storefront")
+            val route=r.text("route");val id=r.text("id");val name=r.text("name");val qid=r.text("qid");val store=r.text("storefront");val mbid=r.text("mbid")
             if(r.text("tier")!="artist_context_review" || !sourceArtistId.matches(id) ||
-                !sourceQid.matches(qid) || !store.matches(Regex("[a-z]{2}")) ||
+                !((sourceQid.matches(qid) && mbid.isEmpty()) || (qid.isEmpty() && sourceCanonicalMbid(mbid) && r.text("proof")=="direct_artist_link_and_metadata")) || !store.matches(Regex("[a-z]{2}")) ||
                 route.isBlank() || route.length>100 || route.any(Char::isISOControl) ||
                 name.isBlank() || name.length>200 || name.any(Char::isISOControl))return@mapNotNull null
-            AriaSourceArtistSeed(route,id,name,qid,store)
+            AriaSourceArtistSeed(route,id,name,qid,store,mbid)
         }
         valid.groupBy{Triple(it.route,it.storefront,it.id)}.values.mapNotNull{it.distinct().singleOrNull()}
     }.getOrDefault(emptyList())

@@ -1,0 +1,37 @@
+name: Aria source index — compact runtime projection contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-runtime-contracts.yml'
+      - 'app/src/main/java/com/music/aria/ui/AriaSourceTrackIndex.kt'
+      - 'app/src/main/java/com/music/aria/ui/AriaSourceArtistIndex.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleMusicWebNativeCatalogSession.kt'
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify bounded native metadata projection and provider gates
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*AriaSourceArtistIndexTest' --tests '*AriaSourceTrackIndexTest' \
+            --tests '*AppleMusicWebNativeCatalogSessionTest' --tests '*AppleMusicWebEditorialGatewayTest'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: aria-source-runtime-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore

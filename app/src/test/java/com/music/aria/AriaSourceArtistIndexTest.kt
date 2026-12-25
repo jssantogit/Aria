@@ -23,6 +23,11 @@ class AriaSourceArtistIndexTest {
         assertTrue(parseAriaSourceArtistSeeds(raw(row(id="bad"))).isEmpty())
         assertTrue(parseAriaSourceArtistSeeds("{}").isEmpty())
     }
+    @Test fun typedMbArtistHintRequiresDirectLinkProof(){
+        val good="""{"route":"rock","id":"123","name":"Artist","mbid":"12345678-1234-4234-8234-123456789abc","proof":"direct_artist_link_and_metadata","storefront":"br","tier":"artist_context_review"}"""
+        assertEquals(1,parseAriaSourceArtistSeeds(raw(good)).size)
+        assertTrue(parseAriaSourceArtistSeeds(raw(good.replace("direct_artist_link_and_metadata","title_only"))).isEmpty())
+    }
     @Test fun hydrateOnlyExactArtistIdentity() {
         val seeds=parseAriaSourceArtistSeeds(raw(row()))
         val shelf=ariaSourceArtistShelf(seeds,listOf(item(),item("456")), "br")
