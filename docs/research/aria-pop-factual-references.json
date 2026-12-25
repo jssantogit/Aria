@@ -1,0 +1,69 @@
+[
+  {
+    "source": "album_of_the_year",
+    "entity": "release_group",
+    "url": "https://www.albumoftheyear.org/album/534753-hong-thy-linh-link.php",
+    "artist": "Hoàng Thùy Linh",
+    "title": "LINK",
+    "year": 2022
+  },
+  {
+    "source": "album_of_the_year",
+    "entity": "release_group",
+    "url": "https://www.albumoftheyear.org/album/589479-ngt-gieo.php",
+    "artist": "Ngọt",
+    "title": "Gieo",
+    "year": 2022
+  },
+  {
+    "source": "album_of_the_year",
+    "entity": "release_group",
+    "url": "https://www.albumoftheyear.org/genre/811-v-pop/",
+    "artist": "Phùng Khánh Linh",
+    "title": "CITOPIA",
+    "year": 2022
+  },
+  {
+    "source": "album_of_the_year",
+    "entity": "release_group",
+    "url": "https://www.albumoftheyear.org/genre/811-v-pop/",
+    "artist": "tlinh",
+    "title": "ái",
+    "year": 2023
+  },
+  {
+    "source": "ifpi_sea_charts",
+    "entity": "recording",
+    "url": "https://www.ifpi.org/stars-gather-to-celebrate-historic-launch-of-the-official-vietnam-chart/",
+    "artist": "Sơn Tùng M-TP",
+    "title": "Đừng Làm Trái Tim Anh Đau"
+  },
+  {
+    "source": "ifpi_sea_charts",
+    "entity": "recording",
+    "url": "https://www.ifpi.org/stars-gather-to-celebrate-historic-launch-of-the-official-vietnam-chart/",
+    "artist": "Sơn Tùng M-TP",
+    "title": "Chúng Ta Của Tương Lai"
+  },
+  {
+    "source": "ifpi_sea_charts",
+    "entity": "recording",
+    "url": "https://www.ifpi.org/stars-gather-to-celebrate-historic-launch-of-the-official-vietnam-chart/",
+    "artist": "Lou Hoàng",
+    "title": "Ngày Đẹp Trời Để Nói Chia Tay"
+  },
+  {
+    "source": "ifpi_sea_charts",
+    "entity": "recording",
+    "url": "https://www.ifpi.org/stars-gather-to-celebrate-the-rebrand-of-the-asiri-chart-to-the-official-indonesia-chart-as-part-of-the-launch-of-the-regional-hub-for-south-east-asia/",
+    "artist": "Juicy Luicy & Adrian Khalif",
+    "title": "Sialan"
+  },
+  {
+    "source": "streetdb_vietnam",
+    "entity": "recording",
+    "url": "https://streetdb.vn/en/music",
+    "artist": "RHYDER, Dương Domic, Pháp Kiều",
+    "title": "Hào Quang"
+  }
+]

@@ -1,0 +1,46 @@
+name: Aria regional pop source expansion (CC0 scoped identity claims)
+on:
+  push:
+    branches: [study/aria-pop-source-expansion-20261225]
+    paths:
+      - '.github/workflows/aria-pop-regional-claims.yml'
+      - 'scripts/aria_index_pop_regional_claims.py'
+      - 'scripts/test_aria_index_pop_regional_claims.py'
+      - 'docs/research/aria-specialist-source-registry.json'
+      - 'docs/research/aria-pop-factual-references.json'
+permissions:
+  contents: read
+jobs:
+  regional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scope, identity and source contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_pop_regional_claims.py -v
+      - name: Verify existing signed index
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pop-regional"
+          mkdir "$root"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$root/public.der" --output "$root/index"
+      - name: Scoped pop inventories and exact crosslink evidence
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pop-regional"
+          python3 scripts/aria_index_pop_regional_claims.py --registry docs/research/aria-specialist-source-registry.json --facts docs/research/aria-pop-factual-references.json --bundle "$root/index" --trusted-key "$root/public.der" --cache "$root/cache" --output "$root/pop-regional.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-pop-regional-candidate-graph
+          path: ${{ runner.temp }}/pop-regional/pop-regional.json
+          retention-days: 14
+      - name: Remove temporary data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/pop-regional"
