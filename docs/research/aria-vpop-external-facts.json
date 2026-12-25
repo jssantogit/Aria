@@ -1,0 +1,207 @@
+{
+  "scope": "bounded_manually_observed_facts_no_audio_or_catalogue_copy",
+  "observed_on": "2026-12-25",
+  "facts": [
+    {
+      "id": "ghen",
+      "apple_id": "1724722213",
+      "title": "Ghen",
+      "credits": [
+        "MIN, Erik & Khắc Hưng",
+        "MIN, Erik, Khắc Hưng"
+      ],
+      "album_id": "1724722202",
+      "scope": "press_direct_song_genre",
+      "refs": [
+        "https://www.nme.com/news/music/vietnam-government-song-about-dangers-of-coronavirus-is-going-viral-on-tiktok-2620230"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1724722213",
+      "genre": "v-pop"
+    },
+    {
+      "id": "see-tinh",
+      "apple_id": "1610405000",
+      "title": "See Tình",
+      "credits": [
+        "Hoàng Thùy Linh"
+      ],
+      "album_id": "1610404989",
+      "scope": "press_named_vpop_song",
+      "refs": [
+        "https://uscpublicdiplomacy.org/blog/%E2%80%9Csee-t%C3%ACnh%E2%80%9D-sparks-potential-path-vietnam-charm-world",
+        "https://nhandan.vn/hien-tuong-see-tinh-dau-hieu-khoi-sac-cua-vpop-post744175.html"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1610405000",
+      "genre": "v-pop"
+    },
+    {
+      "id": "noi-nay",
+      "apple_id": "1708740818",
+      "title": "Nơi Này Có Anh",
+      "credits": [
+        "Sơn Tùng M-TP"
+      ],
+      "album_id": "1708740817",
+      "scope": "press_named_vpop_song",
+      "refs": [
+        "https://www.vietnam.vn/en/v-pop-dang-thieu-sieu-hit-quoc-dan"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1708740818",
+      "genre": "v-pop"
+    },
+    {
+      "id": "tai-sinh",
+      "apple_id": "1788015850",
+      "title": "Tái Sinh",
+      "credits": [
+        "Tùng Dương"
+      ],
+      "album_id": "1788015848",
+      "scope": "press_named_vpop_song",
+      "refs": [
+        "https://www.vietnam.vn/en/v-pop-dang-thieu-sieu-hit-quoc-dan"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1788015850",
+      "genre": "v-pop"
+    },
+    {
+      "id": "con-gi",
+      "apple_id": "1828637441",
+      "title": "Còn Gì Đẹp Hơn (Mưa Đỏ Original Soundtrack)",
+      "credits": [
+        "Nguyễn Hùng"
+      ],
+      "album_id": "1828637440",
+      "scope": "press_named_vpop_song",
+      "refs": [
+        "https://www.vietnam.vn/en/v-pop-dang-thieu-sieu-hit-quoc-dan"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1828637441",
+      "genre": "v-pop"
+    },
+    {
+      "id": "bac-bling",
+      "apple_id": "1798674781",
+      "title": "Bắc Bling (Bắc Ninh) (Prod. by Masew)",
+      "credits": [
+        "Hòa Minzy, NSUT Xuân Hinh & Tuấn Cry",
+        "Hòa Minzy, NSUT Xuân Hinh, Tuấn Cry"
+      ],
+      "album_id": "1798674770",
+      "scope": "press_named_vpop_song",
+      "refs": [
+        "https://cuoi.tuoitre.vn/khoc-block-bac-bling-see-tinh-man-choi-chu-cang-det-trong-tua-de-ca-khuc-viet-20250528224533127.htm"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1798674781",
+      "genre": "v-pop"
+    },
+    {
+      "id": "tam-su",
+      "apple_id": "1830950791",
+      "title": "TÂM SỰ VỚI ĐÊM MỘT MÌNH",
+      "credits": [
+        "Phùng Khánh Linh"
+      ],
+      "album_id": "1830950779",
+      "scope": "specialist_single_release_genre",
+      "refs": [
+        "https://www.albumoftheyear.org/album/1424250-phng-khnh-linh-tam-su-voi-dem-mot-minh.php"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1830950791",
+      "genre": "v-pop"
+    },
+    {
+      "id": "em-dau",
+      "apple_id": "1786054078",
+      "title": "EM ĐAU",
+      "credits": [
+        "Phùng Khánh Linh & Thành Luke",
+        "Phùng Khánh Linh, Thành Luke"
+      ],
+      "album_id": "1786054073",
+      "scope": "specialist_single_release_genre",
+      "refs": [
+        "https://www.albumoftheyear.org/album/1169133-phng-khnh-linh-em-dau.php"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1786054078",
+      "genre": "v-pop"
+    },
+    {
+      "id": "ai-dua",
+      "apple_id": "1776634508",
+      "title": "Ai Đưa Em Về (feat. Lê Thiện Hiếu)",
+      "credits": [
+        "TIA"
+      ],
+      "album_id": "1776634498",
+      "scope": "specialist_single_release_genre",
+      "refs": [
+        "https://www.albumoftheyear.org/album/1722622-tia-ai-dua-em-ve.php"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1776634508",
+      "genre": "v-pop"
+    },
+    {
+      "id": "thang-tu",
+      "apple_id": "1600822435",
+      "title": "Tháng Tư Là Lời Nói Dối Của Em",
+      "credits": [
+        "Hà Anh Tuấn"
+      ],
+      "album_id": null,
+      "scope": "provider_editorial_title_credit_context",
+      "refs": [
+        "https://music.apple.com/us/playlist/all-time-viet-hits/pl.687c56bd2a024981add930b3c3922eb0"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1600822435",
+      "genre": "v-pop"
+    },
+    {
+      "id": "muon-ruou",
+      "apple_id": "1749300274",
+      "title": "Mượn Rượu Tỏ Tình",
+      "credits": [
+        "BigDaddy & Emily",
+        "BigDaddy, Emily"
+      ],
+      "album_id": "1749300265",
+      "scope": "provider_editorial_title_credit_context",
+      "refs": [
+        "https://music.apple.com/us/playlist/sing-viet-pop/pl.c629f8c1955344839323cc0215fb8431"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1749300274",
+      "genre": "v-pop"
+    },
+    {
+      "id": "see-tinh-negative",
+      "apple_id": "1622404520",
+      "title": "See Tình",
+      "credits": [
+        "Hoàng Thùy Linh"
+      ],
+      "album_id": "1610404989",
+      "scope": "negative_version_control",
+      "refs": [
+        "https://uscpublicdiplomacy.org/blog/%E2%80%9Csee-t%C3%ACnh%E2%80%9D-sparks-potential-path-vietnam-charm-world"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1622404520",
+      "genre": "v-pop"
+    },
+    {
+      "id": "ghen-negative",
+      "apple_id": "1509713602",
+      "title": "Ghen",
+      "credits": [
+        "MIN, Erik & Khắc Hưng",
+        "MIN, Erik, Khắc Hưng"
+      ],
+      "album_id": "1724722202",
+      "scope": "negative_version_control",
+      "refs": [
+        "https://www.nme.com/news/music/vietnam-government-song-about-dangers-of-coronavirus-is-going-viral-on-tiktok-2620230"
+      ],
+      "apple_identity_url": "https://music.apple.com/us/song/1509713602",
+      "genre": "v-pop"
+    }
+  ]
+}

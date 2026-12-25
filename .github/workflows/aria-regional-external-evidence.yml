@@ -1,0 +1,101 @@
+name: Aria independent regional genre evidence (metadata and references)
+on:
+  push:
+    branches: [study/aria-regional-external-evidence-20261225]
+    paths:
+      - '.github/workflows/aria-regional-external-evidence.yml'
+      - 'scripts/aria_index_regional_external_evidence.py'
+      - 'scripts/test_aria_index_regional_external_evidence.py'
+      - 'docs/research/aria-vpop-external-facts.json'
+      - 'app/src/test/java/com/music/aria/AriaRegionalExternalEvidenceLiveTest.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [references, facts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set temporary path
+        run: echo "STUDY_ROOT=$RUNNER_TEMP/external-evidence" >> "$GITHUB_ENV"
+      - name: Verify source scope and identity tier invariants
+        run: python3 -m unittest discover -s scripts -p test_aria_index_regional_external_evidence.py -v
+      - name: Verify completed J-pop graph for direct recording reference audit
+        if: matrix.mode == 'references'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDY_ROOT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51727456657" | jq -e '.head_sha=="3d4bc63733eeb90182db4fc712b42b6b0e27e019" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17825671931/zip" > "$STUDY_ROOT/graph.zip"
+          echo "0d4cf6cb2f146d1dbe9f80170d3e9a1c04fae73508168f140f309fd5e20a5f35  $STUDY_ROOT/graph.zip" | sha256sum --strict -c -
+          unzip -q "$STUDY_ROOT/graph.zip" -d "$STUDY_ROOT"
+      - name: Inspect current exact recording-level genre statement references across all 19 completed routes
+        if: matrix.mode == 'references'
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_regional_external_evidence.py --mode references --graph "$STUDY_ROOT/jpop-replay.json" --output "$STUDY_ROOT/references.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify previous classification artifact and prepare finitely researched facts
+        if: matrix.mode == 'facts'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDY_ROOT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51730197121" | jq -e '.head_sha=="387c66f41f34644ee5a966d8570c45d2833ed4c3" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17826927363/zip" > "$STUDY_ROOT/classification.zip"
+          echo "769a4b0e48f510e8f24e495b12f72f76251bedef1ee7a2c978adf149ff83fc2f  $STUDY_ROOT/classification.zip" | sha256sum --strict -c -
+          unzip -q "$STUDY_ROOT/classification.zip" -d "$STUDY_ROOT"
+          python3 scripts/aria_index_regional_external_evidence.py --mode prepare --facts docs/research/aria-vpop-external-facts.json --output "$STUDY_ROOT/seeds.json"
+      - name: Authenticate signed baseline
+        if: matrix.mode == 'facts'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$STUDY_ROOT/public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$STUDY_ROOT/public.der" --output "$STUDY_ROOT/index"
+      - uses: actions/setup-java@v4
+        if: matrix.mode == 'facts'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.mode == 'facts'
+      - name: Check exact track IDs, regional identity and album relationship; no playback
+        if: matrix.mode == 'facts'
+        env:
+          ARIA_EXTERNAL_EVIDENCE: '1'
+          ARIA_EXTERNAL_INPUT: ${{ runner.temp }}/external-evidence/seeds.json
+          ARIA_EXTERNAL_OUTPUT: ${{ runner.temp }}/external-evidence/observed.json
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaRegionalExternalEvidenceLiveTest'
+      - name: Audit factual evidence tiers and native vs MB identity against baseline
+        if: matrix.mode == 'facts'
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_regional_external_evidence.py --mode audit --facts docs/research/aria-vpop-external-facts.json --observed "$STUDY_ROOT/observed.json" --previous "$STUDY_ROOT/classification.json" --bundle "$STUDY_ROOT/index" --trusted-key "$STUDY_ROOT/public.der" --cache "$STUDY_ROOT/cache" --output "$STUDY_ROOT/facts.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-regional-external-${{ matrix.mode }}
+          path: |
+            ${{ runner.temp }}/external-evidence/references.json
+            ${{ runner.temp }}/external-evidence/observed.json
+            ${{ runner.temp }}/external-evidence/facts.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Cleanup
+        if: always()
+        run: rm -rf "$STUDY_ROOT"
