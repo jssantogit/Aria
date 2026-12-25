@@ -1,0 +1,31 @@
+name: Aria source adapter — VocaDB licensed direct genre metadata
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-vocadb.yml'
+      - 'scripts/aria_source_vocadb.py'
+      - 'scripts/test_aria_source_vocadb.py'
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_aria_source_vocadb.py -v
+      - name: Read bounded licensed metadata using documented API
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_source_vocadb.py --cache "$RUNNER_TEMP/vocadb-cache" --output "$RUNNER_TEMP/vocadb-native.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-vocadb-native
+          path: ${{ runner.temp }}/vocadb-native.json
+          retention-days: 14
+      - name: Clean temporary responses
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/vocadb-cache" "$RUNNER_TEMP/vocadb-native.json"
