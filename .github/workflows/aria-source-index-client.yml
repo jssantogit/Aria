@@ -1,0 +1,50 @@
+name: Aria source index — Android editorial consumer
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-index-client.yml'
+      - 'app/src/main/assets/aria-source-artists-v1.json'
+      - 'app/src/main/java/com/music/aria/ui/AriaSourceArtistIndex.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleMusicWebNativeCatalogSession.kt'
+      - 'app/src/test/java/com/music/aria/AriaSourceArtistIndexTest.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify bundled factual data matches the actual source compiler projection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-client"
+          mkdir "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51773444229" | jq -e '.head_sha=="0200d99824d36f82ceea58dc16a231b0342fe32b" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17844281016/zip" > "$root/projection.zip"
+          echo "6e9c754853f72ad7a41faaba57d4e6b02ff3b25d7e37d4ba0782e67ae55d309d  $root/projection.zip" | sha256sum --strict -c -
+          unzip -q "$root/projection.zip" -d "$root"
+          jq -cS '.artists' "$root/editorial-seed-v1.json" > "$root/expected.json"
+          jq -cS '.artists' app/src/main/assets/aria-source-artists-v1.json > "$root/actual.json"
+          cmp "$root/expected.json" "$root/actual.json"
+          jq -e 'length == 21' "$root/actual.json" >/dev/null
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and test source consumer and existing editorial contracts
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*AriaSourceArtistIndexTest' \
+            --tests '*AppleMusicWebNativeCatalogSessionTest' \
+            --tests '*AppleMusicWebEditorialGatewayTest' \
+            --tests '*AmsGenrePortraitIndexTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest'

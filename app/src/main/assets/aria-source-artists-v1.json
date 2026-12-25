@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "purpose": "bounded_editorial_hints_not_genre_admission",
+  "source_build": {
+    "run": 51773444229,
+    "head": "0200d99824d36f82ceea58dc16a231b0342fe32b",
+    "artifact": 17844281016,
+    "zip_sha256": "6e9c754853f72ad7a41faaba57d4e6b02ff3b25d7e37d4ba0782e67ae55d309d"
+  },
+  "artists": [
+    {
+      "route": "v-pop",
+      "id": "1089399411",
+      "name": "SOOBIN",
+      "qid": "Q30920769",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1171394480",
+      "name": "Mew Amazing",
+      "qid": "Q30919927",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1218813498",
+      "name": "SlimV",
+      "qid": "Q123999927",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1388753728",
+      "name": "Bùi Lan Hương",
+      "qid": "Q65172216",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1419991735",
+      "name": "Lime",
+      "qid": "Q90550847",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1483574844",
+      "name": "Quang Hùng MasterD",
+      "qid": "Q121816277",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1504096407",
+      "name": "Pháo",
+      "qid": "Q107636952",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1571539277",
+      "name": "LYHAN",
+      "qid": "Q138341222",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1628610381",
+      "name": "Mỹ Mỹ",
+      "qid": "Q137785855",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1644287041",
+      "name": "2pillz",
+      "qid": "Q130287606",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1644583123",
+      "name": "LAMOON",
+      "qid": "Q137669833",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1772815205",
+      "name": "Gà Loading",
+      "qid": "Q134613225",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "1782480092",
+      "name": "Ánh Sáng AZA",
+      "qid": "Q138007344",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "321689479",
+      "name": "Thanh Ngọc",
+      "qid": "Q10824850",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "321704711",
+      "name": "Bích Phương",
+      "qid": "Q26921037",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "321717026",
+      "name": "Mắt Ngọc",
+      "qid": "Q10796554",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "400263502",
+      "name": "Suboi",
+      "qid": "Q16233605",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "450774702",
+      "name": "Hồ Quang Hiếu",
+      "qid": "Q10771988",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "6775256444",
+      "name": "TIEP.",
+      "qid": "Q140903756",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "791122930",
+      "name": "Touliver",
+      "qid": "Q109431360",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    },
+    {
+      "route": "v-pop",
+      "id": "874806604",
+      "name": "Vũ Cát Tường",
+      "qid": "Q19967427",
+      "storefront": "br",
+      "tier": "artist_context_review",
+      "artwork_declared": true
+    }
+  ]
+}

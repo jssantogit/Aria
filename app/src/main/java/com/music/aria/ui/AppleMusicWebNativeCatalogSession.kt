@@ -977,6 +977,10 @@ internal class AppleMusicWebNativeCatalogSession(
     private val currentGate: () -> ProviderPolicyGate?,
     private val createGateway: (ProviderPolicyGate) -> AppleMusicWebEditorialGateway,
 ) {
+    private var loadSourceArtists: () -> List<AriaSourceArtistSeed> = { emptyList() }
+    private val sourceArtistSeeds by lazy {
+        runCatching(loadSourceArtists).getOrDefault(emptyList())
+    }
     private val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
     private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY
     private var owner: ProviderPolicyGate? = null
@@ -1027,7 +1031,22 @@ internal class AppleMusicWebNativeCatalogSession(
                 ),
             )
         },
-    )
+    ) {
+        loadSourceArtists = {
+            context.applicationContext.assets.open("aria-source-artists-v1.json")
+                .bufferedReader(Charsets.UTF_8).use { reader ->
+                    val buf = CharArray(8192)
+                    val raw = StringBuilder()
+                    while (true) {
+                        val n = reader.read(buf)
+                        if (n < 0) break
+                        if (raw.length + n > 512_000) return@use emptyList<AriaSourceArtistSeed>()
+                        raw.append(buf,0,n)
+                    }
+                    parseAriaSourceArtistSeeds(raw.toString())
+                }
+        }
+    }
 
     @Synchronized
     private fun gateway(gate: ProviderPolicyGate): AppleMusicWebEditorialGateway {
@@ -1077,6 +1096,24 @@ internal class AppleMusicWebNativeCatalogSession(
     ): ProviderCallResult<AmsCategoryArtwork?> =
         admitted(editorial) { gateway ->
             val market = "br"
+            if (AppleMusicWebKind.ARTIST in kinds) {
+                val candidates=ariaSourceArtistCandidates(sourceArtistSeeds,category.tag,market).take(3)
+                if(candidates.isNotEmpty()){
+                    when(val read=gateway.linkedArtistMetadata(candidates.map{it.id},market)){
+                        ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                        ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                        is ProviderCallResult.Failed->{
+                            if((read.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted read
+                        }
+                        is ProviderCallResult.Success->{
+                            val rows=(read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                            ariaSourceArtistShelf(candidates,rows,market)?.items?.firstNotNullOfOrNull{it.thumbnailUrl}?.let{
+                                return@admitted ProviderCallResult.Success(AmsCategoryArtwork(it,true))
+                            }
+                        }
+                    }
+                }
+            }
             val query = when (category.tag) {
                 "rnb" -> "R&B"
                 "classical" -> "Classical"
@@ -1448,7 +1485,56 @@ internal class AppleMusicWebNativeCatalogSession(
     /** Track evidence supplements curators and also works without a curator.
      * Search permission is independent and optional; never promote a search
      * keyword, broad parent label or foreign storefront into a style match. */
+    /** The source index is local. Only the existing Apple provider hydrates
+     * known artist IDs in one bounded metadata batch; no specialist endpoint
+     * is called and no artist context becomes recording genre membership. */
     suspend fun genre(tag: String, storefront: String, refresh: Boolean = false):
+        ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
+        val initial = withContext(Dispatchers.IO) {
+            ariaSourceArtistCandidates(sourceArtistSeeds,tag,storefront)
+        }
+        if(initial.isEmpty())return providerGenre(tag,storefront,refresh)
+        val gate=currentGate()?:return ProviderCallResult.Denied
+        val ticket=gate.open(editorial,provider)?:return ProviderCallResult.Denied
+        fun current()=currentGate()===gate && gate.accept(ticket)
+        val existing=providerGenre(tag,storefront,refresh)
+        if(!current() || existing==ProviderCallResult.Stale)return ProviderCallResult.Stale
+        if(existing==ProviderCallResult.Denied)return existing
+        if(existing is ProviderCallResult.Failed &&
+            (existing.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return existing
+        val outcome=(existing as? ProviderCallResult.Success)?.value
+        val page=when(outcome){
+            is AppleMusicWebOutcome.Complete->outcome.value
+            is AppleMusicWebOutcome.Partial->outcome.value
+            else->AmsEditorialPage(emptyList())
+        }
+        val excluded=(page.shelves.flatMap{it.items}.mapNotNull{it.browseId}+page.rejectedIds)
+            .mapNotNull{AppleMusicWebNativeRoute.parse(it)?.takeIf{r->r.kind==AppleMusicWebKind.ARTIST && r.storefront==storefront}?.id}.toSet()
+        val candidates=withContext(Dispatchers.IO){ariaSourceArtistCandidates(sourceArtistSeeds,tag,storefront,excluded)}
+        if(candidates.isEmpty())return existing
+        val supplement=admitted(editorial){gateway->
+            when(val read=gateway.linkedArtistMetadata(candidates.map{it.id},storefront)){
+                is ProviderCallResult.Success->{
+                    val rows=(read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                    ProviderCallResult.Success(ariaSourceArtistShelf(candidates,rows,storefront))
+                }
+                is ProviderCallResult.Failed->read
+                ProviderCallResult.Denied->ProviderCallResult.Denied
+                ProviderCallResult.Stale->ProviderCallResult.Stale
+            }
+        }
+        if(!current() || supplement==ProviderCallResult.Stale)return ProviderCallResult.Stale
+        if(supplement==ProviderCallResult.Denied)return ProviderCallResult.Denied
+        val shelf=(supplement as? ProviderCallResult.Success)?.value?:return existing
+        val merged=withAriaSourceArtists(page,shelf)
+        return ProviderCallResult.Success(when(outcome){
+            is AppleMusicWebOutcome.Complete->AppleMusicWebOutcome.Complete(merged)
+            is AppleMusicWebOutcome.Partial->AppleMusicWebOutcome.Partial(merged,outcome.reason)
+            else->AppleMusicWebOutcome.Partial(merged,AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
+        })
+    }
+
+    private suspend fun providerGenre(tag: String, storefront: String, refresh: Boolean = false):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
         com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)?.let { id ->
             return nativeGenreLanding(id, storefront)
