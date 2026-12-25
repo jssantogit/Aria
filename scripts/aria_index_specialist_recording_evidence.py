@@ -47,7 +47,7 @@ def positive(entity, kind):
 def official_groups(rec):
     return sorted({r["release-group"]["id"] for r in rec.get("releases",[]) if
                    str(r.get("status")).lower()=="official" and
-                   mbid((r.get("release-group") or {}).get("id"))}
+                   mbid((r.get("release-group") or {}).get("id"))})
 
 
 def confirm_genres(rec, groups, known_tags):
