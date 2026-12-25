@@ -171,7 +171,7 @@ class AriaAmsDiscographyCoverageLiveTest {
                         put("cursor",cursor.orEmpty());put("next_cursor",if(fullyParsed)next.orEmpty() else cursor.orEmpty())
                         put("page_accepted",fullyParsed);put("complete",fullyParsed&&!page.hasMore&&next==null)
                         put("album_ids",JsonArray(valid.map{JsonPrimitive(it.id)}))
-                        put("observed_artist_routes",sourceHints[seed.str("mbid")]?.arr("routes")?:JsonArray(emptyList()))
+                        put("observed_artist_routes",JsonArray(sourceHints[seed.str("mbid")]?.arr("routes").orEmpty()))
                     }
                     pages+=receipt;readState[stateKey]=receipt
                     if(calls%20==0)save()
