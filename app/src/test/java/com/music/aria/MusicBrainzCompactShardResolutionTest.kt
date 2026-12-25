@@ -40,6 +40,33 @@ class MusicBrainzCompactShardResolutionTest {
         lookup(candidates.single { it.recordingMbid == mbid })
     }
 
+    @Test fun approvedSupplementRunsAfterLegacyAndNeverLooksUpUnsignedCandidates() = runBlocking {
+        val attempted = mutableListOf<UUID>()
+        val result = resolveMusicBrainzCompactShard(verified(), 3, 5, 3600,
+            { snapshot + 60 }, { true }, supplementalRecordingMbids = setOf(id(2), id(5), id(77))) { mbid ->
+            attempted += mbid
+            observed(rows.single { it.recordingMbid == mbid })
+        }
+        assertEquals(listOf(id(1), id(3), id(4), id(2), id(5)), attempted)
+        assertEquals(resolve().candidates, result.candidates.take(3))
+        assertEquals(setOf(id(2), id(5)), result.supplementalRecordingMbids)
+        assertEquals(5, result.attemptedLookups)
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, result.status)
+    }
+
+    @Test fun supplementSharesBudgetAndRejectsUnverifiedRecording() = runBlocking {
+        val result = resolveMusicBrainzCompactShard(verified(), 3, 4, 3600,
+            { snapshot + 60 }, { true }, supplementalRecordingMbids = setOf(id(2), id(5))) { mbid ->
+            val chosen = rows.single { it.recordingMbid == mbid }
+            if (mbid == id(2)) MusicBrainzShardLookup.Observed(proof(chosen).copy(isVideo = true))
+            else observed(chosen)
+        }
+        assertEquals(resolve().candidates, result.candidates)
+        assertEquals(1, result.rejectedEvidence)
+        assertEquals(4, result.attemptedLookups)
+        assertTrue(result.supplementalRecordingMbids.isEmpty())
+    }
+
     @Test fun exactOfficialReleaseGroupIdentityIsRequiredForEveryAcceptedCandidate() = runBlocking {
         val candidate=rows.first()
         val invalid=listOf(

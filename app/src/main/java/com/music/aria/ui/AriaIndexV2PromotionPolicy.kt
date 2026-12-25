@@ -6,8 +6,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import java.util.UUID
+import com.music.aria.ui.screens.CanonicalCatalogSearchRow
+import com.music.aria.ui.screens.CanonicalSearchKind
+import com.music.aria.data.catalog.metadata.normalizedRecordingIsrc
 
 /**
  * Index V2 admission reads the promotion record. The 2026-12-24 decision
@@ -20,6 +23,10 @@ internal data class AriaIndexV2PromotionEntry(
     val mbid: String,
     val identityStatus: String,
     val semanticVerdict: String,
+    val proof: String,
+    val amsId: String,
+    val amsIsrc: String,
+    val recordingGenres: Set<String>,
 )
 
 internal data class AriaIndexV2PromotionRecord(
@@ -29,13 +36,18 @@ internal data class AriaIndexV2PromotionRecord(
 
 private val strongIdentity = setOf("AMS_ISRC_MATCH", "AMS_EXPLICIT_LINK_MATCH")
 
-internal fun currentAriaIndexV2Promotion(): AriaIndexV2PromotionRecord =
-    parseAriaIndexV2Promotion(ARIA_INDEX_V2_PROMOTION_JSON)
+private val bundledPromotion by lazy {
+    runCatching { parseAriaIndexV2Promotion(ARIA_INDEX_V2_PROMOTION_JSON) }
+        .getOrElse { AriaIndexV2PromotionRecord(false, emptyList()) }
+}
+
+internal fun currentAriaIndexV2Promotion(): AriaIndexV2PromotionRecord = bundledPromotion
 
 internal fun parseAriaIndexV2Promotion(json: String): AriaIndexV2PromotionRecord {
     val root = Json.parseToJsonElement(json).jsonObject
     require(root.string("schema") == "aria-index-v2-promotion-v1")
-    val enabled = (root["enabled"] as? JsonPrimitive)?.booleanOrNull == true
+    val enabled = (root["enabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+        ?: error("Invalid promotion switch")
     val promoted = (root["promoted"] as? JsonArray).orEmpty().map { element ->
         val row = element.jsonObject
         AriaIndexV2PromotionEntry(
@@ -44,16 +56,28 @@ internal fun parseAriaIndexV2Promotion(json: String): AriaIndexV2PromotionRecord
             mbid = row.string("mbid").orEmpty(),
             identityStatus = row.string("identity_status").orEmpty(),
             semanticVerdict = row.string("semantic_verdict").orEmpty(),
+            proof = row.string("proof").orEmpty(),
+            amsId = row.string("ams_id").orEmpty(),
+            amsIsrc = row.string("ams_isrc").orEmpty(),
+            recordingGenres = (row["recording_genres"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull }.toSet(),
         )
     }
     if (enabled) {
+        require(root.string("source_run") == "51521921283" && root.string("snapshot") == "20261216-002810")
         require(promoted.size == 11)
         require(promoted.all {
             it.route == "v-pop" && it.tier == "A" &&
                 it.identityStatus in strongIdentity && it.semanticVerdict == "YES" &&
-                it.mbid.isNotBlank()
+                canonicalPromotionMbid(it.mbid) != null && it.amsId.matches(Regex("[0-9]{1,20}")) &&
+                "v-pop" in it.recordingGenres && when (it.identityStatus) {
+                    "AMS_ISRC_MATCH" -> it.proof == "isrc" && normalizedRecordingIsrc(it.amsIsrc) != null
+                    "AMS_EXPLICIT_LINK_MATCH" -> it.proof == "apple_link"
+                    else -> false
+                }
         })
         require(promoted.map { it.mbid }.toSet().size == 11)
+        require(promoted.map { it.amsId }.toSet().size == 11)
     }
     return AriaIndexV2PromotionRecord(enabled, promoted)
 }
@@ -67,17 +91,32 @@ internal fun ariaIndexV2Promoted(
     it.route == route && it.tier == tier && it.mbid == mbid
 }
 
-/** V-pop Index V2 rows must be on the promotion allowlist. Other routes stay
- * on their current path and are not newly promoted by this record. */
-internal fun ariaIndexV2AdmitRows(
+/** Supplement only this exact authorized slice. The signed shard and live proof
+ * still decide membership, freshness, and actions. A study record is not a
+ * replacement for the existing community catalog or an AMS playback grant. */
+internal fun ariaIndexV2SupplementalMbids(
     route: String,
-    rows: List<com.music.aria.ui.screens.CanonicalCatalogSearchRow>,
+    exactTag: String,
+    record: AriaIndexV2PromotionRecord = currentAriaIndexV2Promotion(),
+): Set<UUID> = if (record.enabled && route == "v-pop" && exactTag == "v-pop") {
+    record.promoted.filter { it.route == route && it.tier == "A" }
+        .mapNotNull { canonicalPromotionMbid(it.mbid) }.toSet()
+} else emptySet()
+
+internal fun ariaIndexV2SupplementRows(
+    route: String,
+    rows: List<CanonicalCatalogSearchRow>,
     record: AriaIndexV2PromotionRecord,
-): List<com.music.aria.ui.screens.CanonicalCatalogSearchRow> {
-    if (route != "v-pop") return rows
-    if (!record.enabled) return emptyList()
-    val allowed = record.promoted.filter { it.route == "v-pop" && it.tier == "A" }.map { it.mbid }.toSet()
-    return rows.filter { it.musicBrainzId in allowed }
+): List<CanonicalCatalogSearchRow> {
+    val allowed = ariaIndexV2SupplementalMbids(route, route, record).map(UUID::toString).toSet()
+    return rows.filter {
+        it.kind == CanonicalSearchKind.RECORDING && it.musicBrainzId in allowed
+    }.distinctBy { it.musicBrainzId }
 }
 
-private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun canonicalPromotionMbid(value: String): UUID? = runCatching {
+    UUID.fromString(value).takeIf { it != UUID(0, 0) && it.toString() == value }
+}.getOrNull()
+
+private fun JsonObject.string(key: String) =
+    (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

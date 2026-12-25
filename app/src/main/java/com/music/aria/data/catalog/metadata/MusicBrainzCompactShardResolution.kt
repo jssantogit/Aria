@@ -57,6 +57,7 @@ internal data class MusicBrainzShardResolution(
     val unavailableLookups: Int,
     val rejectedEvidence: Int,
     val minimumDistinctArtists: Int = 0,
+    val supplementalRecordingMbids: Set<UUID> = emptySet(),
 ) {
     val distinctArtistCount: Int
         get() = candidates.asSequence().flatMap { it.candidate.orderedArtistMbids.asSequence() }.toSet().size
@@ -87,6 +88,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
     clock: () -> Long,
     isAuthorized: () -> Boolean,
     onProgress: (suspend (MusicBrainzShardResolution) -> Unit)? = null,
+    supplementalRecordingMbids: Set<UUID> = emptySet(),
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
 ): MusicBrainzShardResolution {
     val shard = verified.shard
@@ -103,6 +105,11 @@ internal suspend fun resolveMusicBrainzCompactShard(
     var attempted = 0
     var unavailable = 0
     var rejected = 0
+    val supplementalAccepted = mutableSetOf<UUID>()
+    var supplementalAttempts = 0
+    // Keep the legacy quota and lookups first. Additional approved candidates
+    // must already be members of this signed shard and use remaining budget.
+    val supplementalLimit = minOf(8, 24 - limit)
     fun accessFailure(now: Long): MusicBrainzShardResolutionStatus? {
         if (!isAuthorized()) return MusicBrainzShardResolutionStatus.NOT_AUTHORIZED
         val snapshot = shard.descriptor.snapshotEpochSeconds
@@ -118,7 +125,12 @@ internal suspend fun resolveMusicBrainzCompactShard(
         return MusicBrainzShardResolution(status, emptyList(), attempted, unavailable, rejected, diversityFloor)
     }
 
-    while (accepted.size < limit && remaining.isNotEmpty() && attempted < maxLookups) {
+    fun canSupplement() = supplementalAttempts < supplementalLimit &&
+        remaining.any { it.recordingMbid in supplementalRecordingMbids }
+
+    while (remaining.isNotEmpty() && attempted < maxLookups &&
+        (accepted.size < limit || canSupplement())
+    ) {
         accessFailure(clock())?.let { return blocked(it) }
         // Until the eight-artist floor is reached, choose the highest-vote
         // candidate that adds at least one new credited artist. This may step
@@ -129,12 +141,16 @@ internal suspend fun resolveMusicBrainzCompactShard(
             .thenBy { acceptedLeadCounts[it.orderedArtistMbids.first()] ?: 0 }
             .thenByDescending { row -> row.orderedArtistMbids.distinct().count { it !in seenArtists } }
             .thenBy { it.recordingMbid.toString() }
+        val supplementing = accepted.size >= limit
+        val pool = if (supplementing) remaining.filter { it.recordingMbid in supplementalRecordingMbids }
+            else remaining
         val diversityCandidates = if (seenArtists.size < diversityFloor)
-            remaining.filter { candidate -> candidate.orderedArtistMbids.any { it !in seenArtists } }
+            pool.filter { candidate -> candidate.orderedArtistMbids.any { it !in seenArtists } }
         else emptyList()
-        val chosen = (diversityCandidates.ifEmpty { remaining }).minWithOrNull(voteOrder) ?: break
+        val chosen = (diversityCandidates.ifEmpty { pool }).minWithOrNull(voteOrder) ?: break
         remaining.remove(chosen)
         attempted++
+        if (supplementing) supplementalAttempts++
         // Cancellation and unexpected adapter exceptions propagate. Only an
         // explicitly classified upstream failure is treated as unavailable.
         val observation = lookup(chosen.recordingMbid)
@@ -187,21 +203,25 @@ internal suspend fun resolveMusicBrainzCompactShard(
                     observedAt, acceptedReleaseGroup, acceptedReleaseGroupType,
                     p.recordingDurationMs, p.recordingIsrc,
                 )
+                if (supplementing) supplementalAccepted += chosen.recordingMbid
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
                 seenArtists.addAll(chosen.orderedArtistMbids)
-                if (accepted.size < limit && onProgress != null) {
+                if ((accepted.size < limit || (attempted < maxLookups && canSupplement())) &&
+                    onProgress != null
+                ) {
                     accessFailure(clock())?.let { return blocked(it) }
                     onProgress(MusicBrainzShardResolution(MusicBrainzShardResolutionStatus.IN_PROGRESS,
-                        accepted.toList(), attempted, unavailable, rejected, diversityFloor))
+                        accepted.toList(), attempted, unavailable, rejected, diversityFloor,
+                        supplementalAccepted.toSet()))
                 }
             }
         }
     }
     accessFailure(clock())?.let { return blocked(it) }
     val status = when {
-        accepted.size == limit && unavailable > 0 -> MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS
-        accepted.size == limit -> MusicBrainzShardResolutionStatus.TARGET_REACHED
+        accepted.size >= limit && unavailable > 0 -> MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS
+        accepted.size >= limit -> MusicBrainzShardResolutionStatus.TARGET_REACHED
         unavailable > 0 -> MusicBrainzShardResolutionStatus.PARTIAL_SOURCE
         remaining.isNotEmpty() -> MusicBrainzShardResolutionStatus.LOOKUP_BUDGET_EXHAUSTED
         else -> MusicBrainzShardResolutionStatus.CANDIDATES_EXHAUSTED
@@ -211,5 +231,6 @@ internal suspend fun resolveMusicBrainzCompactShard(
         "distinctArtists" to seenArtists.size,"artistFloor" to diversityFloor,
         "artistFloorReached" to if (seenArtists.size >= diversityFloor) 1 else 0,
     ))
-    return MusicBrainzShardResolution(status, accepted.toList(), attempted, unavailable, rejected, diversityFloor)
+    return MusicBrainzShardResolution(status, accepted.toList(), attempted, unavailable, rejected, diversityFloor,
+        supplementalAccepted.toSet())
 }
