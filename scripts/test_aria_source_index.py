@@ -30,6 +30,23 @@ class SourceIndexTests(unittest.TestCase):
             report={"identity_edges":1,"sources_with_edges":1,"edge_sha256":digest(p),"by_source":{"test":{"artist_edges":1}}}
             self.assertEqual(self.b.census(p,report),1)
             with self.assertRaises(ValueError):self.b.census(p,{**report,"edge_sha256":"0"*64})
+    def test_native_vocadb_evidence_separate_from_mb_and_provider(self):
+        from aria_source_vocadb import parse_song,DOC
+        registry={"schema":1,"sources":[{**R["sources"][0],"id":"vocadb","mode":"licensed_metadata"}]}
+        with sqlite3.connect(":memory:") as db:
+            b=Builder(db,registry)
+            tag={"id":42,"name":"rock","categoryName":"Genres"}
+            song={"id":123,"name":"Example","artistString":"Artist","songType":"Original","tags":[{"tag":tag,"count":2}]}
+            row=parse_song(song,tag)
+            evidence={"schema":1,"source":"vocadb","scope":"direct_native_genre_candidates_not_mb_apple_or_playback","license_url":DOC,"rows":[row],"summary":{"native_genre_pairs":1,"native_recordings":1}}
+            self.assertEqual(b.native_vocadb(evidence),1)
+            summary=b.finalize()
+            self.assertEqual(summary["native_genre_pairs"],1)
+            self.assertEqual(summary["native_recordings"],1)
+            self.assertEqual(summary["sources_with_candidate_claims"],1)
+            self.assertEqual(summary["sources_with_usable_identity"],0)
+            self.assertEqual(summary["genre_claims"],0)
+            self.assertEqual(summary["provider_bridges"],0)
     def test_candidate_and_provider_id_namespaces(self):
         self.b.observe("v-pop","artist","123","br","metadata")
         self.b.observe("v-pop","recording","123","vn","metadata")

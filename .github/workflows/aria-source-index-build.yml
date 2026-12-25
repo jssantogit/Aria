@@ -35,7 +35,7 @@ jobs:
             unzip -q "$root/$name.zip" -d "$root/$name"
             rm "$root/$name.zip"
           done <<'ARTIFACTS'
-          51717563988 0b317de1b5d435543b26f3a5dec8f8bf49fce893 17823236542 506fece305c0cdfb6528311aef00bd52e04c3bf347d9c57002c80b4a28f4f6d8 census
+          51773999016 ce3ef1bb8fe865954f12803b328aa65725828daa 17845209199 076c8d56418d3d477c80db3fa704053e43e9efafffa75bc92efc5be46bddbd1c census
           51722291136 02abf92451301b19e1d3d39ff5946e2151f7a0f5 17823591850 84874f8030a83161502fbe9368722a20ff0d0e9c12393fdf3716f29ebdec6f8b overlap
           51722494160 90a8b834d3320aee9a51c6325ece60cccdd85cbf 17822639867 7e51f1b906ecf36ea9e5aff05e27dfac068bf821e60ccbb8975bb658107aabf9 gap
           51724552306 3323e16c9e0ae5047487bff73ae88be84a385033 17824841998 ac0bcd26734689983b051b7e6dc43e36c6f10c05c92489d5eed7e3cd94724158 gap16
@@ -44,6 +44,7 @@ jobs:
           51732844905 38eccabc33df3b8447e0e751885d9be87c0c060f 17828730221 7540edcdf976c2abc54e21b5cfe55d525d0f262f2eb2ec06d3e6bd32cbf406ec facts
           51722814754 977fb862a85ee903c401bf9cf777fcb4b7f7458c 17824751295 b1e26a5fe84e9b2162c10b3099be92f8c208afde9e3300b2dbe81b544fe21ed0 specialist
           51722814754 977fb862a85ee903c401bf9cf777fcb4b7f7458c 17824816586 aa3a046495f687a570ad3ab249186f5d35785e0994b0bc473dee975748f4b6f1 ams
+          51776923588 bab3efac326e9bd621e21a3b66cd3e48e73ceec3 17845083375 9424ea4189309a7056ae921e3d0c7ceedc7e79e4adef033ed5dbd61925c587d6 vocadb
           ARTIFACTS
       - name: Compile source graph, regional candidate queue, exact identity bridges and bounded editorial projection
         run: |
@@ -54,13 +55,15 @@ jobs:
             --census "$root/census/specialist-crosslinks.jsonl.gz" --census-report "$root/census/specialist-crosslinks-report.json" \
             --overlap "$root/overlap/overlap.json" --gap "$root/gap/gap.json" --gap16 "$root/gap16/gap16.json" \
             --graph "$root/graph/jpop-replay.json" --pop "$root/pop/classification.json" --facts "$root/facts/facts.json" \
-            --specialist "$root/specialist/report.json" --ams "$root/ams/ams-report.json" --output "$root/output" | tee -a "$GITHUB_STEP_SUMMARY"
+            --specialist "$root/specialist/report.json" --ams "$root/ams/ams-report.json" --vocadb "$root/vocadb/vocadb-native.json" --output "$root/output" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Exercise actual read-only query interface and verify output hashes
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/aria-source-build/output"
           python3 scripts/aria_source_index.py query --database "$root/source-index.sqlite" --source progarchives --limit 5 | jq -e 'length == 5' >/dev/null
           python3 scripts/aria_source_index.py query --database "$root/source-index.sqlite" --route v-pop --limit 5 | jq -e 'length == 5 and all(.[]; .admission=="candidate_only")' >/dev/null
+          python3 scripts/aria_source_index.py query --database "$root/source-index.sqlite" --native-source vocadb --limit 5 | jq -e 'length == 5 and all(.[]; .namespace=="vocadb" and .admission=="source_native_review_only")' >/dev/null
+          jq -e '.summary.native_recordings==221 and .summary.native_genre_pairs==240' "$root/manifest.json" >/dev/null
           cd "$root"
           printf '%s  source-index.sqlite\n' "$(jq -r '.database_sha256' manifest.json)" | sha256sum -c -
           printf '%s  editorial-seed-v1.json\n' "$(jq -r '.portable_sha256' manifest.json)" | sha256sum -c -

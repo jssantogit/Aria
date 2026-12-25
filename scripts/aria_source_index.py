@@ -29,6 +29,7 @@ CREATE TABLE observed(route TEXT NOT NULL,kind TEXT NOT NULL,namespace TEXT NOT 
  PRIMARY KEY(route,kind,namespace,native_id,storefront,origin)) WITHOUT ROWID;
 CREATE TABLE proof(route TEXT NOT NULL,kind TEXT NOT NULL,namespace TEXT NOT NULL,native_id TEXT NOT NULL,tier TEXT NOT NULL,origin TEXT NOT NULL,reference TEXT NOT NULL,
  PRIMARY KEY(route,kind,namespace,native_id,tier,origin,reference)) WITHOUT ROWID;
+CREATE TABLE native_source_genre(source TEXT NOT NULL,kind TEXT NOT NULL,native_id TEXT NOT NULL,tag TEXT NOT NULL,title TEXT NOT NULL,credit TEXT NOT NULL,duration_seconds INTEGER,tag_id TEXT NOT NULL,tag_count INTEGER NOT NULL,source_url TEXT NOT NULL,license_url TEXT NOT NULL,PRIMARY KEY(source,kind,native_id,tag),FOREIGN KEY(source) REFERENCES source(id)) WITHOUT ROWID;
 CREATE TABLE bridge(kind TEXT NOT NULL,mbid BLOB NOT NULL,apple_id TEXT NOT NULL,storefront TEXT NOT NULL,proof TEXT NOT NULL,
  PRIMARY KEY(kind,mbid,apple_id,storefront,proof)) WITHOUT ROWID;
 """
@@ -180,6 +181,13 @@ class Builder:
                     strict.append({"exact_tag":route,"mbid":r["mbid"],"apple_ids_br":r["apple_ids_by_store"]["br"],"sources":r["sources"],"tier":"strict_review_not_promotion"})
         return {"schema":1,"purpose":"bounded_editorial_hints_not_genre_admission",
                 "artists":sorted(artist_seed,key=lambda a:a["id"]),"strict_recording_review":strict}
+    def native_vocadb(self, report):
+        from aria_source_vocadb import import_vocadb
+        require("vocadb" in self.sources and "recording" in self.sources["vocadb"]["scope"], "VocaDB registry scope")
+        n=import_vocadb(self.db,report)
+        distinct=self.db.execute("SELECT COUNT(DISTINCT native_id) FROM native_source_genre WHERE source='vocadb' AND kind='recording'").fetchone()[0]
+        require(n==report["summary"]["native_genre_pairs"] and distinct==report["summary"]["native_recordings"],"VocaDB receipt count mismatch")
+        return n
     def finalize(self):
         self.db.execute("CREATE INDEX edge_id ON edge(kind,mbid,source)")
         self.db.execute("CREATE INDEX edge_external ON edge(source,kind,external_id,mbid)")
@@ -189,10 +197,14 @@ class Builder:
         self.db.execute("CREATE INDEX genre_native ON genre_claim(kind,namespace,native_id,route)")
         counts={s:n for s,n in self.db.execute("SELECT source,COUNT(*) FROM usable_edge GROUP BY source")}
         source_claim_counts=dict(self.db.execute("SELECT source,COUNT(*) FROM source_claim GROUP BY source"))
-        summary={"registry_sources":len(self.sources),"sources_with_usable_identity":len(counts),"identity_edges_total":self.db.execute("SELECT COUNT(*) FROM edge").fetchone()[0],
+        native_counts=dict(self.db.execute("SELECT source,COUNT(*) FROM native_source_genre GROUP BY source"))
+        summary={"native_genre_pairs":sum(native_counts.values()),
+                 "native_recordings":self.db.execute("SELECT COUNT(*) FROM (SELECT source,native_id FROM native_source_genre WHERE kind='recording' GROUP BY source,native_id)").fetchone()[0],
+                 "sources_with_native_genre":len(native_counts),
+                 "registry_sources":len(self.sources),"sources_with_usable_identity":len(counts),"identity_edges_total":self.db.execute("SELECT COUNT(*) FROM edge").fetchone()[0],
                  "identity_edges_usable":sum(counts.values()),"external_id_collisions":self.db.execute("SELECT COUNT(*) FROM collision").fetchone()[0],
-                 "sources_with_candidate_claims":len(set(counts)|set(source_claim_counts)),
-                 "source_counts":{s:{"usable_edges":counts.get(s,0),"unverified_claims":source_claim_counts.get(s,0),"mode":self.sources[s]["mode"]} for s in sorted(self.sources)},
+                 "sources_with_candidate_claims":len(set(counts)|set(source_claim_counts)|set(native_counts)),
+                 "source_counts":{s:{"usable_edges":counts.get(s,0),"unverified_claims":source_claim_counts.get(s,0),"native_genre_pairs":native_counts.get(s,0),"mode":self.sources[s]["mode"]} for s in sorted(self.sources)},
                  "genre_claims":self.db.execute("SELECT COUNT(*) FROM genre_claim").fetchone()[0],
                  "genre_types":dict(self.db.execute("SELECT kind,COUNT(*) FROM genre_claim GROUP BY kind")),
                  "proof_tiers":dict(self.db.execute("SELECT tier,COUNT(*) FROM proof GROUP BY tier")),
@@ -213,6 +225,7 @@ def build(a):
         n=b.census(a.census,r)
         b.supplemental(overlap,read(a.gap),read(a.gap16),graph);b.genre_graph(graph)
         portable=b.verified(pop,facts,specialist,read(a.ams))
+        if a.vocadb:b.native_vocadb(read(a.vocadb))
         summary=b.finalize();summary["census_rows"]=n
         manifest={"schema":VERSION,"base":graph["baseline"],"census_snapshot":r["snapshot"],"scope":"identity_source_and_typed_candidate_index","summary":summary}
         db.execute("INSERT INTO meta VALUES(?,?)",("manifest",json.dumps(manifest,sort_keys=True)))
@@ -237,16 +250,20 @@ def query(a):
         if a.source:
             rows=db.execute("SELECT kind,hex(mbid),external_id,origin FROM usable_edge WHERE source=? ORDER BY kind,mbid,link_hash LIMIT ?",(a.source,a.limit))
             result=[{"entity":k,"mbid":str(UUID(hex=g)),"source_id":e or None,"origin":o} for k,g,e,o in rows]
+        elif a.native_source:
+            rows=db.execute("SELECT kind,native_id,tag,title,credit,duration_seconds,tag_count,source_url,license_url FROM native_source_genre WHERE source=? ORDER BY kind,native_id,tag LIMIT ?",(a.native_source,a.limit))
+            result=[{"kind":k,"namespace":a.native_source,"id":i,"tag":t,"title":name,"credit":c,"duration_seconds":sec,"tag_count":votes,"source_url":url,"license_url":license_url,"admission":"source_native_review_only"} for k,i,t,name,c,sec,votes,url,license_url in rows]
         elif a.route:
             rows=db.execute("SELECT kind,namespace,native_id,qid,origin FROM genre_claim WHERE route=? ORDER BY kind,namespace,native_id LIMIT ?",(a.route,a.limit))
             result=[{"kind":k,"namespace":n,"id":i,"qid":q,"origin":o,"admission":"candidate_only"} for k,n,i,q,o in rows]
-        else:raise ValueError("query source or route required")
+        else:raise ValueError("query source, native source or route required")
         print(json.dumps(result,ensure_ascii=False,indent=2))
     finally:db.close()
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest="mode",required=True)
     b=sub.add_parser("build")
     for x in ("registry","census","census-report","overlap","gap","gap16","graph","pop","facts","specialist","ams","output"):b.add_argument("--"+x,type=Path,required=True)
-    q=sub.add_parser("query");q.add_argument("--database",type=Path,required=True);group=q.add_mutually_exclusive_group(required=True);group.add_argument("--source");group.add_argument("--route");q.add_argument("--limit",type=int,default=50)
+    b.add_argument("--vocadb",type=Path)
+    q=sub.add_parser("query");q.add_argument("--database",type=Path,required=True);group=q.add_mutually_exclusive_group(required=True);group.add_argument("--source");group.add_argument("--route");group.add_argument("--native-source");q.add_argument("--limit",type=int,default=50)
     a=p.parse_args();(build if a.mode=="build" else query)(a)
 if __name__=="__main__":main()
