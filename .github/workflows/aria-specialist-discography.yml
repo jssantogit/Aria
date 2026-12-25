@@ -1,0 +1,65 @@
+name: Aria specialist discography breadth
+on:
+  push:
+    branches: [study/aria-specialist-discography-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-discography.yml'
+      - 'scripts/aria_index_specialist_discography.py'
+      - 'app/src/test/java/com/music/aria/AriaSpecialistDiscographyLiveTest.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Replay exact artist verification and prepare Jazz group links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/specialist-discography"
+          mkdir -p "$root"
+          fetch() {
+            local id="$1" sum="$2" dir="$3"
+            mkdir -p "$root/$dir"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "$root/$dir.zip"
+            echo "$sum  $root/$dir.zip" | sha256sum --strict -c -
+            unzip -q "$root/$dir.zip" -d "$root/$dir"
+          }
+          fetch 17812121291 72d407521efcfc6dd513cc87a11fef8ddc527ad702393a3b1461a154b6c7481e pilot
+          fetch 17811777293 596b6726bd682630064e48000c049deb2b396728ec762338daa501bb2f2c0a93 verification
+          python3 scripts/aria_index_specialist_discography.py \
+            --hints "$root/verification/hints.json" --verification "$root/verification/verification.json" \
+            --pilot "$root/pilot/specialist-metadata.json" --cache "$root/mb-cache" \
+            --output "$root/seeds.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compile bounded metadata test
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugUnitTestKotlin
+      - name: Count editorial releases and top songs without downloading media
+        env:
+          ARIA_SPECIALIST_DISCOGRAPHY: '1'
+          ARIA_SPECIALIST_DISCO_INPUT: ${{ runner.temp }}/specialist-discography/seeds.json
+          ARIA_SPECIALIST_DISCO_OUTPUT: ${{ runner.temp }}/specialist-discography/result.json
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaSpecialistDiscographyLiveTest'
+          python3 -m json.tool "$ARIA_SPECIALIST_DISCO_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: specialist-discography
+          path: |
+            ${{ runner.temp }}/specialist-discography/seeds.json
+            ${{ runner.temp }}/specialist-discography/result.json
+          retention-days: 14
