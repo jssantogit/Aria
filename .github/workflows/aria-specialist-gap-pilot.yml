@@ -1,0 +1,32 @@
+name: Aria specialist gap identities (CC0 and open metadata)
+on:
+  push:
+    branches: [study/aria-specialist-dump-crosslinks-20261224]
+    paths:
+      - '.github/workflows/aria-specialist-gap-pilot.yml'
+      - 'scripts/aria_index_specialist_gap_pilot.py'
+      - 'scripts/test_aria_index_specialist_gap_pilot.py'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Namespace and scope contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_specialist_gap_pilot.py -v
+      - name: Bounded metadata checks with independent exact identity proof
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_specialist_gap_pilot.py --cache "$RUNNER_TEMP/gap-cache" --output "$RUNNER_TEMP/gap.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-specialist-gap-pilot
+          path: ${{ runner.temp }}/gap.json
+          retention-days: 14
+      - name: Clean temporary metadata
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gap-cache" "$RUNNER_TEMP/gap.json"
