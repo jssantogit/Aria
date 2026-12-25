@@ -43,6 +43,21 @@ def tag_key(s):return s.strip().lower() if isinstance(s,str) else ""
 def positive_id(v):return type(v) is int and 0<v<2**31
 def exact_tag(row,requested):
     return bool(row and positive_id(row.get("id")) and tag_key(row.get("name"))==requested and tag_key(row.get("categoryName")) in {"genre","genres"})
+def rejection_reason(row,tag):
+    if not positive_id(row.get("id")):return "invalid_id"
+    if row.get("songType")!="Original":return "type_not_original"
+    if row.get("deleted") is True or row.get("mergedTo"):return "deleted_or_merged"
+    tags=row.get("tags")
+    if not isinstance(tags,list):return "tags_not_list"
+    matching=[t for t in tags if isinstance(t,dict) and isinstance(t.get("tag"),dict) and t["tag"].get("id")==tag["id"]]
+    if len(matching)!=1:return "direct_tag_missing_or_ambiguous"
+    use=matching[0];count=use.get("count")
+    if type(count) is not int or count<1:return "usage_count_missing_or_nonpositive"
+    if not exact_tag(use["tag"],tag_key(tag["name"])):return "nested_tag_metadata_mismatch"
+    title=row.get("name");credit=row.get("artistString")
+    if not safe_text(title,240) or not title.strip():return "title_missing_or_invalid"
+    if not safe_text(credit,480) or not credit.strip():return "credit_missing_or_invalid"
+    return "accepted"
 def parse_song(row,tag):
     if not positive_id(row.get("id")) or row.get("songType")!="Original" or row.get("deleted") is True or row.get("mergedTo"):return None
     ids=[t for t in row.get("tags",[]) if isinstance(t,dict) and isinstance(t.get("tag"),dict) and t["tag"].get("id")==tag["id"]]
@@ -74,7 +89,8 @@ def run(client):
             outcomes[tag]={**info,"status":"invalid_or_unavailable"};continue
         ids=Counter(r.get("id") for r in src if isinstance(r,dict) and positive_id(r.get("id")))
         good=[hit for r in src if isinstance(r,dict) and positive_id(r.get("id")) and ids[r["id"]]==1 and (hit:=parse_song(r,t))]
-        rows+=good;outcomes[tag]={**info,"status":"observed","returned":len(src),"accepted":len(good),"tag_id":t["id"]}
+        reasons=Counter(rejection_reason(r,t) if isinstance(r,dict) else "not_object" for r in src)
+        rows+=good;outcomes[tag]={**info,"status":"observed","returned":len(src),"accepted":len(good),"tag_id":t["id"],"validation":dict(reasons)}
     result={"schema":1,"source":"vocadb","scope":"direct_native_genre_candidates_not_mb_apple_or_playback","license":"CC BY","license_url":DOC,
             "observed_at":int(time.time()),"summary":{"routes_requested":len(TAGS),"routes_observed":sum(r["status"]=="observed" for r in outcomes.values()),"native_recordings":len({r["native_id"] for r in rows}),"native_genre_pairs":len(rows),"outcomes":outcomes},"rows":rows}
     return result
