@@ -1,0 +1,57 @@
+name: Aria offline specialist source registry pilot
+on:
+  push:
+    branches: [study/aria-specialist-registry-20261224]
+    paths:
+      - 'docs/research/aria-specialist-source-registry.json'
+      - 'scripts/aria_index_specialist_registry.py'
+      - 'scripts/test_aria_index_specialist_registry.py'
+      - '.github/workflows/aria-specialist-registry.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Registry and identity graph contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_specialist_registry.py -v
+      - name: Verify previous specialist identity artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-specialist-registry"
+          mkdir "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51692678933" | jq -e '.head_sha=="3d7e457b4eb68579fd316ca246547b663b8a1725" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17812121291/zip" > "$root/prior.zip"
+          echo "72d407521efcfc6dd513cc87a11fef8ddc527ad702393a3b1461a154b6c7481e  $root/prior.zip" | sha256sum --strict -c -
+          unzip -q "$root/prior.zip" -d "$root/prior"
+      - name: Read published index with current trust key, no export or signing
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-specialist-registry"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/key.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$root/key.der" --output "$root/index"
+      - name: Build precomputed candidate graph from permitted metadata and compare baseline
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-specialist-registry"
+          python3 scripts/aria_index_specialist_registry.py --registry docs/research/aria-specialist-source-registry.json --pilot "$root/prior/specialist-metadata.json" --cache "$root/cache" --bundle "$root/index" --trusted-key "$root/key.der" --output "$root/graph.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aria-specialist-candidate-graph
+          path: ${{ runner.temp }}/aria-specialist-registry/graph.json
+          retention-days: 14
+      - name: Remove ephemeral index and metadata
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-specialist-registry"

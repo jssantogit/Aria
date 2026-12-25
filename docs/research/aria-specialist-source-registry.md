@@ -1,0 +1,19 @@
+# Aria specialist source registry (study, 2026-12-24)
+
+Goal: precompute the cross-source index outside Android. Use one local/signed lookup path at runtime, not per-source network fanout. Recording identity/genre evidence is independent of regional storefront availability.
+
+The JSON registry inventories 75 candidate sources across 16 families. It is a catalog of potential adapters, not 75 enabled providers. The MusicBrainz external-database [whitelist](https://musicbrainz.org/doc/Other_Databases_Relationship_Type/Whitelist) is identity-link evidence only; it does not grant permission to collect or redistribute the external site's contents. Other primary evidence URLs appear per row. Source reachability and redistribution permissions are separate checks.
+
+## Offline design
+1. Source registry: entity type, source ID, retrieval/license mode, bounded connector, health and refresh cadence. Start with crosslinks from [Wikidata structured data CC0](https://www.wikidata.org/wiki/Wikidata:Licensing) and MusicBrainz URL relationship; add licensed API/dump fields only after confirming source terms and attribution. Do not ingest reviews, media or notation.
+2. Canonical graph: MBID for artist/work/recording/release group, source ID edges and provenance. Composer/authority, role and performer are distinct; QID and an exact source backlink or reciprocal MB link establish candidate identity, but source membership alone does not establish track genre. Preserve conflicts; dedup before any expansion. Prior pilot Jazz exact catalog facts yield release-group hints only. Same-source and shared aggregator relationships are not independent genre votes.
+3. Materialize genre candidates with recording-specific evidence, official audio release relationships and exact IDs. Keep release-group/recording attribution separate, require independently corroborated genre for promotion. No genre propagation to whole discography.
+4. Store regional metadata/availability separately by storefront and freshness. Global identity is not invalid because BR is absent. Prefer exact ISRC/explicit link, keep foreign matches visible internally, no playback claim or access change.
+5. Build compact signed shards once per publication with deterministic bounded quotas, source and genre diversity, immutable provenance/hashes, rollback protection and existing trust boundary. Android reads installed index (no specialist fanout). Preserve V1 quotas and disabled-feature path. Only after candidate validation and explicit release approval. This study emits an unsigned research artifact only.
+6. Refresh source batches incrementally with conditional/cache keys and per-source pacing, record unavailable, conflict and unsupported scopes separately. No silent downgrade or reusing stale evidence as fresh. Compare distinct candidate artist/recording/genre gaps with published authenticated generation; measure overlap rather than number of sources.
+
+## First new wave
+Eight verified Wikimedia property definitions: Spirit of Metal, DAHR, Resident Advisor, Beatport, VGMdb, RISM person authority, Classical Archives composer authority, Cravo Albin. Up to 12 linked Wikidata entities per source, bounded registry-driven query, no direct source scraping. Replay earlier ProgArchives/Metallum/VocaDB/Jazz artifact by digest, dedup source+identity and reject cross-entity collisions. Compare graph MBIDs with all authenticated shards. The graph itself is not a runtime-ready product or proof of recording genre.
+
+## Priority after wave
+Open/official sources (RISM, The Session, VocaDB family after terms) and Discogs under existing authorized access, then electronic/Asian/hip-hop and regional crosslinks. Build actual adapter and audit coverage for each; restricted partner APIs stay disabled. Non-available or unknown sources remain registry entries, never treated as active integrations.
