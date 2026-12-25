@@ -1,0 +1,118 @@
+name: Aria source index — precompute source-aware recording review queue
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/recording-plan-request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-source-recording-plan
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify contracts and install bounded decoder
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p test_aria_source_recording_plan.py -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Authenticate exact source database and manifest inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/recording-plan-request.json
+          root="$RUNNER_TEMP/aria-source-plan"
+          mkdir -p "$root"
+          jq -e '.schema==1 and .snapshot=="20261216-002810" and (.run|type=="number") and (.head|test("^[0-9a-f]{40}$")) and (.database.id|type=="number") and (.editorial.id|type=="number") and (.database.sha256|test("^[0-9a-f]{64}$")) and (.editorial.sha256|test("^[0-9a-f]{64}$"))' "$req" >/dev/null
+          run="$(jq -r .run "$req")"
+          sha="$(jq -r .head "$req")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$sha" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          for name in database editorial; do
+            artifact="$(jq -r ".${name}.id" "$req")"
+            zipsha="$(jq -r ".${name}.sha256" "$req")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$zipsha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$zipsha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            rm "$root/$name.zip"
+          done
+          jq -e '.census_snapshot=="20261216-002810" and .base.generation==1797380890 and .base.manifest_sha256=="af4717e5d8a325f5a4eb28cc078bf66f2ee0c518a05ba1240e28135a83863c67"' "$root/editorial/manifest.json" >/dev/null
+          echo "$(jq -r .database_sha256 "$root/editorial/manifest.json")  $root/database/source-index.sqlite" | sha256sum --strict -c -
+          echo "$(jq -r .portable_sha256 "$root/editorial/manifest.json")  $root/editorial/editorial-seed-v1.json" | sha256sum --strict -c -
+      - name: Read and authenticate the exact signed baseline (never publish)
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-source-plan"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name=="jssantogit/Aria-Index" and .private==true' >/dev/null
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/key.der"
+          PYTHONPATH=scripts python3 - "$root" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from aria_index_release import gh,download,FIELDS
+          root=Path(sys.argv[1])
+          info=json.loads(gh("release","view","musicbrainz-1797380890","--json",FIELDS))
+          assert info["tagName"]=="musicbrainz-1797380890" and not info["isDraft"]
+          download(info,root/"index",root/"key.der")
+          PY
+          echo "af4717e5d8a325f5a4eb28cc078bf66f2ee0c518a05ba1240e28135a83863c67  $root/index/manifest.bin" | sha256sum --strict -c -
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Prepare compact private workspace and materialize recording queue
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-source-plan"
+          python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+            --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+            --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql --output "$RUNNER_TEMP/fast-workspace"
+          python3 scripts/aria_source_recording_plan.py \
+            --workspace "$RUNNER_TEMP/fast-workspace" --derived mbdump-derived.tar.bz2 \
+            --source-index "$root/database/source-index.sqlite" --source-manifest "$root/editorial/manifest.json" \
+            --registry docs/aria-source-index-registry.json --bundle "$root/index" --trusted-key "$root/key.der" \
+            --output "$root/source-recording-plan.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="precomputed_review_candidates_not_production" and .license_url=="https://creativecommons.org/licenses/by-nc-sa/3.0/" and .summary.queue_rows==(.rows|length) and .summary.queue_rows>0 and all(.rows[]; .status=="snapshot_review_candidate_not_runtime_admission")' "$root/source-recording-plan.json" >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-recording-review-plan
+          path: ${{ runner.temp }}/aria-source-plan/source-recording-plan.json
+          retention-days: 14
+      - name: Remove all private working files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-source-plan" "$RUNNER_TEMP/fast-workspace" mbdump.tar.bz2 mbdump-derived.tar.bz2 SHA256SUMS SHA256SUMS.asc musicbrainz-signing-key.asc signature-status.txt snapshots.sha256
