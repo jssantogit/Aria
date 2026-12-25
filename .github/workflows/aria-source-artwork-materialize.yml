@@ -1,0 +1,50 @@
+name: Aria source index — install pinned artwork-only identity hints
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/artwork-materialize-request.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: aria-source-artwork-materialize
+  cancel-in-progress: false
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify immutable bridge and install only generated asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/artwork-materialize-request.json
+          root="$RUNNER_TEMP/source-artwork-commit"
+          mkdir -p "$root"
+          jq -e '.schema==1 and (.run|type=="number") and (.head|test("^[a-f0-9]{40}$")) and (.id|type=="number") and (.sha256|test("^[a-f0-9]{64}$"))' "$req" >/dev/null
+          run="$(jq -r .run "$req")"
+          head="$(jq -r .head "$req")"
+          artifact="$(jq -r .id "$req")"
+          sha="$(jq -r .sha256 "$req")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/hints.zip"
+          echo "$sha  $root/hints.zip" | sha256sum --strict -c -
+          unzip -q "$root/hints.zip" -d "$root"
+          asset=aria-source-artwork-v1.json
+          jq -e '.schema==1 and .purpose=="typed_artwork_only_not_catalog_or_playback" and .snapshot=="20261216-002810" and (.rows|length)>0 and (.rows|length)<=75000 and ([.rows[].kind]|unique)==["album","artist","song"]' "$root/$asset" >/dev/null
+          test "$(stat -c %s "$root/$asset")" -le 24000000
+          test "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)" = "$GITHUB_SHA"
+          cp "$root/$asset" "app/src/main/assets/$asset"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "app/src/main/assets/$asset"
+          test "$(git diff --cached --name-only)" = "app/src/main/assets/$asset"
+          git commit -m "Materialize pinned artwork-only exact identity hints"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          echo "ARIA_ARTWORK_ASSET_COMMIT $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -c '.rows|group_by(.kind)|map({kind:.[0].kind,count:length})' "app/src/main/assets/$asset" | tee -a "$GITHUB_STEP_SUMMARY"

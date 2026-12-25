@@ -979,6 +979,8 @@ internal class AppleMusicWebNativeCatalogSession(
 ) {
     private var loadSourceArtists: () -> List<AriaSourceArtistSeed> = { emptyList() }
     private var loadSourceTracks: () -> List<AriaSourceTrackSeed> = { emptyList() }
+    private var loadArtworkHints: () -> Map<String,AriaArtworkHint> = { emptyMap() }
+    private val artworkHints by lazy { runCatching(loadArtworkHints).getOrDefault(emptyMap()) }
     private val sourceTrackSeeds by lazy { runCatching(loadSourceTracks).getOrDefault(emptyList()) }
     private val sourceArtistSeeds by lazy {
         runCatching(loadSourceArtists).getOrDefault(emptyList())
@@ -1058,6 +1060,18 @@ internal class AppleMusicWebNativeCatalogSession(
                         raw.append(buf,0,n)
                     }
                     parseAriaSourceTrackSeeds(raw.toString())
+                }
+        }
+        loadArtworkHints = {
+            context.applicationContext.assets.open("aria-source-artwork-v1.json")
+                .bufferedReader(Charsets.UTF_8).use { reader ->
+                    val buf=CharArray(8192);val raw=StringBuilder()
+                    while(true){
+                        val count=reader.read(buf);if(count<0)break
+                        if(raw.length+count>24_000_000)return@use emptyMap<String,AriaArtworkHint>()
+                        raw.append(buf,0,count)
+                    }
+                    parseAriaArtworkHints(raw.toString())
                 }
         }
     }
@@ -1242,6 +1256,71 @@ internal class AppleMusicWebNativeCatalogSession(
     /** Use the already admitted MB card as the search nomination; live MB is
      * only needed for ambiguous/unresolved matches. Never change its action ID. */
     private val shelfArtworkLocks = Array(32) { kotlinx.coroutines.sync.Mutex() }
+
+    /** Batch only mounted cards with exact offline MB identities. Neither search
+     * permission nor a MusicBrainz network lookup is necessary for this bridge. */
+    suspend fun sourceArtworkBatch(cards:List<ShelfItem>):ProviderCallResult<Map<ShelfItem,String>> {
+        val gate=currentGate()?:return ProviderCallResult.Denied
+        val ticket=gate.open(editorial,provider)?:return ProviderCallResult.Denied
+        fun current()=currentGate()===gate && gate.accept(ticket)
+        val nominations=withContext(Dispatchers.IO){cards.distinct().take(60).mapNotNull{card->
+            ariaArtworkHintFor(card,artworkHints)?.let{card to it}
+        }}
+        if(!current())return ProviderCallResult.Stale
+        if(nominations.isEmpty())return ProviderCallResult.Success(emptyMap())
+        val trace=CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_source_artwork",null)
+        trace?.event("exact_hint","nominated",cards.size,nominations.size)
+        val result:ProviderCallResult<Map<ShelfItem,String>> = admitted(editorial){ gateway->
+            val found=mutableMapOf<ShelfItem,String>()
+            for((kind,group) in nominations.groupBy{it.second.kind}) {
+                for(ids in group.map{it.second.appleId}.distinct().chunked(if(kind==AppleMusicWebKind.ARTIST)12 else 25)) {
+                    if(!current())return@admitted ProviderCallResult.Stale
+                    val rows:ProviderCallResult<List<AppleMusicWebItem>> = when(kind){
+                        AppleMusicWebKind.ARTIST->when(val r=gateway.linkedArtistMetadata(ids,"br")){
+                            is ProviderCallResult.Success->ProviderCallResult.Success(
+                                (r.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty())
+                            is ProviderCallResult.Failed->r
+                            ProviderCallResult.Denied->ProviderCallResult.Denied
+                            ProviderCallResult.Stale->ProviderCallResult.Stale
+                        }
+                        AppleMusicWebKind.ALBUM->when(val r=gateway.linkedAlbumMetadata(ids,"br")){
+                            is ProviderCallResult.Success->ProviderCallResult.Success(
+                                (r.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty())
+                            is ProviderCallResult.Failed->r
+                            ProviderCallResult.Denied->ProviderCallResult.Denied
+                            ProviderCallResult.Stale->ProviderCallResult.Stale
+                        }
+                        AppleMusicWebKind.SONG->when(val r=gateway.linkedSongMetadata(ids,emptyList(),"br")){
+                            is ProviderCallResult.Success->ProviderCallResult.Success(
+                                (r.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.rows.orEmpty())
+                            is ProviderCallResult.Failed->r
+                            ProviderCallResult.Denied->ProviderCallResult.Denied
+                            ProviderCallResult.Stale->ProviderCallResult.Stale
+                        }
+                        else->ProviderCallResult.Success(emptyList())
+                    }
+                    when(rows){
+                        ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                        ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                        is ProviderCallResult.Failed->{
+                            if((rows.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted rows
+                            trace?.event("exact_hint","batch_failed",ids.size,0)
+                        }
+                        is ProviderCallResult.Success->{
+                            val byId=rows.value.groupBy{it.id}.mapNotNull{(id,rs)->rs.distinct().singleOrNull()?.let{id to it}}.toMap()
+                            for((card,hint) in group)byId[hint.appleId]?.let{row->
+                                ariaArtworkFromHint(hint,row)?.let{found[card]=it}
+                            }
+                        }
+                    }
+                }
+            }
+            ProviderCallResult.Success(found.toMap())
+        }
+        if(!current())return ProviderCallResult.Stale
+        if(result is ProviderCallResult.Success)trace?.event("exact_hint","hydrated",nominations.size,result.value.size)
+        return result
+    }
 
     suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> =
         shelfArtworkLocks[(card.hashCode() and Int.MAX_VALUE) % shelfArtworkLocks.size].withLock {

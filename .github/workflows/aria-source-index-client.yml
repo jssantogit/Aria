@@ -31,7 +31,7 @@ jobs:
           echo "6e9c754853f72ad7a41faaba57d4e6b02ff3b25d7e37d4ba0782e67ae55d309d  $root/projection.zip" | sha256sum --strict -c -
           unzip -q "$root/projection.zip" -d "$root"
           jq -cS '.artists' "$root/editorial-seed-v1.json" > "$root/expected.json"
-          jq -cS '.artists' app/src/main/assets/aria-source-artists-v1.json > "$root/actual.json"
+          jq -cS '.artists | map(select((.qid // "") != ""))' app/src/main/assets/aria-source-artists-v1.json > "$root/actual.json"
           cmp "$root/expected.json" "$root/actual.json"
           jq -e 'length == 21' "$root/actual.json" >/dev/null
       - uses: actions/setup-java@v4

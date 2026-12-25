@@ -134,11 +134,15 @@ internal fun amsSupplementalArtwork(
 }
 
 private val amsSupplementalArtworkWorkers = kotlinx.coroutines.sync.Semaphore(4)
+private data class SourceArtworkResolution(val url:String?,val fallback:Boolean)
 
+/** One queue per visible shelf surface. Exact IDs are batched before the
+ * existing search fallback; never query MusicBrainz for a proven bridge hit. */
 @Composable
 internal fun rememberAmsSupplementalShelfArtwork(
     session: AppleMusicWebNativeCatalogSession, active: Boolean,
     state: UiState<List<HomeShelf>>? = null,
+    scopeKey:String? = null,
 ): @Composable (com.music.aria.data.model.ShelfItem) -> String? {
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate = ProviderRuntime.gateOrNull()
@@ -151,43 +155,58 @@ internal fun rememberAmsSupplementalShelfArtwork(
             parseAmsRecordingArtworkIndex(it.readText())
         } }.getOrDefault(emptyMap())
     }
-    val community = remember(state) {
-        (state as? UiState.Success)?.data.orEmpty()
-            .filter { it.catalogRole?.name == "GENRE_COMMUNITY_SONGS" }
-            .flatMap { it.items }.filter { amsSupplementalArtworkKind(it) != null }.distinct().take(6)
+    val pending=remember(session,active,scopeKey,gate,policy){
+        kotlinx.coroutines.channels.Channel<com.music.aria.data.model.ShelfItem>(128)
     }
-    // Warm only a small bounded group, reserving the other workers for mounted cards.
-    LaunchedEffect(session, active, gate, policy, community) {
-        if (active && gate != null && editorial != null && search != null) {
-            delay(150)
-            for (card in community) {
-                if (!gate.accept(editorial) || !gate.accept(search) || ProviderRuntime.gateOrNull() !== gate) break
-                if (indexedAmsRecordingArtwork(card,recordingIndex) != null || session.cachedShelfArtwork(card) != null) continue
-                if (!amsSupplementalArtworkWorkers.tryAcquire()) break
-                try { session.supplementalShelfArtwork(card) }
-                finally { amsSupplementalArtworkWorkers.release() }
-            }
+    val resolved=remember(pending){androidx.compose.runtime.mutableStateMapOf<com.music.aria.data.model.ShelfItem,SourceArtworkResolution>()}
+    val blocked=remember(pending){androidx.compose.runtime.mutableStateOf(false)}
+    LaunchedEffect(pending,active,gate,policy) {
+        if(!active || gate==null || editorial==null)return@LaunchedEffect
+        fun current()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial)
+        for(first in pending) {
+            if(!current())break
+            delay(100) // coalesce mounted cards in the same composition/frame
+            val batch=linkedSetOf(first)
+            while(batch.size<60){val next=pending.tryReceive().getOrNull()?:break;batch.add(next)}
+            val cards=batch.filterNot{resolved.containsKey(it)}
+            if(cards.isEmpty())continue
+            if(blocked.value) { cards.forEach{resolved[it]=SourceArtworkResolution(null,false)};continue }
+            val result=session.sourceArtworkBatch(cards)
+            if(!current())break
+            val terminal=result==com.music.aria.data.providers.ProviderCallResult.Denied ||
+                result==com.music.aria.data.providers.ProviderCallResult.Stale ||
+                (result is com.music.aria.data.providers.ProviderCallResult.Failed &&
+                    (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+            if(terminal)blocked.value=true
+            val images=(result as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card],!terminal)}
         }
     }
     return { card ->
-        if (!active || gate == null || editorial == null || search == null ||
-            !gate.accept(editorial) || !gate.accept(search) || amsSupplementalArtworkKind(card) == null) null
-        else indexedAmsRecordingArtwork(card,recordingIndex) ?: androidx.compose.runtime.key(card, gate, policy) {
-            val image = androidx.compose.runtime.produceState<String?>(session.cachedShelfArtwork(card), card) {
-                fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(editorial) && gate.accept(search)
-                repeat(2) { attempt ->
-                    val result = amsSupplementalArtworkWorkers.withPermit {
-                        if (!authorized()) com.music.aria.data.providers.ProviderCallResult.Denied
+        if (!active || gate == null || editorial == null ||
+            !gate.accept(editorial) || amsSupplementalArtworkKind(card) == null) null
+        else indexedAmsRecordingArtwork(card,recordingIndex) ?: androidx.compose.runtime.key(card,pending,gate,policy) {
+            val cached=session.cachedShelfArtwork(card)
+            val decision=resolved[card]
+            LaunchedEffect(card,pending) {
+                if(cached==null && !resolved.containsKey(card) && !blocked.value)pending.send(card)
+            }
+            if(cached!=null)cached
+            else if(decision?.url!=null)decision.url
+            else if(decision?.fallback==true && !blocked.value && search!=null && gate.accept(search)) {
+                androidx.compose.runtime.produceState<String?>(null,card,pending) {
+                    fun authorized()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial) && gate.accept(search) && !blocked.value
+                    val result=amsSupplementalArtworkWorkers.withPermit {
+                        if(!authorized())com.music.aria.data.providers.ProviderCallResult.Denied
                         else session.supplementalShelfArtwork(card)
                     }
-                    if (!authorized() || result !is com.music.aria.data.providers.ProviderCallResult.Success)
-                        return@produceState
-                    value = result.value
-                    if (value != null) return@produceState
-                    if (attempt == 0) delay(12_000)
-                }
-            }.value
-            image
+                    if(authorized() && result is com.music.aria.data.providers.ProviderCallResult.Success)value=result.value
+                    if(result==com.music.aria.data.providers.ProviderCallResult.Denied ||
+                        result==com.music.aria.data.providers.ProviderCallResult.Stale ||
+                        (result is com.music.aria.data.providers.ProviderCallResult.Failed &&
+                            (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)))blocked.value=true
+                }.value
+            } else null
         }
     }
 }

@@ -31,6 +31,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .projection_run "$req")" | jq -e --arg head "$(jq -r .projection_head "$req")" '.conclusion=="success" and .head_sha==$head' >/dev/null
           jq -e '.purpose=="bounded_editorial_hints_not_genre_admission" and (.artists|length)>=21 and .source_projection.snapshot=="20261216-002810"' app/src/main/assets/aria-source-artists-v1.json >/dev/null
           jq -e '.purpose=="verified_br_source_recording_metadata_not_playback" and (.recordings|length)>0 and .source_projection.snapshot=="20261216-002810"' app/src/main/assets/aria-source-tracks-v1.json >/dev/null
+          jq -e '.purpose=="typed_artwork_only_not_catalog_or_playback" and (.rows|length)>0' app/src/main/assets/aria-source-artwork-v1.json >/dev/null
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,6 +40,7 @@ jobs:
       - name: Full Android unit test suite on exact smoke code
         env:
           ARIA_SOURCE_FINAL_PROJECTION: '1'
+          ARIA_SOURCE_ARTWORK_REQUIRED: '1'
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
@@ -65,12 +67,15 @@ jobs:
           unzip -p "$apk" assets/aria-source-tracks-v1.json > "$root/track-check.json"
           cmp app/src/main/assets/aria-source-artists-v1.json "$root/artist-check.json"
           cmp app/src/main/assets/aria-source-tracks-v1.json "$root/track-check.json"
-          rm "$root/artist-check.json" "$root/track-check.json"
+          unzip -p "$apk" assets/aria-source-artwork-v1.json > "$root/artwork-check.json"
+          cmp app/src/main/assets/aria-source-artwork-v1.json "$root/artwork-check.json"
+          rm "$root/artist-check.json" "$root/track-check.json" "$root/artwork-check.json"
           {
             echo "approved_source=$(jq -r .source_head .github/aria-source-index/smoke-apk-request.json)"
             echo "build_head=$(git rev-parse HEAD)"
             echo "artists=$(jq '.artists|length' app/src/main/assets/aria-source-artists-v1.json)"
             echo "tracks=$(jq '.recordings|length' app/src/main/assets/aria-source-tracks-v1.json)"
+            echo "artwork_hints=$(jq '.rows|length' app/src/main/assets/aria-source-artwork-v1.json)"
             (cd "$root"; sha256sum Aria-SourceIndex-dev-arm64-v8a.apk)
           } > "$root/apk-manifest.txt"
           cat "$root/apk-manifest.txt" | tee -a "$GITHUB_STEP_SUMMARY"
