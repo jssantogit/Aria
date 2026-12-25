@@ -100,6 +100,31 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_COMMUNITY_SONGS,shelf.catalogRole)
     }
 
+    @Test fun vpopPromotionPreservesLegacyAndAppendsOnlyApprovedVerifiedNovelRows() {
+        val approved = UUID.fromString(com.music.aria.ui.currentAriaIndexV2Promotion().promoted.first().mbid)
+        val legacy = verified(1)
+        val extra = verified(2).let { it.copy(candidate = it.candidate.copy(recordingMbid = approved)) }
+        val unapproved = verified(3)
+        val resolution = MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,
+            listOf(legacy, extra, unapproved), 3, 0, 0,
+            supplementalRecordingMbids = setOf(approved, id(3)),
+        )
+        val shelf = requireNotNull(com.music.aria.ui.musicBrainzShardCommunityShelf(
+            resolution, emptyList(), emptySet(), "v-pop",
+        ))
+        assertEquals(listOf("catalog:RECORDING:${id(1)}", "catalog:RECORDING:$approved"),
+            shelf.items.map { it.browseId })
+        val deduplicated = requireNotNull(com.music.aria.ui.musicBrainzShardCommunityShelf(
+            resolution, emptyList(), setOf(approved.toString()), "v-pop",
+        ))
+        assertEquals(listOf("catalog:RECORDING:${id(1)}"), deduplicated.items.map { it.browseId })
+        val otherGenre = requireNotNull(com.music.aria.ui.musicBrainzShardCommunityShelf(
+            resolution, emptyList(), emptySet(), "djent",
+        ))
+        assertEquals(listOf("catalog:RECORDING:${id(1)}"), otherGenre.items.map { it.browseId })
+    }
+
     @Test fun sourceSpecificShelfDoesNotApplyAnotherCreditDiversityReorder() {
         val resolution=MusicBrainzShardResolution(
             MusicBrainzShardResolutionStatus.TARGET_REACHED,

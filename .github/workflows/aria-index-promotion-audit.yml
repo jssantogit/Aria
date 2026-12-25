@@ -1,0 +1,47 @@
+name: Aria Index offline promotion evidence audit
+on:
+  push:
+    branches: [catalog/aria-index-v2-additive-20261224]
+    paths:
+      - '.github/workflows/aria-index-promotion-audit.yml'
+      - 'scripts/aria_index_catalog_promotion_audit.py'
+      - 'scripts/aria_index_v2_promotion.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and replay immutable phase-6 metadata artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-phase6"
+          mkdir -p "$root"
+          fetch() {
+            local id="$1" sum="$2" dir="$3"
+            mkdir -p "$root/$dir"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "$root/$dir.zip"
+            echo "$sum  $root/$dir.zip" | sha256sum --strict -c -
+            unzip -q "$root/$dir.zip" -d "$root/$dir"
+          }
+          fetch 17747151231 fafbc4b6683a390c25d9ee1557bb28be89b7b200fc05b3c53df7f9616ec337af live
+          fetch 17747275940 ad7e9d50192061b1d4357c0124ccebde81ed6b50063fb339e615595a92eeca08 semantic
+          fetch 17746653522 ba7b1d897ae0082102ed65e85f853e85f8aa63d43dcb2cc30c788403531da0b2 reconciliation
+          python3 scripts/aria_index_catalog_promotion_audit.py \
+            --live "$root/live/live-evidence.json" \
+            --semantic "$root/semantic/semantic-review.json" \
+            --reconciliation "$root/reconciliation/reconciliation.json" \
+            --output "$RUNNER_TEMP/aria-promotion-audit.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-promotion-audit
+          path: ${{ runner.temp }}/aria-promotion-audit.json
+          retention-days: 14

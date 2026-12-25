@@ -58,19 +58,29 @@ internal fun musicBrainzShardCommunityShelf(
     val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
         CatalogEditorialSurface.GENRE, "index_community_projection")
     val existingRoutes = genreVisibleSongRoutes(existing)
-    val admitted = ariaIndexV2AdmitRows(route, musicBrainzShardGenreDiscoveryRows(resolution), currentAriaIndexV2Promotion())
-    val projected = admitted.mapNotNull { row ->
+    val rows = musicBrainzShardGenreDiscoveryRows(resolution)
+    val supplementalIds = resolution.supplementalRecordingMbids.map(java.util.UUID::toString).toSet()
+    val legacy = rows.filterNot { it.musicBrainzId in supplementalIds }
+    val supplemental = ariaIndexV2SupplementRows(
+        route, rows.filter { it.musicBrainzId in supplementalIds }, currentAriaIndexV2Promotion(),
+    )
+    fun project(source: List<CanonicalCatalogSearchRow>) = source.mapNotNull { row ->
         musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
     }
-    val novel = projected.filter { candidate ->
+    fun novel(source: List<GenreDiscoveryCard>) = source.filter { candidate ->
         candidate.recordingMbid !in visibleRecordingMbids &&
             candidate.card.browseId !in existingRoutes
-    }
-    val distinct = novel.distinctBy { it.recordingMbid }
-    val cards = distinct.take(12).map { it.card }
+    }.distinctBy { it.recordingMbid }
+    val projected = project(legacy) + project(supplemental)
+    val legacyCards = novel(project(legacy)).take(12)
+    val legacyIds = legacyCards.map { it.recordingMbid }.toSet()
+    val extras = novel(project(supplemental)).filterNot { it.recordingMbid in legacyIds }.take(8)
+    val cards = (legacyCards + extras).map { it.card }
     trace?.event("supplement", "index_community_cards", resolution.candidates.size, cards.size,
-        counts = mapOf("count_projected" to projected.size, "count_alreadyVisible" to (projected.size - novel.size),
-            "count_distinct" to distinct.size))
+        counts = mapOf("count_projected" to projected.size,
+            "count_legacy" to legacyCards.size, "count_supplemental" to extras.size,
+            "count_alreadyVisible" to (projected.size - novel(projected).size),
+            "count_distinct" to novel(projected).size))
     if (cards.isEmpty()) return null
     return HomeShelf(
         GENRE_COMMUNITY_DISCOVERY_HEADING,

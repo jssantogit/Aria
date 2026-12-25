@@ -84,6 +84,9 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
                                     MusicBrainzIndexGenreDiscoverySession(request, partial), lease, owner))
                             }
                         },
+                        supplementalRecordingMbids = ariaIndexV2SupplementalMbids(
+                            request.route, request.descriptor.exactTag,
+                        ),
                         lookup = { recording ->
                             lookupAdapter.lookup(recording, request.descriptor.exactTag, ::current)
                         },

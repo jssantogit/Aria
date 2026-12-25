@@ -76,6 +76,7 @@ internal suspend fun resolveInstalledMusicBrainzShard(
     isAuthorized: () -> Boolean,
     isRequestCurrent: () -> Boolean,
     onProgress: (suspend (MusicBrainzSignedShardSessionResult.Resolved) -> Unit)? = null,
+    supplementalRecordingMbids: Set<UUID> = emptySet(),
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
 ): MusicBrainzSignedShardSessionResult {
     require(expectedDescriptor.target in setOf(12, 24, 48, 96))
@@ -102,7 +103,7 @@ internal suspend fun resolveInstalledMusicBrainzShard(
         )
     return resolveAdmittedMusicBrainzShard(
         bundle.manifest, shard, limit, maxLookups, maxAgeSeconds, clock,
-        isAuthorized, ::current, lookup, onProgress,
+        isAuthorized, ::current, lookup, onProgress, supplementalRecordingMbids,
     )
 }
 
@@ -117,6 +118,7 @@ private suspend fun resolveAdmittedMusicBrainzShard(
     isCurrent: (MusicBrainzManifestFloor) -> Boolean,
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
     onProgress: (suspend (MusicBrainzSignedShardSessionResult.Resolved) -> Unit)? = null,
+    supplementalRecordingMbids: Set<UUID> = emptySet(),
 ): MusicBrainzSignedShardSessionResult {
     // The live-proof window starts before the first lookup, not when the
     // last lookup finishes. This prevents an early accepted candidate from
@@ -142,6 +144,7 @@ private suspend fun resolveAdmittedMusicBrainzShard(
                     proofStartedAt, observedAt, shard.shard.descriptor))
             }
         },
+        supplementalRecordingMbids = supplementalRecordingMbids,
         lookup = lookup,
     )
     val resolvedAt = clock()
