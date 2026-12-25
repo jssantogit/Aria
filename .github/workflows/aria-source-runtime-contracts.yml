@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/aria-source-runtime-contracts.yml'
       - 'app/src/main/java/com/music/aria/ui/AriaSourceTrackIndex.kt'
+      - 'app/src/main/java/com/music/aria/ui/AriaSourceGenreProjection.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleMusicWebEditorialUiSession.kt'
       - 'app/src/main/java/com/music/aria/ui/AriaSourceArtistIndex.kt'
       - 'app/src/main/java/com/music/aria/ui/AppleMusicWebNativeCatalogSession.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebCatalog.kt'
@@ -28,7 +30,7 @@ jobs:
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
           ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
-            --tests '*AriaSourceArtistIndexTest' --tests '*AriaSourceTrackIndexTest' \
+            --tests '*AriaSourceArtistIndexTest' --tests '*AriaSourceTrackIndexTest' --tests '*AriaSourceGenreProjectionTest' --tests '*AppleMusicWebEditorialUiSessionTest' \
             --tests '*AppleMusicWebNativeCatalogSessionTest' --tests '*AppleMusicWebEditorialGatewayTest'
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -848,7 +848,8 @@ data class MusicBrainzGenreDiscoverySession(
             appleMusicWebNativeCatalog::home, appleMusicWebNativeCatalog::genre,
             readNext = appleMusicWebNativeCatalog::nextEditorial,
             readTaxonomy = appleMusicWebNativeCatalog::nativeGenreDirectory,
-            readGenreArtwork = ::readAmsIndexEnrichedGenreArtwork)
+            readGenreArtwork = ::readAmsIndexEnrichedGenreArtwork,
+            readSourceGenre = appleMusicWebNativeCatalog::sourceGenre)
     }
     // Cache authenticated candidate shards for image nominations only. Unlike
     // editorial card actions, a category illustration needs no live audio-release proof.

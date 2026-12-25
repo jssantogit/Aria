@@ -1734,7 +1734,7 @@ private fun AriaApp(
         viewModel, if (amsSignedIndexSupplement) activeGenrePagingTag else activeMusicBrainzCommunityTag,
         amsSupplement = amsSignedIndexSupplement,
     )
-    val canonicalGenreDisplay = com.music.aria.ui.projectCanonicalGenreDisplay(
+    val canonicalGenreBase = com.music.aria.ui.projectCanonicalGenreDisplay(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
         playlistHeading = stringResource(R.string.playlists),
@@ -1766,6 +1766,10 @@ private fun AriaApp(
         mbCommunityRows = musicBrainzCommunityRows,
         communityAuthorized = genreCommunityAccess,
         mbIndexResolution = musicBrainzIndexResolution,
+    )
+    val canonicalGenreDisplay = com.music.aria.ui.rememberAriaSourceGenreDisplay(
+        viewModel.appleMusicWebEditorialUi, activeGenrePagingTag, selectedTab == TAB_EXPLORE,
+        catalogEditorialOrder, canonicalGenreBase, catalogRuntime.amsEditorial.sourceGenre,
     )
     val canonicalGenreState = canonicalGenreDisplay.state
     val genreMbOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogMb
@@ -3159,9 +3163,10 @@ private fun AriaApp(
                 val admittedHome = selectedTab == TAB_HOME &&
                     viewModel.appleMusicWebEditorialUi.containsCard(null, item) &&
                     (canonicalHomeState as? UiState.Success)?.data.orEmpty().any { item in it.items }
-                val admittedGenre = selectedTab == TAB_EXPLORE && genreAmsOwnsReleases &&
+                val admittedGenre = selectedTab == TAB_EXPLORE &&
                     activeGenrePagingTag?.let { tag ->
-                        viewModel.appleMusicWebEditorialUi.containsCard(tag, item)
+                        (genreAmsOwnsReleases && viewModel.appleMusicWebEditorialUi.containsCard(tag,item)) ||
+                            viewModel.appleMusicWebEditorialUi.containsSourceCard(tag,item)
                     } == true &&
                     (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { item in it.items }
                 if (admittedHome || admittedGenre) {
@@ -3174,8 +3179,10 @@ private fun AriaApp(
                             (if (admittedHome) {
                                 viewModel.appleMusicWebEditorialUi.containsCard(null, item)
                             } else {
-                                tagAtTap != null && activeGenrePagingTag == tagAtTap &&
-                                    viewModel.appleMusicWebEditorialUi.containsCard(tagAtTap, item)
+                                tagAtTap != null && latestCatalogGenreTag.value == tagAtTap &&
+                                    (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty().any{item in it.items} &&
+                                    (viewModel.appleMusicWebEditorialUi.containsCard(tagAtTap,item) ||
+                                        viewModel.appleMusicWebEditorialUi.containsSourceCard(tagAtTap,item))
                             })
                     }
                     val fallback: () -> Unit = {
@@ -8534,7 +8541,8 @@ private fun AriaApp(
                                 viewModel.amsDailyCharts.tile(card.browseId)?.card == card)
                     } else if (card != null && pageRouteKey == "$TAB_KEY$TAB_EXPLORE" && scope.tab == TAB_EXPLORE && scope.genre != null) {
                         (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { card in it.items } &&
-                            viewModel.appleMusicWebEditorialUi.containsCard(scope.genre, card) &&
+                            (viewModel.appleMusicWebEditorialUi.containsCard(scope.genre,card) ||
+                                viewModel.appleMusicWebEditorialUi.containsSourceCard(scope.genre,card)) &&
                             (!target.fromCommunity ||
                                 (genreAmsOwnsReleases && discoveryGenreLabel?.let { label ->
                                     com.music.aria.ui.isVisibleGenreCommunityCard(

@@ -1503,18 +1503,54 @@ internal class AppleMusicWebNativeCatalogSession(
      * known artist IDs in one bounded metadata batch; no specialist endpoint
      * is called and no artist context becomes recording genre membership. */
     suspend fun genre(tag: String, storefront: String, refresh: Boolean = false):
+        ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> =
+        enrichSourceGenre(tag,storefront) { providerGenre(tag,storefront,refresh) }
+
+    /** Source index hydration independent of native genre availability or editorial ownership.
+     * Only known typed IDs are requested; does not fetch the provider genre landing. */
+    suspend fun sourceGenre(tag: String, storefront: String): ProviderCallResult<AriaSourceGenreProjection> {
+        val trace = CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_source_index",tag)
+        val result = enrichSourceGenre(tag,storefront) {
+            ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(emptyList())))
+        }
+        return when (result) {
+            is ProviderCallResult.Success -> {
+                val page = when(val outcome=result.value) {
+                    is AppleMusicWebOutcome.Complete -> outcome.value
+                    is AppleMusicWebOutcome.Partial -> outcome.value
+                    else -> AmsEditorialPage(emptyList())
+                }
+                val projection=withContext(Dispatchers.IO) {
+                    ariaSourceGenreProjection(tag,storefront,page.shelves,sourceArtistSeeds,sourceTrackSeeds)
+                }
+                trace?.snapshot("source_projection","hydrated",projection.shelves)
+                ProviderCallResult.Success(projection)
+            }
+            is ProviderCallResult.Failed -> result
+            ProviderCallResult.Denied -> ProviderCallResult.Denied
+            ProviderCallResult.Stale -> ProviderCallResult.Stale
+        }
+    }
+
+    private suspend fun enrichSourceGenre(tag:String,storefront:String,
+        readBase:suspend () -> ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>>):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
+        val trace = CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_source_index",tag)
         val (hasArtists,hasTracks)=withContext(Dispatchers.IO) {
             ariaSourceArtistCandidates(sourceArtistSeeds,tag,storefront).isNotEmpty() to
                 ariaSourceTrackCandidates(sourceTrackSeeds,tag,storefront).isNotEmpty()
         }
-        if(!hasArtists && !hasTracks)return providerGenre(tag,storefront,refresh)
+        if(!hasArtists && !hasTracks) {
+            trace?.event("source_candidates","no_local_rows")
+            return readBase()
+        }
+        trace?.event("source_candidates","local_rows_available",counts=mapOf("artistRoutes" to if(hasArtists) 1 else 0,"trackRoutes" to if(hasTracks) 1 else 0))
         val gate=currentGate()?:return ProviderCallResult.Denied
         val ticket=gate.open(editorial,provider)?:return ProviderCallResult.Denied
         fun current()=currentGate()===gate && gate.accept(ticket)
         fun terminal(r:ProviderCallResult<*>)=r is ProviderCallResult.Failed &&
             (r.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)
-        val existing=providerGenre(tag,storefront,refresh)
+        val existing=readBase()
         if(!current() || existing==ProviderCallResult.Stale)return ProviderCallResult.Stale
         if(existing==ProviderCallResult.Denied || terminal(existing))return existing
         val outcome=(existing as? ProviderCallResult.Success)?.value
@@ -1577,6 +1613,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
         if(!current())return ProviderCallResult.Stale
+        trace?.event("source_admission","complete",baseline.shelves.sumOf{it.items.size},page.shelves.sumOf{it.items.size})
         return result()
     }
 

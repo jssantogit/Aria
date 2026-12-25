@@ -235,6 +235,7 @@ internal data class AppleMusicWebEditorialUiState(
     val paging: Map<String?,AmsEditorialPaging> = emptyMap(),
     val nativeGenres: List<AppleMusicWebGenre> = emptyList(),
     val genreArtwork: Map<String, String> = emptyMap(),
+    val sourceGenre: AriaSourceGenreProjection? = null,
 )
 
 /** ViewModel-owned state for existing Home/Explore. The BR storefront matches
@@ -252,6 +253,8 @@ internal class AppleMusicWebEditorialUiSession(
         { ProviderCallResult.Denied },
     private val readGenreArtwork: suspend (CanonicalExploreGenre) -> ProviderCallResult<String?> =
         { ProviderCallResult.Denied },
+    private val readSourceGenre: suspend (String,String) -> ProviderCallResult<AriaSourceGenreProjection> =
+        { _,_ -> ProviderCallResult.Denied },
 ) {
     private data class Read(
         val owner: ProviderPolicyGate, val lease: ProviderReadLease,
@@ -262,6 +265,8 @@ internal class AppleMusicWebEditorialUiSession(
     )
     private val reads = mutableMapOf<String?, Read>()
     private var taxonomyRead: Read? = null
+    private var sourceRead: Read? = null
+    private var sourceTag: String? = null
     private var coverLease: ProviderReadLease? = null
     private var coverOwner: ProviderPolicyGate? = null
     private val coverAttempts = mutableMapOf<String, Long>()
@@ -376,8 +381,47 @@ internal class AppleMusicWebEditorialUiSession(
         if (appleMusicWebGenreSupported(tag)) load(tag, force)
     }
 
+    /** One mounted shared canonical route. A source result is not native genre ownership. */
+    fun loadSourceGenre(tag:String?) {
+        purgeRevoked()
+        val owner=gate()
+        if(tag!=null && sourceTag==tag && sourceRead?.let{it.owner===owner && it.lease.isCurrent()}==true) return
+        sourceRead?.job?.cancel()
+        sourceRead=null
+        sourceTag=null
+        _state.value=_state.value.copy(sourceGenre=null)
+        if(tag==null || owner==null || canonicalAllExploreGenres.none{it.tag==tag})return
+        val lease=ProviderReadLease.acquire(owner,listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+        ))?:return
+        val trace=trace(tag,"aria_source_supplement")
+        val job=scope.launch(start=CoroutineStart.LAZY) {
+            val result=try { CatalogDecisionTrace.within(trace){readSourceGenre(tag,"br")} }
+            catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){null}
+            if(sourceRead?.lease!==lease || sourceTag!=tag || gate()!==owner || !lease.isCurrent())return@launch
+            val projection=(result as? ProviderCallResult.Success)?.value?.takeIf{it.tag==tag}
+            _state.value=_state.value.copy(sourceGenre=projection)
+            trace?.snapshot("source_display",if(projection==null)"unavailable" else "published",projection?.shelves.orEmpty())
+        }
+        sourceTag=tag
+        sourceRead=Read(owner,lease,now(),job)
+        val unregister=lease.cancelJobOnRevoke(job)
+        job.invokeOnCompletion{unregister()}
+        job.start()
+    }
+
+    fun currentSourceGenre(tag:String?):AriaSourceGenreProjection? =
+        _state.value.sourceGenre?.takeIf{it.tag==tag && sourceTag==tag &&
+            sourceRead?.let{read->read.owner===gate() && read.lease.isCurrent()}==true}
+
+    fun containsSourceCard(tag:String?,card:ShelfItem):Boolean =
+        currentSourceGenre(tag)?.shelves?.any{card in it.items}==true
+
     fun clear() {
-        val old = reads.values.toList() + listOfNotNull(taxonomyRead)
+        val old = reads.values.toList() + listOfNotNull(taxonomyRead,sourceRead)
+        sourceRead=null
+        sourceTag=null
         taxonomyRead = null
         coverLease = null
         coverOwner = null
@@ -389,6 +433,12 @@ internal class AppleMusicWebEditorialUiSession(
 
     fun purgeRevoked() {
         val current = gate()
+        sourceRead?.takeIf{it.owner!==current || !it.lease.isCurrent()}?.let{
+            sourceRead=null
+            sourceTag=null
+            it.job.cancel()
+            _state.value=_state.value.copy(sourceGenre=null)
+        }
         if (coverLease != null && (coverOwner !== current || coverLease?.isCurrent() != true)) {
             coverLease = null
             coverOwner = null

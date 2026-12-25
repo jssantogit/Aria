@@ -964,4 +964,43 @@ class AppleMusicWebEditorialUiSessionTest {
         ).isEmpty())
     }
 
+    @Test fun sourceSupplementDoesNotDispatchLandingAndRevocationOrRouteSwitchWithdrawsCards() = runBlocking {
+        var current:ProviderPolicyGate?=gate()
+        val pending=CompletableDeferred<Unit>()
+        var nativeCalls=0
+        var sourceCalls=0
+        val card=ShelfItem("Track","Artist",null,null,"apple_music_web:br:song:123")
+        val session=AppleMusicWebEditorialUiSession(this,{current},
+            {ProviderCallResult.Denied},{_,_,_->nativeCalls++;ProviderCallResult.Denied},
+            readSourceGenre={tag,_->
+                sourceCalls++
+                if(tag=="v-pop")pending.await()
+                ProviderCallResult.Success(AriaSourceGenreProjection(tag,listOf(HomeShelf("Músicas do estilo",
+                    listOf(card),catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)),emptyMap()))
+            })
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertEquals(1,sourceCalls)
+        assertEquals(0,nativeCalls)
+        assertTrue(session.containsSourceCard("progressive metal",card))
+        assertTrue(session.state.value.genres.isEmpty())
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertEquals(1,sourceCalls)
+        session.loadSourceGenre("v-pop")
+        yield()
+        assertFalse(session.containsSourceCard("progressive metal",card))
+        session.loadSourceGenre(null)
+        pending.complete(Unit)
+        yield()
+        assertNull(session.state.value.sourceGenre)
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertTrue(session.containsSourceCard("progressive metal",card))
+        current=null
+        assertFalse(session.containsSourceCard("progressive metal",card))
+        session.purgeRevoked()
+        assertNull(session.state.value.sourceGenre)
+    }
+
 }

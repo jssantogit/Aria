@@ -48,8 +48,13 @@ internal fun parseAriaSourceTrackSeeds(raw:String):List<AriaSourceTrackSeed>{
             .groupBy{Triple(it.route,it.storefront,it.id)}.values.mapNotNull{it.distinct().singleOrNull()}
     }.getOrDefault(emptyList())
 }
+/** Reviewed genre-specific contradiction; not a global ban or minimum-vote rule.
+ * Joy Division's original Transmission is post-punk (Factory Records archive). */
+internal fun sourceTrackGenreContradicted(seed:AriaSourceTrackSeed):Boolean =
+    seed.route=="acid house" && seed.mbid=="4356bba2-853c-4ac0-b43f-c6e8f6bc9735"
+
 internal fun ariaSourceTrackCandidates(seeds:List<AriaSourceTrackSeed>,tag:String,store:String,excluded:Set<String> = emptySet(),excludedIsrc:Set<String> = emptySet()):List<AriaSourceTrackSeed> =
-    seeds.filter{it.route==tag && it.storefront==store && it.id !in excluded && (it.isrc.isEmpty() || it.isrc !in excludedIsrc)}
+    seeds.filter{it.route==tag && it.storefront==store && !sourceTrackGenreContradicted(it) && it.id !in excluded && (it.isrc.isEmpty() || it.isrc !in excludedIsrc)}
         .sortedWith(compareByDescending<AriaSourceTrackSeed>{it.votes}.thenBy{it.id})
         .distinctBy{it.mbid}.distinctBy{it.id}.take(12)
 
