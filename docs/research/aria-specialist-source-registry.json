@@ -1219,12 +1219,13 @@
       "scope": [
         "artist",
         "release_group",
-        "genre"
+        "genre",
+        "recording"
       ],
       "home": "https://www.allmusic.com/",
       "mode": "crosslink",
       "evidence_url": "https://www.wikidata.org/wiki/Property:P1728",
-      "note": "Use CC0 P1728/P1729/P9185 links, not bulk proprietary biographies or classifications.",
+      "note": "Use CC0 P1728/P1729/P1730 external identifiers; no bulk proprietary classifications or biographies.",
       "ingestion_status": "candidate_only"
     },
     {

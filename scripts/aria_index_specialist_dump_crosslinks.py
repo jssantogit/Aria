@@ -60,6 +60,8 @@ def canonical_uuid(raw):
 def hosts_for(registry):
     by_host=defaultdict(list)
     for s in validate_registry(registry):
+        # Illustrative demo records do not represent real catalogue facts.
+        if s["id"]=="vietnam_culture_demo":continue
         p=urlsplit(s["home"])
         home_host=p.hostname.removeprefix("www.")
         # Subpath-owned sites such as atwiki and institutional archives are

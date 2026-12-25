@@ -7,7 +7,7 @@ class RegistryTest(unittest.TestCase):
     def test_registry_and_strict_url(self):
         sources=validate_registry(json.loads(Path("docs/research/aria-specialist-source-registry.json").read_text()))
         by_id={s["id"]:s for s in sources}
-        self.assertEqual(len(sources),75)
+        self.assertEqual(len(sources),92)
         source=by_id["resident_advisor"]
         self.assertEqual(source_id(source,"https://ra.co/dj/sample-artist"),"sample-artist")
         self.assertIsNone(source_id(source,"https://ra.co.evil.test/dj/sample-artist"))
