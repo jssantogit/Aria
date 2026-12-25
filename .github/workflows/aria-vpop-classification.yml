@@ -1,0 +1,63 @@
+name: Aria V-pop classification and reusable candidate index
+on:
+  push:
+    branches: [study/aria-vpop-classification-20261225]
+    paths:
+      - '.github/workflows/aria-vpop-classification.yml'
+      - 'scripts/aria_index_vpop_classification.py'
+      - 'scripts/test_aria_index_vpop_classification.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  classification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set study directory
+        run: echo "STUDY_ROOT=$RUNNER_TEMP/vpop-classification" >> "$GITHUB_ENV"
+      - name: Verify invariants and identity tiers
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_vpop_classification.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_pop_regional_depth.py -v
+      - name: Replay authenticated regional evidence instead of repeating Apple and Wikidata requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDY_ROOT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51727456657" | jq -e '.head_sha=="3d4bc63733eeb90182db4fc712b42b6b0e27e019" and .conclusion=="success"' >/dev/null
+          while read -r id digest name; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$STUDY_ROOT/$name.zip"
+            echo "$digest  $STUDY_ROOT/$name.zip" | sha256sum --strict -c -
+            unzip -q "$STUDY_ROOT/$name.zip" -d "$STUDY_ROOT/$name"
+          done <<'ARTIFACTS'
+          17825671931 0d4cf6cb2f146d1dbe9f80170d3e9a1c04fae73508168f140f309fd5e20a5f35 jpop
+          17825706833 cc8fc9a6fb482b949fbaf4ef28563f946a764f80e379880129af8e599fc6ebfd prep
+          17825902278 08f6e40e4a130a453f1b39dd5d933a97eba8921548318d59e7065503388b221d vpop
+          ARTIFACTS
+      - name: Authenticate previous signed baseline
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$STUDY_ROOT/public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$STUDY_ROOT/public.der" --output "$STUDY_ROOT/index"
+      - name: Classify all lead editorial and direct track candidates, retain unresolved and contextual tiers
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_vpop_classification.py --prep "$STUDY_ROOT/prep/vpop-prep.json" --observed "$STUDY_ROOT/vpop/vpop-observed.json" --previous "$STUDY_ROOT/vpop/vpop-result.json" --graph "$STUDY_ROOT/jpop/jpop-replay.json" --bundle "$STUDY_ROOT/index" --trusted-key "$STUDY_ROOT/public.der" --cache "$STUDY_ROOT/cache" --output "$STUDY_ROOT/classification.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aria-vpop-classification
+          path: ${{ runner.temp }}/vpop-classification/classification.json
+          retention-days: 14
+      - name: Cleanup
+        if: always()
+        run: rm -rf "$STUDY_ROOT"
