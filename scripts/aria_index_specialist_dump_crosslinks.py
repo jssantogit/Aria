@@ -28,7 +28,7 @@ REL = {"l_artist_url":("artist",2,3),"l_recording_url":("recording",2,3),
        "l_release_url":("release",2,3),"l_release_group_url":("release_group",2,3),
        "l_url_work":("work",3,2)}
 WIDTH = {"url":5,"link":11,"link_type":16,
-         **{r:9 for r in REL},"artist":19,"recording":9,"release":14,"release_group":8,"work":6}
+         **{r:9 for r in REL},"artist":19,"recording":9,"release":14,"release_group":8,"work":7}
 ENTITIES = set(t[0] for t in REL.values())
 BATCH=20000
 SPECIALIZED_TYPES={"discogs":"discogs","vgmdb":"vgmdb"}
@@ -46,7 +46,7 @@ def rows(stream, table):
     for n,line in enumerate(stream,1):
         p=line.rstrip(b"\n").split(b"\t")
         if len(p)!=WIDTH[table]:
-            raise ValueError(f"schema width mismatch {table} row={n}")
+            raise ValueError(f"schema width mismatch {table} row={n}: expected {WIDTH[table]}, got {len(p)}")
         yield p
 
 
@@ -207,9 +207,9 @@ def emit(db,output):
     for source,entity,amount in db.execute("""SELECT s.source,s.entity,count(DISTINCT i.mbid) FROM selected s
           JOIN identity i ON s.entity=i.entity AND s.native=i.native GROUP BY s.source,s.entity"""):
         counters[source][entity+"_distinct"]=amount
-    distinct=db.execute("""SELECT count(*) FROM (SELECT DISTINCT i.entity,i.mbid FROM selected s
-      JOIN identity i ON s.entity=i.entity AND s.native=i.native)""").fetchone()[0]
-    return n,distinct,{k:dict(v) for k,v in sorted(counters.items())}
+    distinct_by_entity=dict(db.execute("""SELECT i.entity,count(DISTINCT i.mbid) FROM selected s
+      JOIN identity i ON s.entity=i.entity AND s.native=i.native GROUP BY i.entity"""))
+    return n,sum(distinct_by_entity.values()),{k:dict(v) for k,v in sorted(counters.items())},distinct_by_entity
 
 
 def file_sha256(path):
@@ -230,10 +230,10 @@ def run(core,registry,output,snapshot,scratch):
         load_relationships(db,core,hosts_for(registry))
         conflicts,selected=select_edges(db,registry)
         load_identities(db,core)
-        n,distinct,counts=emit(db,output)
+        n,distinct,counts,distinct_by_entity=emit(db,output)
     return {"snapshot":snapshot,"registry_sources":len(registry["sources"]),
             "sources_with_edges":len(counts),"selected_rows":selected,"conflict_rows":conflicts,
-            "identity_edges":n,"distinct_entity_mbids":distinct,"by_source":counts,
+            "identity_edges":n,"distinct_entity_mbids":distinct,"distinct_by_entity":distinct_by_entity,"by_source":counts,
             "edge_sha256":file_sha256(output),
             "scope":"candidate_identity_edges_only_no_genre_or_runtime_admission",
             "license":"MusicBrainz contributors, core CC0; no external source content fetched."}
