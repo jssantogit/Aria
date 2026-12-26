@@ -1,0 +1,98 @@
+name: Aria Index — sign and privately stage verified paged proof
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-paged-private-stage.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-paged-proof-private-draft
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Authenticate exact paged proof artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/paged-stage"
+          mkdir -p "$root/pages"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51868206543" | jq -e '.conclusion=="success" and .head_sha=="281fefdc72ac8758e2810219e863803b954602ef"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17881115209" | jq -e '.workflow_run.id==51868206543 and .digest=="sha256:63ba6525b7e1749430df1e477a973b85abc5706ad353dc8c8c19442b721093d2" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17881115209/zip" > "$root/pages.zip"
+          echo "63ba6525b7e1749430df1e477a973b85abc5706ad353dc8c8c19442b721093d2  $root/pages.zip" | sha256sum --strict -c -
+          unzip -q "$root/pages.zip" -d "$root/pages"
+          (cd "$root/pages"; sha256sum --strict -c SHA256SUMS)
+          echo "31b8ea7d741ba81d14e1a6215ee31442c51f7aec271b97518281b026a6e319e7  $root/pages/catalog-root.json" | sha256sum --strict -c -
+          jq -e '.schema==1 and .scope=="paged_catalog_offline_candidate_not_production" and .route_count==4470 and .counts["genre/tracks"]==3496992 and (.assets|length)==9 and (.generation|test("^[0-9a-f]{64}$"))' "$root/pages/catalog-root.json" >/dev/null
+      - name: Sign candidate with configured Aria trust anchor
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/paged-stage"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          test -n "$MB_PRIVATE"
+          test -n "$MB_PUBLIC"
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 --decode > "$scratch/public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$scratch/public.der" "$scratch/derived.der"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -text -noout | grep -Fxq 'ASN1 OID: prime256v1'
+          openssl dgst -sha256 -sign "$scratch/private.pem" -out "$root/pages/catalog-signature.der" "$root/pages/catalog-root.json"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -out "$scratch/public.pem"
+          openssl dgst -sha256 -verify "$scratch/public.pem" -signature "$root/pages/catalog-signature.der" "$root/pages/catalog-root.json"
+          (cd "$root/pages"; sha256sum catalog-root.json catalog-signature.der catalog-pack-*.bin > SHA256SUMS)
+      - name: Stage restricted draft and verify complete publisher readback
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo=jssantogit/Aria-Index
+          root="$RUNNER_TEMP/paged-stage"
+          tag=aria-paged-proof-20261225-31b8ea7d741b
+          gh api "repos/$repo" | jq -e '.private==true and .full_name=="jssantogit/Aria-Index"' >/dev/null
+          before="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          [[ "$before" =~ ^musicbrainz-[0-9]+$ ]]
+          gh release list --repo "$repo" --limit 100 --json tagName | jq -e --arg tag "$tag" 'all(.[]; .tagName!=$tag)' >/dev/null
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes 'Signed development paged proof; not production or latest. Metadata only, no playback or media. MusicBrainz contributors (core CC0, derived CC BY-NC-SA 3.0), Wikidata CC0, attribution and provenance in signed root.'
+          gh release upload "$tag" --repo "$repo" "$root/pages/catalog-root.json" "$root/pages/catalog-signature.der" "$root/pages"/catalog-pack-*.bin "$root/pages/SHA256SUMS"
+          gh api --paginate "repos/$repo/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.draft==true and .tag_name==$tag)] | if length==1 then .[0] else error("expected single draft") end' > "$root/release.json"
+          jq -e '(.assets|length)==12 and .draft==true' "$root/release.json" >/dev/null
+          mkdir "$root/readback"
+          gh release download "$tag" --repo "$repo" --dir "$root/readback"
+          cmp "$root/pages/SHA256SUMS" "$root/readback/SHA256SUMS"
+          (cd "$root/readback"; sha256sum --strict -c SHA256SUMS)
+          test "$before" = "$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          jq -c '{tag_name,draft,id,html_url,assets:[.assets[]|{name,id,size}]}' "$root/release.json" > "$root/asset-map.json"
+          echo "ARIA_SIGNED_PAGED_DRAFT $(jq -c '{tag_name,draft,id,html_url}' "$root/release.json")"
+      - name: Check read-only account visibility without any fallback credential
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/paged-stage"
+          repo=jssantogit/Aria-Index
+          id="$(jq -r '.assets[]|select(.name=="catalog-root.json").id' "$root/release.json")"
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'ARIA_PAGED_READER_CHECK {"configured":false,"accessible":false}'
+          elif gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$root/reader-root.json" 2>/dev/null && cmp -s "$root/reader-root.json" "$root/pages/catalog-root.json"; then
+            echo 'ARIA_PAGED_READER_CHECK {"configured":true,"accessible":true}'
+          else
+            echo 'ARIA_PAGED_READER_CHECK {"configured":true,"accessible":false}'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-paged-proof-private-stage-receipt
+          path: ${{ runner.temp }}/paged-stage/asset-map.json
+          retention-days: 30
+      - name: Clean local data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/paged-stage"
