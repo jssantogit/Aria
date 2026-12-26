@@ -15,8 +15,37 @@ jobs:
           persist-credentials: false
       - name: Verify exact totals and first/tail static pages
         run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_entities.py' -v
-  project:
+  parts:
     needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [artist, recording, release]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Materialize and reconcile independent entity partition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          df -h .
+          python3 scripts/aria_index_static_entities.py --work "$RUNNER_TEMP/aria-static-work" --output "$RUNNER_TEMP/aria-static-part" --part "$PART"
+          df -h .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-static-v2-entities-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/aria-static-part/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 30
+  project:
+    needs: parts
     runs-on: ubuntu-latest
     timeout-minutes: 330
     strategy:
@@ -27,14 +56,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Authenticate full receipt and materialize every page for family
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FAMILY: ${{ matrix.family }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: aria-static-v2-entities-part-*
+          path: ${{ runner.temp }}/aria-static-parts
+      - name: Verify and merge all three authenticated entity partitions
         run: |
           set -euo pipefail
           df -h .
-          python3 scripts/aria_index_static_entities.py --work "$RUNNER_TEMP/aria-static-work" --output "$RUNNER_TEMP/aria-static-output"
+          python3 scripts/aria_index_static_entities.py --merge "$RUNNER_TEMP/aria-static-parts" --output "$RUNNER_TEMP/aria-static-output"
           df -h .
       - name: Sign reconciled family root with existing trust anchor
         env:
