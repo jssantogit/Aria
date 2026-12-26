@@ -59,6 +59,42 @@ class AppleMusicWebEditorialGatewayTest {
         assertTrue(wrong.linkedSongMetadata(emptyList(),listOf("USAAA1234567"),"br") is ProviderCallResult.Failed)
     }
 
+    @Test fun filteredMetadataPreservesNativeLinksAndMultiArtistEvidence() = runBlocking {
+        val code="036000291452"
+        val transport=AppleMusicWebTransport { _,path,params ->
+            assertEquals("/v1/catalog/br/albums",path)
+            assertEquals(code,params["filter[upc]"])
+            """{"data":[{"id":"10","type":"albums","attributes":{"name":"Album","upc":"00036000291452"},"relationships":{"artists":{"data":[{"id":"20","type":"artists"},{"id":"21","type":"artists"}]}}}],"meta":{"filters":{"upc":{"036000291452":[{"id":"10","type":"albums","href":"/v1/catalog/br/albums/10"}]}}}}"""
+        }
+        val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),gate(discography))
+        val result=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(code),"br") as ProviderCallResult.Success
+        val batch=(result.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("10"),batch.requestedLinks[code])
+        assertEquals(listOf("20","21"),batch.rows.single().completeArtistIds)
+        assertNull(batch.rows.single().item.artistId)
+        assertFalse(batch.truncated)
+        val denied=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),gate(search))
+        assertEquals(ProviderCallResult.Denied,denied.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(code),"br"))
+        assertTrue(gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf("036000291453"),"br") is ProviderCallResult.Failed)
+    }
+    @Test fun equivalentIdsDoNotInferIdentityFromArrayOrder() = runBlocking {
+        val transport=AppleMusicWebTransport { _,path,params ->
+            assertEquals("/v1/catalog/jp/songs",path)
+            assertEquals("100,101",params["filter[equivalents]"])
+            """{"data":[{"id":"201","type":"songs","attributes":{"name":"A"},"relationships":{"artists":{"data":[{"id":"20","type":"artists"}],"next":"/v1/catalog/jp/songs/201/artists?offset=1"}}}],"meta":{"filters":{"equivalents":{"101":[{"id":"201","type":"songs","href":"/v1/catalog/jp/songs/201"}],"100":[{"id":"200","type":"songs","href":"/v1/catalog/jp/songs/200"}]}}}}"""
+        }
+        val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),gate(discography))
+        val result=gateway.filteredIdentityMetadata(AppleMusicWebKind.SONG,"equivalents",listOf("100","101"),"jp") as ProviderCallResult.Success
+        val batch=(result.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("201"),batch.requestedLinks["101"])
+        assertTrue(batch.truncated)
+        assertNull(batch.rows.single().completeArtistIds)
+        val wrong=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,_,_ ->
+            """{"data":[{"id":"201","type":"songs","attributes":{"name":"A"}}],"meta":{"filters":{"equivalents":{"999":[{"id":"201","type":"songs"}]}}}}"""
+        }),gate(discography))
+        assertTrue(wrong.filteredIdentityMetadata(AppleMusicWebKind.SONG,"equivalents",listOf("100"),"jp") is ProviderCallResult.Failed)
+    }
+
     @Test fun searchDeniedBeforeTransportAndNeverFallsBackToItunes() = runBlocking {
         var requests = 0
         val gateway = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(

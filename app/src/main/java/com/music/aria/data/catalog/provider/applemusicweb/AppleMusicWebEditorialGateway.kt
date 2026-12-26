@@ -565,6 +565,22 @@ internal class AppleMusicWebEditorialGateway(
             outcome
         }
 
+    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebIdentityBatch>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
+            val batch=catalog.filteredIdentityMetadata(kind,filter,requested,storefront)
+            validateItems(batch.rows.map { it.item },storefront,setOf(kind))
+            AppleMusicWebOutcome.Complete(batch)
+        }
+
+    suspend fun linkedIdentityMetadata(kind: AppleMusicWebKind, ids: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebIdentityRow>>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
+            val rows=catalog.linkedIdentityMetadata(kind,ids,storefront)
+            validateItems(rows.map { it.item },storefront,setOf(kind))
+            AppleMusicWebOutcome.Complete(rows)
+        }
+
     suspend fun linkedArtistMetadata(ids: List<String>, country: String):
         ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->

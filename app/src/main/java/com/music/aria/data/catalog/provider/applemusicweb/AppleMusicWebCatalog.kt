@@ -29,6 +29,26 @@ internal enum class AppleMusicWebKind(val apiType: String, val identityType: Str
 
 internal data class AppleMusicWebBatchSongs(val rows: List<AppleMusicWebItem>, val truncated: Boolean)
 
+/** Typed candidate evidence only, never a MusicBrainz identity or playback grant. */
+internal data class AppleMusicWebIdentityRow(
+    val item: AppleMusicWebItem,
+    val completeArtistIds: List<String>?,
+)
+internal data class AppleMusicWebIdentityBatch(
+    val rows: List<AppleMusicWebIdentityRow>,
+    val requestedLinks: Map<String, List<String>>,
+    val truncated: Boolean,
+)
+
+/** UPC/EAN/GTIN comparison preserves significant digits and verifies the check digit. */
+internal fun appleMusicWebGtin(raw: String?): String? {
+    val code = raw ?: return null
+    if (code.length !in setOf(8, 12, 13, 14) || !code.all { it in '0'..'9' } || code.all { it == '0' }) return null
+    val sum = code.dropLast(1).reversed().mapIndexed { i, c -> (c-'0') * if (i % 2 == 0) 3 else 1 }.sum()
+    if ((10 - sum % 10) % 10 != code.last()-'0') return null
+    return code.padStart(14, '0')
+}
+
 @kotlinx.serialization.Serializable
 internal data class AppleMusicWebItem(
     val id: String,
@@ -1059,6 +1079,90 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     }
 
     /** One bounded public metadata batch for already linked albums. */
+    private fun completeCredits(raw: JsonObject): List<String>? {
+        val artists=raw.obj("relationships")?.obj("artists") ?: return null
+        val data=artists["data"] as? JsonArray ?: return null
+        if (artists.str("next") != null || data.isEmpty() || data.size>32) return null
+        val ids=data.map { entry ->
+            val obj=entry as? JsonObject ?: return null
+            val id=obj.str("id") ?: return null
+            if (obj.str("type") != "artists" || !id.matches(Regex("[1-9][0-9]{0,11}"))) return null
+            id
+        }
+        if (ids.distinct().size!=ids.size) return null
+        val explicit=raw.obj("attributes")?.str("artistId")
+        return ids.takeIf { explicit == null || explicit in it }
+    }
+
+    /** Official UPC and equivalent filters return requested -> provider ID associations.
+     * Preserve the association, never guess by response ordering or silently merge editions. */
+    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String): AppleMusicWebIdentityBatch {
+        require(kind in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM))
+        require(filter=="equivalents" || (filter=="upc" && kind==AppleMusicWebKind.ALBUM))
+        require(requested.size in 1..8 && requested.distinct().size==requested.size)
+        if (filter=="upc") {
+            require(requested.all { appleMusicWebGtin(it)!=null } && requested.map(::appleMusicWebGtin).distinct().size==requested.size)
+        } else requested.forEach { resourceId(it,kind) }
+        val sf=storefront(country)
+        val path="/v1/catalog/$sf/${kind.apiType}"
+        val body=parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,path,
+            mapOf("filter[$filter]" to requested.joinToString(","),"include" to "artists","limit" to "25")))
+        if ("errors" in body || body["data"] !is JsonArray)
+            throw AppleMusicWebProtocolException("Invalid filtered identity envelope")
+        val seen=hashSetOf<String>()
+        val rows=body.objects("data").map { raw ->
+            val id=raw.str("id") ?: throw AppleMusicWebProtocolException("Missing filtered identity")
+            if (raw.str("type")!=kind.apiType || !seen.add(id))
+                throw AppleMusicWebProtocolException("Wrong filtered identity")
+            resourceId(id,kind)
+            AppleMusicWebIdentityRow(convert(raw,sf) ?: throw AppleMusicWebProtocolException("Invalid filtered metadata"),completeCredits(raw))
+        }
+        val mapping=body.obj("meta")?.obj("filters")?.obj(filter)
+        if (mapping==null && rows.isNotEmpty()) throw AppleMusicWebProtocolException("Missing requested filter linkage")
+        if (mapping!=null && mapping.keys.any { it !in requested }) throw AppleMusicWebProtocolException("Unexpected filter key")
+        val links=linkedMapOf<String,List<String>>()
+        var partial=!body.str("next").isNullOrBlank() || mapping==null
+        val byId=rows.associateBy { it.item.id }
+        for (key in requested) {
+            val entries=mapping?.get(key) ?: continue
+            if (entries !is JsonArray) throw AppleMusicWebProtocolException("Invalid filter linkage")
+            val ids=entries.map { value ->
+                val entry=value as? JsonObject ?: throw AppleMusicWebProtocolException("Invalid filter link")
+                val id=entry.str("id") ?: throw AppleMusicWebProtocolException("Missing filtered link ID")
+                resourceId(id,kind)
+                if (entry.str("type")!=kind.apiType ||
+                    (entry.str("href")?.let { it!="$path/$id" }==true))
+                    throw AppleMusicWebProtocolException("Wrong filter link type or storefront")
+                val row=byId[id]
+                if (row==null) partial=true
+                else if (filter=="upc" && appleMusicWebGtin(row.item.upc)!=appleMusicWebGtin(key))
+                    throw AppleMusicWebProtocolException("UPC mismatch in linked album")
+                id
+            }
+            if (ids.distinct().size!=ids.size) throw AppleMusicWebProtocolException("Duplicate filter link")
+            links[key]=ids
+        }
+        if (rows.any { row -> links.values.none { row.item.id in it } })
+            throw AppleMusicWebProtocolException("Unlinked metadata returned")
+        return AppleMusicWebIdentityBatch(rows,links,partial)
+    }
+
+    /** Full direct native credit evidence for exact known IDs; partial credits remain unknown. */
+    suspend fun linkedIdentityMetadata(kind: AppleMusicWebKind, ids: List<String>, country: String): List<AppleMusicWebIdentityRow> {
+        require(kind in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM))
+        require(ids.size in 1..25 && ids.distinct().size==ids.size)
+        ids.forEach { resourceId(it,kind) }
+        val sf=storefront(country)
+        val body=parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,"/v1/catalog/$sf/${kind.apiType}",mapOf("ids" to ids.joinToString(","),"include" to "artists")))
+        if ("errors" in body || body["data"] !is JsonArray) throw AppleMusicWebProtocolException("Invalid linked identity envelope")
+        val seen=hashSetOf<String>()
+        return body.objects("data").map { raw ->
+            val id=raw.str("id") ?: throw AppleMusicWebProtocolException("Missing linked identity")
+            if (id !in ids || raw.str("type")!=kind.apiType || !seen.add(id)) throw AppleMusicWebProtocolException("Wrong linked identity")
+            AppleMusicWebIdentityRow(convert(raw,sf) ?: throw AppleMusicWebProtocolException("Invalid metadata"),completeCredits(raw))
+        }
+    }
+
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
         require(ids.size in 1..25 && ids.distinct().size == ids.size)
         val sf = storefront(country)
