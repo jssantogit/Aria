@@ -1,0 +1,61 @@
+name: Aria research — Fairygaze Apple and Bandcamp full-baseline overlap
+on:
+  push:
+    branches: [study/fairygaze-applemusic-identity-20261226]
+    paths: ['.github/workflows/aria-fairygaze-full-baseline.yml','scripts/aria_fairygaze_full_baseline.py','scripts/test_aria_fairygaze_full_baseline.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-fairygaze-full-baseline
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test scoped Bandcamp URLs and independent overlap accounting
+        run: |
+          python3 -m pip install 'huggingface_hub==0.34.4' 'pyarrow==20.0.0'
+          python3 -m unittest discover -s scripts -p test_aria_fairygaze_full_baseline.py -v
+      - name: Authenticate full MusicBrainz and Discogs native candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fairy-baseline";mkdir -p "$root/output" "$root/cache"
+          df -h .
+          for spec in 'mb 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a' 'dc 51879784314 869924a3aebe89d225c74fe6e08544eb0eadb257 17886469574 a7d8da003ac7eec1e110d1b6f64b19ec0169a797f5a2102582a0f857d18a26eb'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name"; sha256sum --strict -c SHA256SUMS)
+            rm "$root/$name.zip"
+          done
+      - name: Measure bounded factual metadata sample against both sources
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fairy-baseline"
+          python3 scripts/aria_fairygaze_full_baseline.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --dc "$root/dc/discogs.sqlite" --dc-manifest "$root/dc/manifest.json" --cache "$root/cache" --scratch "$root/scratch.sqlite" --output "$root/output/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="fairygaze_bounded_full_baseline_overlap_research_only" and (.sources|length)==2 and .sources.applemusic.manifest.rows==103788427 and .sources.bandcamp.manifest.rows==49258701' "$root/output/report.json" >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-fairygaze-bounded-overlap-report
+          path: ${{ runner.temp }}/fairy-baseline/output/report.json
+          retention-days: 30
+      - name: Clean source sample
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/fairy-baseline"
