@@ -1,0 +1,29 @@
+name: Aria Index — private full generation backup
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-generation-backup.yml','scripts/aria_index_generation_backup.py','scripts/test_aria_index_generation_backup.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-full-generation-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify split, roundtrip and corruption rejection
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_generation_backup.py' -v
+      - name: Preserve exact pinned artifacts in existing private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARIA_BACKUP_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: python3 scripts/aria_index_generation_backup.py publish --root "$RUNNER_TEMP/aria-full-backup"
