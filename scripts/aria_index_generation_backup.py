@@ -79,10 +79,29 @@ def publish(pins,proof_pins,work,token):
     allpins=dict(pins,**proof_pins);require(set(allpins)==NAMES,"incorrect backup inventory")
     for p in allpins.values():pin_ok(p)
     private(token);before=latest(token)
-    # Refuse to overwrite any existing draft or completed release.
-    tags=json.loads(call("release","list","--repo",REPO,"--limit","100","--json","tagName",token=token))
-    require(not any(t["tagName"]==TAG for t in tags),"draft already exists; inspect before retry")
-    call("release","create",TAG,"--repo",REPO,"--draft","--title",TAG,"--notes",
+    # A completed verified backup is a no-op on subsequent CI runs. A partial
+    # draft may resume only after verifying exact existing part bytes.
+    matches=[r for r in json.loads(call("api","repos/"+REPO+"/releases?per_page=100",token=token)) if r["tag_name"]==TAG]
+    require(len(matches)<=1,"ambiguous backup release")
+    existing={}
+    if matches:
+        current=matches[0];require(current["draft"] is True,"backup must remain private draft")
+        existing={a["name"]:a for a in current["assets"]};require(len(existing)==len(current["assets"]),"duplicate asset names")
+        if "backup-manifest.json" in existing:
+            p=work/"existing-manifest.json";get_asset("backup-manifest.json",p,token)
+            m=read(p);require(m["scope"]=="private_full_generation_backup_readback_verified_not_deployed" and m["generation"]==GEN and set(m["entries"])==NAMES,"existing manifest lineage")
+            expected={"backup-manifest.json":(p.stat().st_size,digest(p))}
+            for name,pin in allpins.items():
+                e=m["entries"][name];validate_entry(name,e,pin)
+                for part in e["parts"]:expected[part["name"]]=(part["size"],part["sha256"])
+            require(set(expected)==set(existing),"existing backup asset inventory")
+            for name,(size,h) in expected.items():
+                a=existing[name];require(a["size"]==size and a.get("digest")=="sha256:"+h,"existing backup asset digest "+name)
+            private(token);require(latest(token)==before,"latest release changed")
+            print("ARIA_FULL_BACKUP_REUSED "+json.dumps(dict(generation=GEN,tag=TAG,url=current["html_url"],assets=len(expected),bytes=sum(e["bytes"] for e in m["entries"].values()),manifest_sha256=digest(p))),flush=True)
+            return
+    else:
+        call("release","create",TAG,"--repo",REPO,"--draft","--title",TAG,"--notes",
          "Private immutable-source backup, not latest or deployed. MusicBrainz CC0 core and CC BY-NC-SA 3.0 supplementary, Discogs community metadata CC0, Wikidata and AcousticBrainz CC0; component manifests contain source provenance. Metadata, no media/playback grants.",token=token)
     entries={}
     for name,pin in sorted(allpins.items()):
@@ -91,7 +110,10 @@ def publish(pins,proof_pins,work,token):
             parts=[];remote_hash=hashlib.sha256()
             for local,part in pieces(archive,name,folder):
                 private(token)
-                call("release","upload",TAG,"--repo",REPO,str(local),token=token)
+                if part["name"] not in existing:
+                    call("release","upload",TAG,"--repo",REPO,str(local),token=token)
+                else:
+                    a=existing[part["name"]];require(a["size"]==part["size"] and a.get("digest")=="sha256:"+part["sha256"],"existing part mismatch")
                 rb=folder/"readback";get_asset(part["name"],rb,token)
                 require(rb.stat().st_size==part["size"] and digest(rb)==part["sha256"],"private part readback mismatch")
                 with rb.open("rb") as f:
