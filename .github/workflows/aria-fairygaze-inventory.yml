@@ -1,0 +1,47 @@
+name: Aria Index — Fairygaze source manifest inventory
+on:
+  push:
+    branches: [study/fairygaze-applemusic-identity-20261226]
+    paths:
+      - '.github/workflows/aria-fairygaze-inventory.yml'
+      - 'scripts/aria_fairygaze_inventory.py'
+      - 'scripts/test_aria_fairygaze_inventory.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test strict manifest accounting
+        run: python3 -m unittest discover -s scripts -p test_aria_fairygaze_inventory.py -v
+      - name: Install manifest reader
+        run: python3 -m pip install 'huggingface_hub==0.34.4'
+      - name: Inventory immutable public manifests
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fairygaze-inventory"
+          mkdir -p "$root/cache" "$root/output"
+          python3 scripts/aria_fairygaze_inventory.py --cache "$root/cache" --output "$root/output/inventory.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="manifest_inventory_not_unique_recordings_or_admission" and (.sources|length)==15 and .total_declared_rows>0' "$root/output/inventory.json" >/dev/null
+          (cd "$root/output"; sha256sum inventory.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fairygaze-source-manifest-inventory
+          path: ${{ runner.temp }}/fairygaze-inventory/output
+          retention-days: 14
+          if-no-files-found: error
+      - name: Clean research scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/fairygaze-inventory"
