@@ -64,6 +64,9 @@ def choose(song,candidates,artist,album,local_isrc_owners,identity_native):
     if not identity_native:status="artist_name_scope_"+status
     return status,row,normalized_gain
 def run(db,report):
+    discography=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='disc_seed'").fetchone() is not None
+    prefix='disc_' if discography else 'full_'
+    group_links='disc_group_recording' if discography else 'full_recording_group'
     seed_by_apple={a:(m,n) for a,m,n in db.execute("""SELECT p.apple_id,p.mbid,a.name FROM verified_provider p JOIN artist_metadata a ON a.mbid=p.mbid
          WHERE p.kind='artist' AND p.storefront='br'""")}
     require(len(seed_by_apple)==4587,"verified artist inputs")
@@ -92,25 +95,25 @@ def run(db,report):
         # One local join over selected tracks; no claims of global uniqueness.
         all_local_isrcs[code]=0
     # full_isrc PK is recording,isrc; scan once for observed ISRCs.
-    for rec,code in db.execute("SELECT recording,isrc FROM full_isrc"):
+    for rec,code in db.execute(f"SELECT recording,isrc FROM {prefix}isrc"):
         if code in all_local_isrcs:all_local_isrcs[code]+=1
     byartist=collections.defaultdict(list)
     for sid,(artist,native) in scopes.items():byartist[artist].append(sid)
     for artist,ids in byartist.items():
         mbid,name=seed_by_apple[artist]
         records={}
-        for rid,guid,title,credit,duration in db.execute("""SELECT DISTINCT r.id,r.mbid,r.title,c.name,r.duration_ms
-             FROM full_artist a JOIN full_credit_artist ca ON ca.artist=a.id AND ca.position=0
-             JOIN full_credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN full_recording r ON r.credit_id=c.id WHERE a.mbid=?""",(mbid,)):
+        for rid,guid,title,credit,duration in db.execute(f"""SELECT DISTINCT r.id,r.mbid,r.title,c.name,r.duration_ms
+             FROM {prefix}artist a JOIN {prefix}credit_artist ca ON ca.artist=a.id AND ca.position=0
+             JOIN {prefix}credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN {prefix}recording r ON r.credit_id=c.id WHERE a.mbid=?""",(mbid,)):
             records[rid]={"mbid":str(UUID(bytes=guid)),"title":title,"credit":credit,"duration":duration,"isrcs":set(),"albums":set()}
         # Obtain full album/ISRC evidence only for scoped artist recordings.
-        for rid,grouptitle in db.execute("""SELECT r.id,g.title FROM full_artist a JOIN full_credit_artist ca ON ca.artist=a.id AND ca.position=0
-          JOIN full_credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN full_recording r ON r.credit_id=c.id
-          JOIN full_recording_group l ON l.recording=r.id JOIN full_group g ON g.id=l.release_group WHERE a.mbid=?""",(mbid,)):
+        for rid,grouptitle in db.execute(f"""SELECT r.id,g.title FROM {prefix}artist a JOIN {prefix}credit_artist ca ON ca.artist=a.id AND ca.position=0
+          JOIN {prefix}credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN {prefix}recording r ON r.credit_id=c.id
+          JOIN {group_links} l ON l.recording=r.id JOIN {prefix}group g ON g.id=l.release_group WHERE a.mbid=?""",(mbid,)):
             records[rid]["albums"].add(grouptitle)
-        for rid,code in db.execute("""SELECT r.id,i.isrc FROM full_artist a JOIN full_credit_artist ca ON ca.artist=a.id AND ca.position=0
-          JOIN full_credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN full_recording r ON r.credit_id=c.id
-          JOIN full_isrc i ON i.recording=r.id WHERE a.mbid=?""",(mbid,)):
+        for rid,code in db.execute(f"""SELECT r.id,i.isrc FROM {prefix}artist a JOIN {prefix}credit_artist ca ON ca.artist=a.id AND ca.position=0
+          JOIN {prefix}credit c ON c.id=ca.credit AND c.expected_artists=1 JOIN {prefix}recording r ON r.credit_id=c.id
+          JOIN {prefix}isrc i ON i.recording=r.id WHERE a.mbid=?""",(mbid,)):
             records[rid]["isrcs"].add(code)
         exact_index=collections.defaultdict(list)
         for row in records.values():exact_index[normalized_title(row["title"],name)].append(row)
@@ -141,7 +144,7 @@ def main():
     p=argparse.ArgumentParser()
     for k in ("database","manifest","report","output"):p.add_argument("--"+k,type=Path,required=True)
     a=p.parse_args();m=read(a.manifest);r=read(a.report)
-    require(m["scope"]=="expanded_unified_offline_candidate_not_production" and digest(a.database)==m["database_sha256"] and r["scope"]=="ams_br_discography_metadata_coverage_only" and r["snapshot"]==m["snapshot"],"input scope")
+    require(m["scope"] in {"expanded_unified_offline_candidate_not_production","expanded_unified_discographies_offline_candidate_not_production"} and digest(a.database)==m["database_sha256"] and r["scope"]=="ams_br_discography_metadata_coverage_only" and r["snapshot"]==m["snapshot"],"input scope")
     with sqlite3.connect(a.database.resolve().as_uri()+"?mode=ro&immutable=1",uri=True) as db:result=run(db,r)
     result["source_database_sha256"]=m["database_sha256"];result["source_report_sha256"]=digest(a.report)
     a.output.write_text(json.dumps(result,sort_keys=True)+"\n")
