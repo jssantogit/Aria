@@ -1,0 +1,32 @@
+name: Aria Index — independent specialist metal supplement
+on:
+  push:
+    branches: [study/aria-metal-supplement-20261226]
+    paths: ['scripts/aria_index_metal_supplement.py','scripts/test_aria_index_metal_supplement.py','.github/workflows/aria-index-metal-supplement.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_metal_supplement.py' -v
+  candidate:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify specialist evidence and join exact artist discographies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/aria_index_metal_supplement.py --work "$RUNNER_TEMP/metal-work" --out "$RUNNER_TEMP/metal-supplement"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-metal-specialist-supplement-candidate
+          path: ${{ runner.temp }}/metal-supplement
+          if-no-files-found: error
+          retention-days: 30

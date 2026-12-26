@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Materialize exact specialist artist claims and cautious solo discographies.
+Candidate only; free tags (including negative tags) must be checked before any
+publication. Retains source facts separately from inferred memberships.
+"""
+import argparse,json,sqlite3,tempfile
+from pathlib import Path
+from uuid import UUID
+from aria_source_index import digest,read,require
+from aria_index_restore import api_json,extract_exact
+from aria_index_static_projection import NEEDED,selected
+import subprocess
+
+SPECIALIST=dict(run=52005539981,job=160795539560,head="66e5981044b97a6224bea09b01d78b6941904e34",
+ artifact_id=17934696467,zip_sha256="d07349a507385627a1f7ad4beb296f484d074c0f069a9e49d54103d30d5dd9da")
+TARGETS={"progressive death metal","raw black metal"}
+TYPES={"artist":("disc_artist","artist","route_artist"),"recording":("disc_recording","recording","route_recording"),"release_group":("disc_group","release_group","route_release_group")}
+def specialist_claims(doc):
+    require(doc["scope"]=="specialist_artist_evidence_only_no_track_inheritance" and not doc["wikidata_error"],"specialist scope")
+    for row in doc["wikidata"]:
+        require(row["route"] in TARGETS and row["evidence"]=="wikidata_artist_genre_claim","specialist claim")
+        yield dict(route=row["route"],kind="artist",mbid=row["mbid"],source="wikidata_artist_genre_claim",votes=None,detail=row)
+    for row in doc["reviewed_metallum_seeds"]:
+        if row.get("verified_mbid"):
+            require(row["route"] in TARGETS and row["reason"] in ("exact_musicbrainz_metallum_band_relationship","wikidata_exact_metallum_to_musicbrainz_crosswalk"),"reviewed identity")
+            yield dict(route=row["route"],kind="artist",mbid=row["verified_mbid"],source="reviewed_metallum_artist_genre",votes=None,detail=row)
+
+def obtain(stage):
+    p=SPECIALIST;prefix="repos/jssantogit/Aria/actions"
+    run=api_json(f'{prefix}/runs/{p["run"]}')
+    jobs=api_json(f'{prefix}/runs/{p["run"]}/jobs')["jobs"]
+    matches=[j for j in jobs if j["id"]==p["job"]]
+    require(run["head_sha"]==p["head"] and len(matches)==1 and matches[0]["name"]=="specialist" and matches[0]["conclusion"]=="success","independent specialist job proof")
+    a=api_json(f'{prefix}/artifacts/{p["artifact_id"]}')
+    require(a["name"]=="aria-metal-specialist-evidence" and a["workflow_run"]["id"]==p["run"] and a["digest"]=="sha256:"+p["zip_sha256"] and not a["expired"],"artifact identity")
+    z=stage/"specialist.zip"
+    with z.open("xb") as f:subprocess.run(["gh","api",f'{prefix}/artifacts/{p["artifact_id"]}/zip'],stdout=f,check=True)
+    require(z.stat().st_size==a["size_in_bytes"] and digest(z)==p["zip_sha256"],"artifact bytes")
+    folder=stage/"specialist";extract_exact(z,folder,{"specialist-evidence.json"});z.unlink()
+    return read(folder/"specialist-evidence.json"),digest(folder/"specialist-evidence.json")
+
+def materialize(db,claims):
+    db.executescript("""
+    CREATE TABLE result.source_claim(route TEXT NOT NULL,kind TEXT NOT NULL,mbid BLOB NOT NULL,entity INTEGER,source TEXT NOT NULL,votes INTEGER,detail TEXT NOT NULL);
+    CREATE TEMP TABLE comparable(a TEXT,b TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
+    INSERT INTO comparable SELECT id,id FROM bank.route;
+    WITH RECURSIVE ancestors(child,parent) AS (
+       SELECT route,parent FROM bank.route_parent UNION SELECT a.child,p.parent FROM ancestors a JOIN bank.route_parent p ON p.route=a.parent
+    ) INSERT OR IGNORE INTO comparable SELECT child,parent FROM ancestors UNION SELECT parent,child FROM ancestors;
+    CREATE TEMP TABLE genre_route(route TEXT PRIMARY KEY,genre INTEGER UNIQUE) WITHOUT ROWID;
+    INSERT INTO genre_route SELECT r.id,g.id FROM bank.route r JOIN base.full_genre g ON g.mbid=r.genre_mbid;
+    """)
+    for claim in claims:
+        require(claim["kind"] in TYPES,"claim kind")
+        require(claim["source"] in ("wikidata_artist_genre_claim","reviewed_metallum_artist_genre","musicbrainz_signed_community_tag"),"claim provenance")
+        table,_,_=TYPES[claim["kind"]]
+        mbid=UUID(claim["mbid"]).bytes
+        matches=db.execute("SELECT id FROM bank.route WHERE lower(id)=? OR lower(title)=?",(claim["route"].casefold(),claim["route"].casefold())).fetchall()
+        require(len(matches)==1,"unresolved or ambiguous genre route "+claim["route"])
+        entity=db.execute("SELECT id FROM base."+table+" WHERE mbid=?",(mbid,)).fetchall()
+        require(len(entity)<=1,"ambiguous snapshot UUID")
+        db.execute("INSERT INTO result.source_claim VALUES(?,?,?,?,?,?,?)",(matches[0][0],claim["kind"],mbid,entity[0][0] if entity else None,claim["source"],claim["votes"],json.dumps(claim["detail"],ensure_ascii=False,sort_keys=True)))
+    db.executescript("""
+    CREATE INDEX result.claim_entity ON source_claim(kind,entity,route);
+    CREATE TEMP TABLE positive(route TEXT,kind TEXT,entity INTEGER,mbid BLOB,evidence TEXT,votes INTEGER,PRIMARY KEY(route,kind,entity)) WITHOUT ROWID;
+    INSERT INTO positive SELECT route,kind,entity,mbid,
+      CASE WHEN MAX(source='reviewed_metallum_artist_genre') THEN 'reviewed_metallum_artist_genre'
+           WHEN MAX(source='wikidata_artist_genre_claim') THEN 'wikidata_artist_genre_claim'
+           ELSE 'musicbrainz_signed_community_tag' END,MAX(votes)
+      FROM result.source_claim WHERE entity IS NOT NULL GROUP BY route,kind,entity,mbid
+      HAVING MIN(coalesce(votes,1))>0;
+    DELETE FROM positive WHERE EXISTS(SELECT 1 FROM genre_route t JOIN base.global_direct_genre g ON g.genre=t.genre WHERE t.route=positive.route AND g.entity=positive.kind AND g.entity_id=positive.entity AND g.votes<0);
+    DELETE FROM positive WHERE kind='recording' AND EXISTS(SELECT 1 FROM genre_route t JOIN base.full_genre_quarantine q ON q.genre=t.genre WHERE t.route=positive.route AND q.recording=positive.entity);
+    CREATE TABLE result.supp_artist(route TEXT,entity INTEGER,mbid BLOB,evidence TEXT,source_votes INTEGER,artist INTEGER,artist_mbid BLOB,PRIMARY KEY(route,entity)) WITHOUT ROWID;
+    CREATE TABLE result.supp_recording(route TEXT,entity INTEGER,mbid BLOB,evidence TEXT,source_votes INTEGER,artist INTEGER,artist_mbid BLOB,PRIMARY KEY(route,entity)) WITHOUT ROWID;
+    CREATE TABLE result.supp_group(route TEXT,entity INTEGER,mbid BLOB,evidence TEXT,source_votes INTEGER,artist INTEGER,artist_mbid BLOB,PRIMARY KEY(route,entity)) WITHOUT ROWID;
+    INSERT INTO result.supp_artist SELECT route,entity,mbid,evidence,votes,NULL,NULL FROM positive p WHERE kind='artist'
+       AND NOT EXISTS(SELECT 1 FROM bank.route_artist b WHERE b.route=p.route AND b.artist=p.entity);
+    INSERT INTO result.supp_recording SELECT p.route,p.entity,p.mbid,p.evidence,p.votes,NULL,NULL FROM positive p
+       JOIN base.disc_recording r ON r.id=p.entity AND r.is_video=0 WHERE p.kind='recording'
+       AND NOT EXISTS(SELECT 1 FROM bank.route_recording b WHERE b.route=p.route AND b.recording=p.entity);
+    INSERT INTO result.supp_group SELECT route,entity,mbid,evidence,votes,NULL,NULL FROM positive p WHERE kind='release_group'
+       AND NOT EXISTS(SELECT 1 FROM bank.route_release_group b WHERE b.route=p.route AND b.release_group=p.entity);
+    CREATE TEMP TABLE candidate_recording(route TEXT,entity INTEGER,mbid BLOB,artist INTEGER,artist_mbid BLOB,PRIMARY KEY(route,entity)) WITHOUT ROWID;
+    CREATE TEMP TABLE candidate_group(route TEXT,entity INTEGER,mbid BLOB,artist INTEGER,artist_mbid BLOB,PRIMARY KEY(route,entity)) WITHOUT ROWID;
+    INSERT OR IGNORE INTO candidate_recording SELECT p.route,r.id,r.mbid,p.entity,p.mbid
+      FROM positive p JOIN base.disc_artist ar ON ar.id=p.entity
+      CROSS JOIN base.disc_credit_artist ca ON ca.artist=p.entity AND ca.position=0
+      JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
+      CROSS JOIN base.disc_recording r ON r.credit_id=c.id AND r.is_video=0
+      WHERE p.kind='artist' AND lower(trim(ar.name)) NOT IN ('various artists','various','vários artistas','[unknown]','[no artist]','[traditional]','[anonymous]','unknown artist');
+    INSERT OR IGNORE INTO candidate_group SELECT p.route,g.id,g.mbid,p.entity,p.mbid
+      FROM positive p JOIN base.disc_artist ar ON ar.id=p.entity
+      CROSS JOIN base.disc_credit_artist ca ON ca.artist=p.entity AND ca.position=0
+      JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
+      CROSS JOIN base.disc_group g ON g.credit_id=c.id
+      WHERE p.kind='artist' AND lower(trim(ar.name)) NOT IN ('various artists','various','vários artistas','[unknown]','[no artist]','[traditional]','[anonymous]','unknown artist');
+    """)
+    # Restrict explicit-conflict materialization to exact candidate entities.
+    for suffix,kind,field,bank,table in (("recording","recording","recording","route_recording","disc_recording"),("group","release_group","release_group","route_release_group","disc_group")):
+        db.executescript(f"""
+        CREATE TEMP TABLE candidate_{suffix}_id(entity INTEGER PRIMARY KEY);
+        INSERT OR IGNORE INTO candidate_{suffix}_id SELECT entity FROM candidate_{suffix};
+        CREATE TEMP TABLE known_{suffix}(entity INTEGER,route TEXT,PRIMARY KEY(entity,route)) WITHOUT ROWID;
+        INSERT OR IGNORE INTO known_{suffix} SELECT b.{field},b.route FROM bank.{bank} b JOIN candidate_{suffix}_id c ON c.entity=b.{field};
+        INSERT OR IGNORE INTO known_{suffix} SELECT g.entity_id,coalesce(t.route,'unmapped-source-genre:'||g.genre)
+           FROM base.global_direct_genre g JOIN candidate_{suffix}_id c ON c.entity=g.entity_id LEFT JOIN genre_route t ON t.genre=g.genre
+           WHERE g.entity='{kind}' AND g.votes>0;
+        INSERT OR IGNORE INTO known_{suffix} SELECT p.entity,p.route FROM positive p JOIN candidate_{suffix}_id c ON c.entity=p.entity WHERE p.kind='{kind}';
+        """)
+        quarantine="AND NOT EXISTS(SELECT 1 FROM genre_route t JOIN base.full_genre_quarantine q ON q.genre=t.genre WHERE t.route=c.route AND q.recording=c.entity)" if suffix=="recording" else ""
+        db.execute(f"""INSERT INTO result.supp_{suffix}
+          SELECT c.route,c.entity,c.mbid,'inferred_from_specialist_artist_genre',NULL,c.artist,c.artist_mbid FROM candidate_{suffix} c
+          WHERE NOT EXISTS(SELECT 1 FROM known_{suffix} k WHERE k.entity=c.entity AND (k.route=c.route OR NOT EXISTS(SELECT 1 FROM comparable a WHERE a.a=c.route AND a.b=k.route)))
+          AND NOT EXISTS(SELECT 1 FROM result.source_claim n WHERE n.route=c.route AND n.kind='{kind}' AND n.entity=c.entity AND n.votes<=0)
+          AND NOT EXISTS(SELECT 1 FROM genre_route t JOIN base.global_direct_genre n ON n.genre=t.genre WHERE t.route=c.route AND n.entity='{kind}' AND n.entity_id=c.entity AND n.votes<0)
+          {quarantine}""")
+    db.commit()
+    stats={}
+    for t in ("artist","recording","group"):
+        for route,evidence,n in db.execute("SELECT route,evidence,count(*) FROM result.supp_"+t+" GROUP BY route,evidence"):
+            stats.setdefault(route,{}).setdefault(t,{})[evidence]=n
+    return dict(counts=stats,source_claims=db.execute("SELECT COUNT(*) FROM result.source_claim").fetchone()[0],
+        unresolved_claims=db.execute("SELECT COUNT(*) FROM result.source_claim WHERE entity IS NULL").fetchone()[0])
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--work",type=Path,required=True);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    a.work.mkdir(parents=True,exist_ok=True);a.out.mkdir(exist_ok=True);path=a.out/"supplement.sqlite";require(not path.exists(),"existing output")
+    here=Path(__file__).parent;NEEDED["metal-supplement"]=("base","bank")
+    with tempfile.TemporaryDirectory(dir=a.work) as td:
+        stage=Path(td);doc,source_sha=obtain(stage)
+        db,m,fsha=selected(stage,"metal-supplement",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
+        try:
+            db.execute("PRAGMA query_only=OFF");db.execute("PRAGMA temp_store=FILE")
+            db.execute("ATTACH DATABASE ? AS result",(str(path),));stats=materialize(db,list(specialist_claims(doc)))
+        finally:db.close()
+    receipt=dict(scope="specialist_supplement_candidate_pending_free_tag_negatives_not_published",generation=m["generation"],full_proof_sha256=fsha,source_components={k:m["components"][k] for k in ("base","bank")},artifact=SPECIALIST,source_sha256=source_sha,database_sha256=digest(path),**stats)
+    (a.out/"manifest.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    print("ARIA_METAL_SUPPLEMENT "+json.dumps(receipt,sort_keys=True),flush=True)
+if __name__=="__main__":main()
