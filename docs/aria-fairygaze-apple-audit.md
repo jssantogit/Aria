@@ -38,3 +38,43 @@ The expanded audit uses 16 equally spaced source parts, every fourth row, enforc
 6. Promote only through normal source-index review and signed generation after validation; no app, APK, main branch, or production index changes are included here.
 
 **No claims of global coverage, admission, source rights, artist-ID correctness, or runtime availability are made by this branch.**
+
+## Measured stage 2 result — Green (run 51889558846)
+
+[CI](https://github.com/jssantogit/Aria/actions/runs/51889558846) · [Aggregate report](https://github.com/jssantogit/Aria/actions/runs/51889558846/artifacts/17888004812) · SHA256 `f190f05ae84efd63d0dc561bf14fea3127e06791cc344a495b148e0dba590bb9`.
+
+21 tests passed (8 original + 13 expanded). 7,788,369 rows traversed, 1,947,093 systematically sampled; 1,944,001 internally valid (99.84%). 1,735,151 distinct valid song IDs; 779,788 distinct album IDs; 208,850 repeat valid rows by song ID; 158,651 source IDs have divergent metadata, all involving credit; one also has title disagreement. No duration/album ID divergence observed among those conflict IDs. 1,602 URL conflicts and 1,490 incomplete records. Valid storefront: GB only.
+
+Of 163 direct-overlap MB–Apple pairs, 30 strictly agree and 133 have differences, including 118 credit-content, 43 title-content, 11 title-format, 11 duration 2–5s, 2 duration 5–15s and 2 duration >15s (nonexclusive; only 2 format-only pairs). Do not interpret this as 133 wrong song IDs: an identical song ID can have different credit renderings; independently validate relationships and edition evidence. No fuzzy match is approved.
+
+148 previously unlinked baseline recordings found strict metadata candidates; 123 are unique within this sample under stricter quarantine, and 25 rejected (20 multiple song IDs, 5 conflicting source IDs). This is not cross-source/global proof; 123 is **not** a count of confirmed new AMS links. 1,214,293 artist keys name namespace; 732,800 other/unclassified; no numeric key claim matched the tested patterns. No verified new Apple artist ID extracted.
+
+**Recommendation:** keep source song ID/album ID typed; investigate credit representation (individual contributors vs complete credit), maintain strict canonical match and use independent provider evidence to verify identity. An artist name is not a native ID. Maintain source-specific staging after provenance approval. No source rights admission or runtime changes.
+
+## Complete manifest inventory — Green (run 51889806416)
+
+[CI](https://github.com/jssantogit/Aria/actions/runs/51889806416) · [Aggregate artifact](https://github.com/jssantogit/Aria/actions/runs/51889806416/artifacts/17888279199) · SHA256 `e6471a20d5bfe4132e22c7441941f1245c51d124a73107e7e9071fd766e04500`.
+
+2 tests passed. All 15 manifests were verified at the pinned revision without downloading Parquet rows. HF created 2026-08-24 07:49:21 UTC; modified 2026-08-24 10:35:27 UTC; declared license null. Total 775,718,530 manifest rows, matches viewer, 1,559 files, 42,888,547,809 compressed bytes.
+
+| Source | Declared rows | Files | Compressed bytes |
+|---|---:|---:|---:|
+| soundcloud | 200,143,847 | 401 | 12,219,938,936 |
+| discogs | 177,723,053 | 356 | 6,835,238,237 |
+| applemusic | 103,788,427 | 208 | 6,515,799,694 |
+| lastfm | 101,721,256 | 204 | 6,156,108,489 |
+| deezer | 90,184,385 | 181 | 4,341,393,373 |
+| bandcamp | 49,258,701 | 99 | 2,984,967,345 |
+| musicbrainz | 24,100,222 | 49 | 1,972,336,108 |
+| youtube-videos | 10,478,903 | 21 | 712,554,533 |
+| youtube | 6,906,973 | 14 | 556,725,457 |
+| metal-archives | 4,510,074 | 10 | 195,778,779 |
+| film-tv | 2,511,084 | 6 | 193,430,465 |
+| vgmdb | 2,419,483 | 5 | 89,559,561 |
+| newgrounds | 1,051,919 | 3 | 52,294,339 |
+| onlineradiobox | 466,046 | 1 | 33,099,916 |
+| beatport | 454,157 | 1 | 29,322,577 |
+
+Priority for further study: Apple and Bandcamp (potential AMS and independent catalog contribution), evaluate SoundCloud separately due to upload/nonmusic/duplicate risk; Deezer, Discogs and MusicBrainz reconcile against existing source work rather than double count; Last.fm and specialist sources can enrich genres/long tail but need separate licensing, schema and recording-quality audits. YouTube/video rows are not automatically musical recordings. These are research priorities, not measured incremental yield. No additional source rows downloaded during the inventory.
+
+**Handoff status:** both CI studies Green; 23 tests total across the two workflows (21+2). Source rights and production admission remain unconfirmed. Work is isolated, ready for Sr. Cha review; do not merge as a production source adapter.
