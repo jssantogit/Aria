@@ -1,0 +1,79 @@
+name: Aria Index — audit ISRC uniqueness in complete official snapshot
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-global-isrc.yml','scripts/aria_index_global_isrc.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install decoder
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Authenticate expanded DB and complete candidate plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-isrc"
+          mkdir -p "$root/output"
+          for spec in 'base 51860346102 e1d7f86717f1fb55e1589e2389e097efd990312e 17879292816 cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0' 'plan 51869880202 9d53de9e81a52a77888ac035752b5403e8b4402a 17880219123 564c8c74310b513ab1648fe6ca63484c254786c1b7a784242b1563701907dcda'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name"; sha256sum --strict -c SHA256SUMS)
+            rm "$root/$name.zip"
+          done
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 10737418240
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 1
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+
+      - name: Scan global ISRC table and replace ambiguous preferred codes
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-isrc"
+          python3 scripts/aria_index_global_isrc.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" --core mbdump.tar.bz2 --plan "$root/plan/plan.jsonl" --plan-manifest "$root/plan/manifest.json" --output "$root/output/plan.jsonl" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum plan.jsonl manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-global-isrc-query-plan
+          path: ${{ runner.temp }}/global-isrc/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/global-isrc" mbdump.tar.bz2 SHA256SUMS SHA256SUMS.asc musicbrainz-signing-key.asc signature-status.txt snapshots.sha256
