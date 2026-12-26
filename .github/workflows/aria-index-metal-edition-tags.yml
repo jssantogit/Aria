@@ -1,0 +1,53 @@
+name: Aria Index — signed free tags via existing edition identity bridge
+on:
+  push:
+    branches: [study/aria-metal-supplement-20261226]
+    paths: ['.github/workflows/aria-index-metal-edition-tags.yml','scripts/aria_index_metal_tags_edition_bridge.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  edition-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261226-002605
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify signed derived metadata and existing core checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2"' snapshots.sha256 | sha256sum --strict -c -
+          awk '$2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print $1}' snapshots.sha256 > core.sha256
+      - name: Join exact free tags against existing verified global catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/aria_index_metal_tags_edition_bridge.py --work "$RUNNER_TEMP/gap-work" --derived mbdump-derived.tar.bz2 --core-sha256 "$(cat core.sha256)" --source-snapshot "$SNAPSHOT" --out "$RUNNER_TEMP/gap-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-metal-edition-tag-evidence
+          path: ${{ runner.temp }}/gap-output
+          if-no-files-found: error
+          retention-days: 30
