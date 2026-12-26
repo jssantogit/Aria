@@ -15,7 +15,7 @@ class AriaPagedGenreUiTest{
         val base=HomeShelf("Músicas do estilo",listOf(ShelfItem("Native","Artist",null,null,"apple_music_web:br:song:1")),catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)
         val merged=ariaPagedGenreShelves(listOf(base),listOf(module)).single()
         assertEquals(listOf("Native","Indexed"),merged.items.map{it.title})
-        assertEquals(ARIA_PAGED_MODULE_PREFIX+route,merged.moreBrowseId)
+        assertEquals(ARIA_PAGED_MODULE_PREFIX+"group:tracks",merged.moreBrowseId)
         val second=AriaPagedCatalogPage(listOf(row("22222222-2222-2222-2222-222222222222","Next")),2,null)
         assertEquals(2,appendAriaPagedModule(module,route,"tracks",second)!!.rows.size)
         assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
@@ -45,8 +45,8 @@ class AriaPagedGenreUiTest{
         }
         val m=appendAriaPagedModule(null,route,"related_releases",AriaPagedCatalogPage(listOf(source),1,null))!!
         val shelf=ariaPagedGenreShelves(emptyList(),listOf(m)).single()
-        assertEquals(CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT,shelf.catalogRole)
-        assertTrue(shelf.subtitle.contains("não necessariamente"))
+        assertEquals(CatalogShelfRole.GENRE_DISCOVERY,shelf.catalogRole)
+        assertTrue(shelf.subtitle.contains("sem classificação"))
         assertNull(ariaPagedCatalogRow("related_artists",source))
         val native=buildJsonObject{
             put("identity",buildJsonObject{put("namespace","discogs_artist_title_key");put("artist_id","42");put("title_key","same title")})
@@ -59,7 +59,7 @@ class AriaPagedGenreUiTest{
         assertEquals(100L,item.release!!.releaseId)
         assertTrue(item.card.browseId!!.startsWith(ARIA_NATIVE_GENRE_PREFIX))
         assertNull(item.card.videoId)
-        assertEquals(CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,ariaPagedGenreShelves(emptyList(),listOf(nm)).single().catalogRole)
+        assertEquals(CatalogShelfRole.GENRE_DISCOVERY,ariaPagedGenreShelves(emptyList(),listOf(nm)).single().catalogRole)
         assertNull(ariaNativeGenreItem("discogs_titles",source))
     }
     @Test fun globalCatalogIsIndependentOfGenreTaxonomy(){
@@ -68,11 +68,42 @@ class AriaPagedGenreUiTest{
         val m=appendAriaPagedModule(null,"catalog/official_editions","official_editions",AriaPagedCatalogPage(listOf(row),1,null))!!
         assertEquals(com.music.aria.ui.screens.CanonicalSearchKind.RELEASE,m.rows.single().kind)
         assertEquals(id,m.rows.single().coverGroupMbid)
-        assertEquals("Edições oficiais",ariaPagedGenreShelves(emptyList(),listOf(m)).single().title)
+        assertEquals("Edições",ariaPagedGenreShelves(emptyList(),listOf(m)).single().title)
         assertFalse(ariaGlobalCatalogGenre.rootEligible)
         assertEquals(ARIA_GLOBAL_CATALOG_TILE,ariaGlobalCatalogCard.browseId)
         val native=buildJsonObject{put("identity",buildJsonObject{put("namespace","discogs_artist");put("id","99")});put("title","Native artist");put("evidence","native_source_entity")}
         val artist=ariaNativeGenreItem("discogs_artists",native)!!
         assertEquals(99L,artist.artist!!.artistId);assertNull(artist.release);assertNull(artist.card.videoId)
+    }
+    @Test fun neutralMacroOrderAndOriginalRolePreserved(){
+        fun shelf(title:String,role:CatalogShelfRole,id:String)=HomeShelf(title,listOf(ShelfItem(title,"",null,null,id)),catalogRole=role)
+        val community=shelf("Last.fm · Em alta",CatalogShelfRole.GENRE_COMMUNITY_SONGS,"catalog:recording:ranked")
+        val base=listOf(community,shelf("Discogs · Álbuns",CatalogShelfRole.GENRE_ALBUMS,"album"),shelf("Apple Music Lançamentos",CatalogShelfRole.GENRE_RELEASES,"recent"),shelf("Artistas que amamos",CatalogShelfRole.GENRE_FEATURED_ARTISTS,"artist"),shelf("Playlists",CatalogShelfRole.GENRE_PLAYLISTS,"playlist"),shelf("Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,"essential"),shelf("Singles",CatalogShelfRole.GENRE_SINGLES_EPS,"single"))
+        val first=AriaPagedCatalogPage(listOf(row("11111111-1111-1111-1111-111111111111","Song")),1,null)
+        val direct=appendAriaPagedModule(null,"genre/example/tracks","tracks",first)!!
+        val context=appendAriaPagedModule(null,"genre/example/related_artists","related_artists",first.copy(rows=listOf(JsonObject(row("22222222-2222-2222-2222-222222222222","Related")+("evidence" to JsonPrimitive("solo_artist_discography_context"))))))!!
+        val display=ariaPagedGenreShelves(base,listOf(direct,context))
+        assertEquals(listOf("Lançamentos","Artistas","Álbuns","Singles e EPs","Essenciais","Playlists","Faixas","Para descobrir"),display.map{it.title})
+        assertEquals(community,ariaGenreOriginalShelf(base,display[6],community.items.single()))
+        assertEquals(CatalogShelfRole.GENRE_COMMUNITY_SONGS,ariaGenreNativePagingRole(base,display[6].catalogRole!!,setOf(CatalogShelfRole.GENRE_COMMUNITY_SONGS)))
+        assertFalse(display.any{it.title.contains("Discogs")||it.title.contains("Apple Music")})
+    }
+    @Test fun allComplementaryStreamsShareOneNeutralShelfAndOneVisibleWindow(){
+        val a=JsonObject(row("11111111-1111-1111-1111-111111111111","Related")+("evidence" to JsonPrimitive("official_tagged_release_context")))
+        val b=JsonObject(row("22222222-2222-2222-2222-222222222222","Related artist")+("evidence" to JsonPrimitive("solo_artist_discography_context")))
+        val native=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","discogs_artist_title_key");put("artist_id","42");put("title_key","same")})
+            put("title","Native title");put("representative_release",100L);put("evidence","native_title_key_context_not_recording_identity")
+        }
+        val modules=listOf(
+            appendAriaPagedModule(null,"genre/example/related_releases","related_releases",AriaPagedCatalogPage(listOf(a),1,null))!!,
+            appendAriaPagedModule(null,"genre/example/related_artists","related_artists",AriaPagedCatalogPage(listOf(b),1,null))!!,
+            appendAriaPagedModule(null,"genre/example/discogs_titles","discogs_titles",AriaPagedCatalogPage(listOf(native),1,null))!!,
+        )
+        val shelf=ariaPagedGenreShelves(emptyList(),modules).single()
+        assertEquals("Para descobrir",shelf.title);assertEquals(3,shelf.items.size)
+        val nativeOnly=HomeShelf("Lançamentos",List(55){ShelfItem("Release $it","",null,null,"release:$it")},catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        assertEquals(20,ariaPagedGenreShelves(listOf(nativeOnly),emptyList()).single().items.size)
+        assertEquals(40,ariaPagedGenreShelves(listOf(nativeOnly),emptyList(),mapOf("launch" to 40)).single().items.size)
     }
 }

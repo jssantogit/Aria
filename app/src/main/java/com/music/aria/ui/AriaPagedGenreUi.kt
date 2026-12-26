@@ -27,30 +27,47 @@ internal const val ARIA_GLOBAL_CATALOG_TAG="aria-index:global"
 internal const val ARIA_GLOBAL_CATALOG_TILE="aria-index:catalog"
 internal val ariaGlobalCatalogGenre=CanonicalExploreGenre(ARIA_GLOBAL_CATALOG_TAG,"Catálogo completo",rootEligible=false)
 internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","Aria Index",null,null,ARIA_GLOBAL_CATALOG_TILE)
-private data class PagedGenreKind(val kind:String,val role:CatalogShelfRole,val title:String,val aliases:Set<CatalogShelfRole>,val subtitle:String="")
-private val pagedKinds=listOf(
-    PagedGenreKind("tracks",CatalogShelfRole.GENRE_STYLE_SONGS,"Músicas do estilo",setOf(CatalogShelfRole.GENRE_STYLE_SONGS)),
-    PagedGenreKind("artists",CatalogShelfRole.GENRE_FEATURED_ARTISTS,"Artistas do gênero",setOf(CatalogShelfRole.GENRE_FEATURED_ARTISTS,CatalogShelfRole.GENRE_STYLE_ARTISTS)),
-    PagedGenreKind("albums",CatalogShelfRole.GENRE_ALBUMS,"Álbuns",setOf(CatalogShelfRole.GENRE_ALBUMS,CatalogShelfRole.GENRE_STYLE_ALBUMS)),
-    PagedGenreKind("singles_eps",CatalogShelfRole.GENRE_SINGLES_EPS,"Singles e EPs",setOf(CatalogShelfRole.GENRE_SINGLES_EPS)),
-    PagedGenreKind("other_releases",CatalogShelfRole.GENRE_OTHER_RELEASES,"Outros lançamentos",setOf(CatalogShelfRole.GENRE_OTHER_RELEASES)),
-    PagedGenreKind("related_releases",CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT,"Faixas de álbuns relacionados",emptySet(),"Gênero indicado no lançamento, não necessariamente na faixa."),
-    PagedGenreKind("related_artists",CatalogShelfRole.GENRE_INDEX_ARTIST_CONTEXT,"Faixas de artistas relacionados",emptySet(),"Discografia de artistas ligados ao estilo, sem classificação individual."),
-    PagedGenreKind("discogs_releases",CatalogShelfRole.GENRE_INDEX_DISCOGS_RELEASES,"Lançamentos no Discogs",emptySet(),"Estilos e gêneros informados no catálogo Discogs."),
-    PagedGenreKind("discogs_titles",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,"Faixas catalogadas no Discogs",emptySet(),"Títulos associados a edições; não são identificações de gravação."),
+private data class PagedGenreKind(val kind:String)
+private val pagedKinds=listOf("tracks","artists","albums","singles_eps","other_releases","related_releases","related_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
+private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles","videos").map(::PagedGenreKind)
+private data class GenreDisplayGroup(
+    val key:String,val title:String,val role:CatalogShelfRole,val roles:Set<CatalogShelfRole>,
+    val kinds:Set<String>,val subtitle:String="",
 )
-private val globalKinds=listOf(
-    PagedGenreKind("recordings",CatalogShelfRole.GENRE_STYLE_SONGS,"Gravações",emptySet(),"MusicBrainz · metadados globais"),
-    PagedGenreKind("artists",CatalogShelfRole.GENRE_FEATURED_ARTISTS,"Artistas",emptySet(),"MusicBrainz"),
-    PagedGenreKind("release_groups",CatalogShelfRole.GENRE_ALBUMS,"Grupos de lançamentos",emptySet(),"MusicBrainz"),
-    PagedGenreKind("official_editions",CatalogShelfRole.GENRE_OTHER_RELEASES,"Edições oficiais",emptySet(),"MusicBrainz"),
-    PagedGenreKind("discogs_artists",CatalogShelfRole.GENRE_MEMBER_ARTISTS,"Artistas no Discogs",emptySet(),"Identidades nativas"),
-    PagedGenreKind("discogs_releases",CatalogShelfRole.GENRE_INDEX_DISCOGS_RELEASES,"Lançamentos no Discogs",emptySet(),"Edições nativas"),
-    PagedGenreKind("discogs_titles",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,"Faixas catalogadas no Discogs",emptySet(),"Títulos, não gravações canônicas"),
-    PagedGenreKind("videos",CatalogShelfRole.GENRE_INDEX_VIDEOS,"Vídeos catalogados",emptySet(),"Metadados MusicBrainz, não áudio"),
+private fun group(key:String,title:String,role:CatalogShelfRole,kinds:Set<String>,vararg aliases:CatalogShelfRole,subtitle:String="")=
+    GenreDisplayGroup(key,title,role,setOf(role)+aliases,kinds,subtitle)
+private val genreGroups=listOf(
+    group("launch","Lançamentos",CatalogShelfRole.GENRE_RELEASES,emptySet()),
+    group("artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists"),
+        CatalogShelfRole.GENRE_STYLE_ARTISTS,CatalogShelfRole.GENRE_MEMBER_ARTISTS,CatalogShelfRole.GENRE_EMERGING_ARTISTS,
+        CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS),
+    group("albums","Álbuns",CatalogShelfRole.GENRE_ALBUMS,setOf("albums"),CatalogShelfRole.GENRE_STYLE_ALBUMS,CatalogShelfRole.GENRE_LIVE_ALBUMS),
+    group("singles","Singles e EPs",CatalogShelfRole.GENRE_SINGLES_EPS,setOf("singles_eps")),
+    group("essentials","Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,emptySet(),CatalogShelfRole.GENRE_ARTIST_ESSENTIALS),
+    group("playlists","Playlists",CatalogShelfRole.GENRE_PLAYLISTS,emptySet(),CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS),
+    group("tracks","Faixas",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("tracks"),CatalogShelfRole.GENRE_POPULAR_SONGS,
+        CatalogShelfRole.GENRE_COMMUNITY_SONGS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_YEAR_HITS),
+    group("discover","Para descobrir",CatalogShelfRole.GENRE_DISCOVERY,setOf("related_releases","related_artists","discogs_titles"),
+        CatalogShelfRole.GENRE_MORE,CatalogShelfRole.GENRE_CONTINUATION,CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
+        CatalogShelfRole.GENRE_ARTIST_RELEASES,CatalogShelfRole.GENRE_PLAYLIST_SONGS,CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,
+        CatalogShelfRole.GENRE_PLAYLIST_RELEASES,subtitle="Faixas e lançamentos relacionados, sem classificação individual garantida."),
+    group("other","Outros lançamentos",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("other_releases","discogs_releases"),
+        CatalogShelfRole.GENRE_COMING_SOON),
 )
-private fun specFor(module:AriaPagedGenreModule)=
-    (if(module.route.startsWith("catalog/"))globalKinds else pagedKinds).singleOrNull{it.kind==module.kind}
+private val globalGroups=listOf(
+    group("global-artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists","discogs_artists")),
+    group("global-groups","Grupos de lançamentos",CatalogShelfRole.GENRE_ALBUMS,setOf("release_groups")),
+    group("global-recordings","Gravações",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("recordings")),
+    group("global-editions","Edições",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("official_editions","discogs_releases")),
+    group("global-title-keys","Faixas em edições",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,setOf("discogs_titles"),
+        subtitle="Títulos de faixas com edição de referência; não são gravações únicas."),
+    group("global-videos","Vídeos catalogados",CatalogShelfRole.GENRE_INDEX_VIDEOS,setOf("videos"),
+        subtitle="Metadados de vídeo, não áudio."),
+)
+private fun marker(g:GenreDisplayGroup)=ARIA_PAGED_MODULE_PREFIX+"group:"+g.key
+private fun isGlobal(modules:List<AriaPagedGenreModule>)=modules.any{it.route.startsWith("catalog/")}
+private fun groupFor(module:AriaPagedGenreModule)=
+    (if(module.route.startsWith("catalog/"))globalGroups else genreGroups).singleOrNull{module.kind in it.kinds}
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
 private fun JsonObject.long(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
 internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogSearchRow? {
@@ -97,13 +114,13 @@ internal fun ariaNativeGenreItem(kind:String,value:JsonObject):AriaNativeGenreIt
         "discogs_artists"->{
             if(id.text("namespace")!="discogs_artist"||value.text("evidence")!="native_source_entity")return null
             val aid=positive(id.text("id"))?:return null
-            identity="artist:$aid";release=null;artist=DiscogsNativeArtistSearchRow(aid,title);subtitle="Discogs"
+            identity="artist:$aid";release=null;artist=DiscogsNativeArtistSearchRow(aid,title);subtitle=""
         }
         "discogs_releases"->{
             if(id.text("namespace")!="discogs_release"||value.text("evidence") !in setOf("native_release_context","native_source_entity"))return null
             val rid=positive(id.text("id"))?:return null
             identity="release:$rid";release=DiscogsNativeReleaseSearchRow(rid,title)
-            subtitle=value.text("released")?.takeIf{it.isNotBlank()}?.let{"Discogs · $it"}?:"Discogs"
+            subtitle=value.text("released")?.takeIf{it.isNotBlank()}.orEmpty()
         }
         "discogs_titles"->{
             if(id.text("namespace")!="discogs_artist_title_key"||value.text("evidence") !in setOf("native_title_key_context_not_recording_identity","native_title_key_not_canonical_recording"))return null
@@ -140,33 +157,87 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
     if(page.next==null&&merged.size!=page.total)return null
     return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE)
 }
-/** The signed block remains 50 items; a visible continuation releases 20.
- * Native provider cards are retained in the same combined buffer. */
-private fun ariaMergedGenreCards(old:HomeShelf?,module:AriaPagedGenreModule):List<ShelfItem>{
-    val indexCards=module.rows.map(::ariaPagedShelfCard)+module.nativeRows.map{it.card}
-    val native=old?.items.orEmpty()
-    return (native.take(5)+indexCards.take(5)+native.drop(5)+indexCards.drop(5))
-        .distinctBy{it.browseId?:it.videoId?:it.title+"\u0000"+it.subtitle}
-}
-internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<HomeShelf>{
-    val result=base.toMutableList()
-    for(module in modules){
-        if(module.bufferedCount==0)continue
-        val spec=specFor(module)?:continue
-        val existing=result.indexOfFirst{it.catalogRole in spec.aliases}
-        val marker=ARIA_PAGED_MODULE_PREFIX+module.route
-        val old=result.getOrNull(existing)
-        val visible=ariaMergedGenreCards(old,module).take(module.visibleLimit)
-        if(old==null)result+=HomeShelf(spec.title,visible,subtitle=spec.subtitle,moreBrowseId=marker,catalogRole=spec.role)
-        else result[existing]=old.copy(items=visible,moreBrowseId=marker)
+/** Editorial shelf labels do not carry the provider brand. Item titles are
+ * never rewritten, and the original source role remains available for actions. */
+private fun neutralShelfLabel(value:String):String=value
+    .replace(Regex("(?i)\\b(?:MusicBrainz|Discogs|Apple Music|iTunes|Last\\.fm|ListenBrainz)\\b"),"")
+    .replace(Regex("\\s{2,}")," ").trim(' ','·','-',':','–','—','|')
+private fun cardKey(card:ShelfItem)=card.browseId?:card.videoId?:card.title+"\u0000"+card.subtitle
+private fun moduleCards(m:AriaPagedGenreModule)=m.rows.map(::ariaPagedShelfCard)+m.nativeRows.map{it.card}
+private fun groupModules(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>)=modules.filter{groupFor(it)?.key==g.key}
+private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>)=base.filter{it.catalogRole in g.roles}
+private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<ShelfItem>{
+    // Each stream remains in its source order, with a round-robin weave
+    // rather than draining all records of the largest source first.
+    val sources=sourceShelves(g,base).map{it.items}+groupModules(g,modules).map(::moduleCards)
+    val seen=HashSet<String>();val out=ArrayList<ShelfItem>()
+    val max=sources.maxOfOrNull{it.size}?:0
+    for(i in 0 until max)for(source in sources){
+        val item=source.getOrNull(i)?:continue
+        if(seen.add(cardKey(item)))out+=item
     }
+    return out
+}
+private fun visibleLimit(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>)=
+    maxOf(limits[g.key]?:ARIA_VISIBLE_PAGE_SIZE,groupModules(g,modules).maxOfOrNull{it.visibleLimit}?:ARIA_VISIBLE_PAGE_SIZE)
+internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int> = emptyMap()):List<HomeShelf>{
+    val groups=if(isGlobal(modules))globalGroups else genreGroups
+    val result=mutableListOf<HomeShelf>();val seen=HashSet<String>()
+    for(g in groups){
+        val native=sourceShelves(g,base);val index=groupModules(g,modules)
+        val raw=combinedGroupCards(g,base,modules)
+        val cards=if(g.key in setOf("discover","other"))raw.filter{cardKey(it) !in seen}else raw
+        seen.addAll(cards.map(::cardKey))
+        if(cards.isEmpty())continue
+        val old=native.firstOrNull()
+        val limit=visibleLimit(g,modules,limits)
+        // Keep one native continuation if no index exists; never retag its
+        // actions as a different provider or synthesize a latest ranking.
+        val destination=marker(g)
+        val role=if(index.isEmpty()&&native.size==1)old?.catalogRole?:g.role else g.role
+        val subtitle=if(g.subtitle.isNotBlank())g.subtitle else old?.subtitle?.let(::neutralShelfLabel).orEmpty()
+        result+=HomeShelf(g.title,cards.take(limit),subtitle,destination,old?.moreParams,role)
+    }
+    // Unknown legacy editorial modules are retained (not silently discarded)
+    // after known core sections, and navigation always remains last.
+    val known=groups.flatMap{it.roles}.toSet()
+    result+=base.filter{it.catalogRole !in known&&it.catalogRole!=CatalogShelfRole.GENRE_RELATIONS}
+        .mapNotNull{old->val cards=old.items.filter{seen.add(cardKey(it))};if(cards.isEmpty())null else old.copy(title=neutralShelfLabel(old.title).ifBlank{"Para descobrir"},subtitle=neutralShelfLabel(old.subtitle),items=cards)}
+    result+=base.filter{it.catalogRole==CatalogShelfRole.GENRE_RELATIONS}
     return result
 }
-internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreModule):Boolean{
-    val spec=specFor(module)?:return false
-    val old=base.firstOrNull{it.catalogRole in spec.aliases}
-    return module.next!=null||ariaMergedGenreCards(old,module).size>module.visibleLimit
+/** Restore the exact provider-owned shelf role for action routing even after
+ * multiple source modules share a single neutral catalogue heading. */
+internal fun ariaGenreOriginalShelf(base:List<HomeShelf>,display:HomeShelf,item:ShelfItem):HomeShelf?{
+    val key=display.moreBrowseId?.removePrefix(ARIA_PAGED_MODULE_PREFIX+"group:")
+    val g=genreGroups.singleOrNull{it.key==key}?:genreGroups.singleOrNull{it.title==display.title}
+    val candidates=if(g!=null)sourceShelves(g,base)else base.filter{it.catalogRole==display.catalogRole}
+    return candidates.firstOrNull{item in it.items}
 }
+/** Module paging is still routed to the original live provider role. */
+internal fun ariaGenreNativePagingRole(base:List<HomeShelf>,displayRole:CatalogShelfRole,available:Set<CatalogShelfRole>):CatalogShelfRole?{
+    val g=genreGroups.singleOrNull{displayRole in it.roles}
+    return base.firstOrNull{it.catalogRole in available&&(g==null&&it.catalogRole==displayRole||g!=null&&it.catalogRole in g.roles)}?.catalogRole
+}
+internal fun ariaGenreDisplayedPagingRoles(base:List<HomeShelf>,display:List<HomeShelf>,available:Set<CatalogShelfRole>):Set<CatalogShelfRole> =
+    display.mapNotNull{it.catalogRole?.takeIf{role->ariaGenreNativePagingRole(base,role,available)!=null}}.toSet()
+internal fun ariaGenreNativeRoleForMarker(base:List<HomeShelf>,destination:String,available:Set<CatalogShelfRole>):CatalogShelfRole?{
+    val g=genreGroups.singleOrNull{marker(it)==destination}?:return null
+    return ariaGenreNativePagingRole(base,g.role,available)
+}
+internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreModule):Boolean{
+    val g=groupFor(module)?:return false
+    return module.next!=null||combinedGroupCards(g,base,listOf(module)).size>module.visibleLimit
+}
+private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):Int{
+    val cards=combinedGroupCards(g,base,modules)
+    if(g.key !in setOf("discover","other"))return cards.size
+    val groups=if(isGlobal(modules))globalGroups else genreGroups
+    val earlier=groups.takeWhile{it.key!=g.key}.flatMap{combinedGroupCards(it,base,modules)}.mapTo(HashSet(),::cardKey)
+    return cards.count{cardKey(it) !in earlier}
+}
+private fun groupHasMore(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>):Boolean=
+    groupModules(g,modules).any{it.next!=null}||eligibleCount(g,base,modules)>visibleLimit(g,modules,limits)
 internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
@@ -175,8 +246,9 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     private var globalError by mutableStateOf(false)
     private var preparing by mutableStateOf(false)
     private var modules by mutableStateOf<List<AriaPagedGenreModule>>(emptyList())
+    private var limits by mutableStateOf<Map<String,Int>>(emptyMap())
     private val busy=mutableSetOf<String>()
-    fun close(){alive.set(false);session=null;modules=emptyList();busy.clear();globalReady=false}
+    fun close(){alive.set(false);session=null;modules=emptyList();limits=emptyMap();busy.clear();globalReady=false}
     fun current()=alive.get()&&session?.isCurrent()==true
     suspend fun prepare(){
         if(!alive.get()||preparing)return
@@ -232,17 +304,20 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     fun derive(base:CatalogGenreDisplay):CatalogGenreDisplay{
         if(tag==ARIA_GLOBAL_CATALOG_TAG){
             val state=when{
-                current()&&modules.isNotEmpty()->UiState.Success(ariaPagedGenreShelves(emptyList(),modules))
+                current()&&modules.isNotEmpty()->UiState.Success(ariaPagedGenreShelves(emptyList(),modules,limits))
                 globalError->UiState.Error("Catálogo do índice indisponível.")
                 else->UiState.Loading
             }
             return CatalogGenreDisplay(state,null)
         }
-        if(!current()||modules.isEmpty())return base
-        val shelves=(base.state as? UiState.Success)?.data.orEmpty()
-        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,modules)))
+        val shelves=(base.state as? UiState.Success)?.data
+        if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits)))else base
+        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty(),modules,limits)))
     }
-    fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(current())modules.filter{ariaPagedGenreHasMore(if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty(),it)}.mapTo(mutableSetOf()){ARIA_PAGED_MODULE_PREFIX+it.route}else emptySet()
+    fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
+        val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
+        (if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).filter{groupHasMore(it,shelves,if(current())modules else emptyList(),limits)}.mapTo(mutableSetOf(),::marker)
+    }else emptySet()
     fun row(card:ShelfItem,visibleTag:String):CanonicalCatalogSearchRow? {
         if(visibleTag!=tag||!current())return null
         return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
@@ -254,27 +329,47 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     }
     fun contains(row:CanonicalCatalogSearchRow,visibleTag:String):Boolean=
         visibleTag==tag&&current()&&modules.any{row in it.rows}
-    fun loadNext(marker:String){
-        if(!current()||!marker.startsWith(ARIA_PAGED_MODULE_PREFIX))return
-        val route=marker.removePrefix(ARIA_PAGED_MODULE_PREFIX)
-        val old=modules.firstOrNull{it.route==route}?:return
-        val limit=ariaAdvanceVisibleLimit(old.visibleLimit)
-        val next=old.next
-        if(next==null||old.bufferedCount>=limit){
-            modules=modules.map{if(it.route==route)old.copy(visibleLimit=limit)else it}
+    fun nativePagingNeeded(destination:String,base:CatalogGenreDisplay):Boolean{
+        val g=genreGroups.singleOrNull{marker(it)==destination}?:return false
+        val native=sourceShelves(g,(base.state as? UiState.Success)?.data.orEmpty()).sumOf{it.items.size.toLong()}
+        return native<=ariaAdvanceVisibleLimit(visibleLimit(g,modules,limits)).toLong()
+    }
+    fun revealProviderNext(role:CatalogShelfRole){
+        val g=genreGroups.singleOrNull{role in it.roles}?:return
+        limits=limits+(g.key to ariaAdvanceVisibleLimit(visibleLimit(g,modules,limits)))
+    }
+    fun loadNext(destination:String,base:CatalogGenreDisplay){
+        if(!alive.get())return
+        val g=(if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).singleOrNull{marker(it)==destination}?:return
+        val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
+        val members=if(current())groupModules(g,modules)else emptyList()
+        val oldLimit=visibleLimit(g,modules,limits)
+        val limit=ariaAdvanceVisibleLimit(oldLimit)
+        if(members.isEmpty()||members.all{it.next==null||it.bufferedCount>=limit}){
+            if(eligibleCount(g,shelves,if(current())modules else emptyList())>oldLimit)
+                limits=limits+(g.key to limit)
             return
         }
-        if(!busy.add(route))return
-        val owner=session?:run{busy.remove(route);return}
+        if(!busy.add(g.key))return
+        val owner=session?:run{busy.remove(g.key);return}
         scope.launch{
             try{
-                val page=withContext(Dispatchers.IO){owner.page(route,next)}?:return@launch
-                if(!current()||session!==owner||modules.firstOrNull{it.route==route}!=old)return@launch
-                val m=appendAriaPagedModule(old,route,old.kind,page)?:return@launch
-                modules=modules.map{if(it.route==route)m.copy(visibleLimit=limit) else it}
-            }finally{busy.remove(route)}
+                var advanced=eligibleCount(g,shelves,modules)>oldLimit
+                for(old in members){
+                    val cursor=old.next?:continue
+                    if(old.bufferedCount>=limit)continue
+                    val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
+                    if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
+                    val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
+                    if(m.bufferedCount>old.bufferedCount)advanced=true
+                    modules=modules.map{if(it.route==old.route)m else it}
+                }
+                if(!current()||session!==owner)return@launch
+                if(advanced)limits=limits+(g.key to limit)
+            }finally{busy.remove(g.key)}
         }
     }
+
 }
 @Composable
 internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPagedGenreUiState{

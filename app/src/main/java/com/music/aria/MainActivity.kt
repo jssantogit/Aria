@@ -5693,14 +5693,17 @@ private fun AriaApp(
                                         return@pagedTap
                                     }
                                 }
-                                if (!com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole) ||
+                                val originalShelf=com.music.aria.ui.ariaGenreOriginalShelf((canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(),shelf,item)
+                                if(shelf.moreBrowseId.orEmpty().startsWith("aria-paged:group:")&&originalShelf==null)return@pagedTap
+                                val sourceRole=originalShelf?.catalogRole?:shelf.catalogRole
+                                if (!com.music.aria.ui.isGenreCommunityRole(sourceRole) ||
                                     (selectedTab == TAB_EXPLORE &&
                                         com.music.aria.ui.genreCommunityCardActionAllowed(
                                             visibleGenre.tag, activeGenrePagingTag,
-                                            (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                                            (canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(), item,
                                         ))) {
                                     onCanonicalShelfClick(
-                                        item, shelf.title, canonicalEditorialPlaybackSource(explore = true), shelf.catalogRole,
+                                        item, shelf.title, canonicalEditorialPlaybackSource(explore = true), sourceRole,
                                     )
                                 }
                             },
@@ -5749,12 +5752,15 @@ private fun AriaApp(
                                         return@pagedHold
                                     }
                                 }
-                                if (com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole)) {
+                                val originalShelf=com.music.aria.ui.ariaGenreOriginalShelf((canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(),shelf,item)
+                                if(shelf.moreBrowseId.orEmpty().startsWith("aria-paged:group:")&&originalShelf==null){LongPressOrigin.consume()?.releaseLift();return@pagedHold}
+                                val sourceRole=originalShelf?.catalogRole?:shelf.catalogRole
+                                if (com.music.aria.ui.isGenreCommunityRole(sourceRole)) {
                                     // A stale community card cannot fall through to a regular media menu.
                                     if (selectedTab == TAB_EXPLORE &&
                                         com.music.aria.ui.genreCommunityCardActionAllowed(
                                             visibleGenre.tag, activeGenrePagingTag,
-                                            (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                                            (canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(), item,
                                         )) {
                                         val tag = visibleGenre.tag
                                         val label = discoveryGenreLabel
@@ -5805,15 +5811,21 @@ private fun AriaApp(
                             ) ({ loadNextVerifiedGenrePage(visibleGenre.tag) })
                             else null,
                             indexedPagingKeys = pagedGenre.pagingKeys(canonicalGenreSourceDisplay),
-                            onIndexedPage = pagedGenre::loadNext,
+                            onIndexedPage = { marker ->
+                                val needsNative=pagedGenre.nativePagingNeeded(marker,canonicalGenreSourceDisplay)
+                                pagedGenre.loadNext(marker,canonicalGenreSourceDisplay)
+                                if(needsNative&&selectedTab==TAB_EXPLORE&&genreAmsOwnsReleases&&activeGenrePagingTag==visibleGenre.tag){
+                                    val roles=catalogRuntime.amsEditorial.paging[visibleGenre.tag]?.moduleRoles(visibleGenre.tag).orEmpty()
+                                    com.music.aria.ui.ariaGenreNativeRoleForMarker((canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(),marker,roles)?.let{viewModel.appleMusicWebEditorialUi.loadGenreModuleNext(visibleGenre.tag,it)}
+                                }
+                            },
                             modulePagingRoles = if (genreAmsOwnsReleases &&
                                 activeCanonicalGenre?.tag == visibleGenre.tag)
-                                catalogRuntime.amsEditorial.paging[visibleGenre.tag]
-                                    ?.moduleRoles(visibleGenre.tag).orEmpty() else emptySet(),
+                                com.music.aria.ui.ariaGenreDisplayedPagingRoles((canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(),(canonicalGenreState as? UiState.Success)?.data.orEmpty(),catalogRuntime.amsEditorial.paging[visibleGenre.tag]?.moduleRoles(visibleGenre.tag).orEmpty()) else emptySet(),
                             onModuleRowEnd = { role ->
                                 if (selectedTab == TAB_EXPLORE && genreAmsOwnsReleases &&
                                     activeCanonicalGenre?.tag == visibleGenre.tag)
-                                    viewModel.appleMusicWebEditorialUi.loadGenreModuleNext(visibleGenre.tag, role)
+                                    com.music.aria.ui.ariaGenreNativePagingRole((canonicalGenreSourceDisplay.state as? UiState.Success)?.data.orEmpty(),role,catalogRuntime.amsEditorial.paging[visibleGenre.tag]?.moduleRoles(visibleGenre.tag).orEmpty())?.let{pagedGenre.revealProviderNext(role);viewModel.appleMusicWebEditorialUi.loadGenreModuleNext(visibleGenre.tag,it)}
                             },
                             currentSong = player.song,
                             isPlaying = player.isPlaying,
