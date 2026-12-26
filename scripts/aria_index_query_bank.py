@@ -100,7 +100,7 @@ def routes(db,parent=None):
         return [dict(row) for row in db.execute("SELECT id,title,state,kind FROM bank.route ORDER BY title,id")]
     return [dict(row) for row in db.execute("SELECT r.id,r.title,r.state,r.kind,p.origin FROM bank.route_parent p JOIN bank.route r ON r.id=p.route WHERE p.parent=? ORDER BY r.title,r.id",(parent,))]
 
-def page(db,manifest,route,section,limit=50,cursor=None):
+def page(db,manifest,route,section,limit=50,cursor=None,queries=None):
     require(type(route)==str and type(section)==str and section in QUERIES,"unknown section")
     require(type(limit)==int and 1<=limit<=100,"page size")
     require(db.execute("SELECT 1 FROM bank.route WHERE id=?",(route,)).fetchone() is not None,"unknown route")
@@ -113,7 +113,7 @@ def page(db,manifest,route,section,limit=50,cursor=None):
         if title_mode:
             title=cursor.get("title_key");require(type(title)==str and bool(title),"native cursor title")
     params=(route,key,title,limit+1) if title_mode else (route,key,limit+1)
-    data=db.execute(QUERIES[section],params).fetchall()
+    data=db.execute((QUERIES if queries is None else queries)[section],params).fetchall()
     rows=[]
     for row in data[:limit]:
         item=dict(row);k=item.pop("_key");t=item.pop("_title_key",None)

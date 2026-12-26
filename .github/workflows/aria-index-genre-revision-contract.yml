@@ -1,0 +1,15 @@
+name: Aria Index — genre revision compatibility contracts
+on:
+  push:
+    branches: [study/aria-genre-revision-20261226]
+    paths: ['scripts/aria_index_genre_revision.py','scripts/test_aria_index_genre_revision.py','.github/workflows/aria-index-genre-revision-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_genre_revision.py' -v
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_projection.py' -v

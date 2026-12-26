@@ -98,8 +98,8 @@ def sources(db,m,family,samples):
                 route="genre/"+route_segment(rid)+"/"+sec
                 yield route,sampled(lambda c:page(db,m,rid,sec,100,c),route,samples)
 
-def project(db,m,full_sha,family,output):
-    exp=expected(db,family);samples={}
+def project(db,m,full_sha,family,output,expected_fn=expected,sources_fn=sources,revision=None):
+    exp=expected_fn(db,family);samples={}
     metadata=dict(family=family,source_generation=m["generation"],full_proof_sha256=full_sha,
                   components={k:m["components"][k] for k in NEEDED[family]})
     if family=="genre":
@@ -112,7 +112,10 @@ def project(db,m,full_sha,family,output):
                     labels[label].add(segment)
         metadata["genre_routes"]={label:next(iter(ids)) for label,ids in labels.items() if len(ids)==1}
         metadata["ambiguous_genre_labels"]=sorted(label for label,ids in labels.items() if len(ids)>1)
-    root=build(output,m["generation"],sources(db,m,family,samples),metadata)
+    if revision is not None:
+        require(family=="genre","revision family")
+        metadata["genre_revision"]=revision
+    root=build(output,m["generation"],sources_fn(db,m,family,samples),metadata)
     got={k:v["count"] for k,v in samples.items()}
     require(exp==got,"independent source count mismatch")
     require(root["route_count"]==sum(v>0 for v in exp.values()),"route count")
@@ -132,6 +135,7 @@ def project(db,m,full_sha,family,output):
          full_proof_sha256=full_sha,root_sha256=digest(output/"catalog-root-v2.json"),route_counts=got,
          independent_counts_equal=True,first_and_last_verified=len(samples),section_totals=dict(totals),
          total_rows=sum(got.values()),packs=len(root["assets"]),bytes=sum(x["size"] for x in root["assets"].values()))
+    if revision is not None:proof["genre_revision"]=revision
     (output/"projection-proof.json").write_text(json.dumps(proof,sort_keys=True)+"\n")
     print("ARIA_STATIC_REAL "+json.dumps({k:v for k,v in proof.items() if k!="route_counts"},sort_keys=True),flush=True)
     return proof
