@@ -1,0 +1,50 @@
+name: Aria Index — contextual discography discovery routes
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-mb-route-context.yml','scripts/aria_index_mb_route_context.py','scripts/test_aria_index_mb_route_context.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test provenance separation and context exclusions
+        run: python3 -m unittest discover -s scripts -p test_aria_index_mb_route_context.py -v
+      - name: Authenticate global source and route bank
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/mb-context";mkdir -p "$root/output"
+          for spec in 'bank 51900355690 33b9328668908b93ece2f254e5481efe5e79cd14 17893976369 60e26c52799d060647dfc592cce393e5c5c1243f466e28f95a4f8c2d6b78989a' 'base 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Materialize related official release and artist discography contexts
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/mb-context"
+          python3 scripts/aria_index_mb_route_context.py --base "$root/base/aria-index.sqlite" --base-manifest "$root/base/manifest.json" --bank "$root/bank/route-bank.sqlite" --bank-manifest "$root/bank/manifest.json" --database "$root/output/mb-context.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum mb-context.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-musicbrainz-discography-route-context
+          path: ${{ runner.temp }}/mb-context/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-context"
