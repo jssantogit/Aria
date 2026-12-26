@@ -15,7 +15,7 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def uid(b):return str(UUID(bytes=b))
 def bucket(route):
     scope,identity,kind=route.split(":")
-    require(scope in {"genre","artist"} and str(UUID(identity))==identity and kind in {"tracks","artists","albums","singles_eps","other_releases","group_recordings"},"route identity")
+    require(scope in {"genre","artist","group"} and str(UUID(identity))==identity and kind in {"tracks","artists","albums","singles_eps","other_releases","group_recordings"},"route identity")
     return scope+"/"+identity[:2]
 class PackWriter:
     def __init__(self,root,limit=PACK_LIMIT):
@@ -164,9 +164,14 @@ def from_db(db,output,generation,metadata):
             FROM disc_artist_groups x JOIN disc_seed s ON s.id=x.artist JOIN disc_group g ON g.id=x.release_group JOIN disc_credit c ON c.id=g.credit_id LEFT JOIN disc_group_type t ON t.id=g.primary_type
             ORDER BY x.artist,role,g.id"""):
             yield "artist:"+uid(artist)+":"+role,dict(id=uid(r),title=title,credit=credit,primary_type=kind,first_year=year,first_month=month,first_day=day,evidence="direct_release_group_credit")
+    def group_tracks():
+        for group,r,title,credit,duration in db.execute("""SELECT g.mbid,r.mbid,r.title,c.name,r.duration_ms
+            FROM disc_group_recording l JOIN disc_group g ON g.id=l.release_group JOIN disc_recording r ON r.id=l.recording JOIN disc_credit c ON c.id=r.credit_id
+            ORDER BY l.release_group,l.recording"""):
+            yield "group:"+uid(group)+":tracks",dict(id=uid(r),title=title,credit=credit,duration_ms=duration,evidence="official_edition_group_recording")
     sources=[tracks(),groups(),artists()]
     disc=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='disc_seed'").fetchone()
-    if disc:sources.extend([artist_tracks(),artist_groups()])
+    if disc:sources.extend([artist_tracks(),artist_groups(),group_tracks()])
     root=build_pages(output,generation,sources,metadata)
     require(root["counts"].get("genre/tracks",0)==db.execute("SELECT count(*) FROM full_recording_genre").fetchone()[0],"recordings omitted")
     require(sum(root["counts"].get("genre/"+k,0) for k in ("albums","singles_eps","other_releases"))==db.execute("SELECT count(*) FROM full_group_genre").fetchone()[0],"release groups omitted")
@@ -174,6 +179,7 @@ def from_db(db,output,generation,metadata):
     if disc:
         require(root["counts"].get("artist/tracks",0)==db.execute("SELECT count(*) FROM disc_artist_recordings").fetchone()[0],"direct artist recordings omitted")
         require(sum(root["counts"].get("artist/"+k,0) for k in ("albums","singles_eps","other_releases"))==db.execute("SELECT count(*) FROM disc_artist_groups").fetchone()[0],"direct artist groups omitted")
+        require(root["counts"].get("group/tracks",0)==db.execute("SELECT count(*) FROM disc_group_recording").fetchone()[0],"official group recordings omitted")
     verify(output,root)
     print("ARIA_PAGED_CATALOG",json.dumps({"counts":root["counts"],"route_count":root["route_count"],"pack_count":len(root["assets"]),"pack_bytes":sum(x["size"] for x in root["assets"].values()),"root_bytes":(output/"catalog-root.json").stat().st_size,"root_sha256":digest(output/"catalog-root.json")},sort_keys=True))
 def main():
@@ -182,7 +188,7 @@ def main():
     a=p.parse_args();m=read(a.manifest);i=read(a.inference_manifest)
     require(m["scope"] in {"expanded_unified_offline_candidate_not_production","expanded_unified_discographies_offline_candidate_not_production"} and digest(a.database)==m["database_sha256"],"catalog input")
     require(i["scope"]=="artist_genre_inference_from_recording_evidence_not_recording_grants" and digest(a.inference)==i["database_sha256"] and i["source_database_sha256"] in {m["database_sha256"],m.get("expanded_sha256")} and i["snapshot"]==m["snapshot"],"inference provenance")
-    metadata={"snapshot":m["snapshot"],"catalog_database_sha256":m["database_sha256"],"inference_sha256":i["database_sha256"],"attribution":m["attribution"],"limitations":["Metadata only; no playback, provider availability or genre inheritance","Predominant and secondary artist genres are inferred from recording evidence; recording and album tags remain independently classified"]}
+    metadata={"snapshot":m["snapshot"],"catalog_database_sha256":m["database_sha256"],"inference_sha256":i["database_sha256"],"attribution":m["attribution"],"limitations":["Metadata only; no playback, provider availability or genre inheritance","Predominant and secondary artist genres are inferred from recording evidence; recording and album tags remain independently classified","Group recordings are the union of non-data recordings from official editions, not a single edition track sequence"]}
     with sqlite3.connect(a.database.resolve().as_uri()+"?mode=ro&immutable=1",uri=True) as db:
         db.execute("ATTACH DATABASE ? AS inf",(a.inference.resolve().as_uri()+"?mode=ro&immutable=1",))
         from_db(db,a.output,m["database_sha256"],metadata)

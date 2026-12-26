@@ -28,7 +28,7 @@ private fun hexSha(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(
 private fun canonicalUuid(s:String)=try{UUID.fromString(s).toString()==s}catch(_:Exception){false}
 private fun routeBucket(route:String):String?{
     val p=route.split(':')
-    if(p.size!=3||p[0] !in setOf("genre","artist")||!canonicalUuid(p[1])||
+    if(p.size!=3||p[0] !in setOf("genre","artist","group")||!canonicalUuid(p[1])||
         p[2] !in setOf("tracks","artists","albums","singles_eps","other_releases","group_recordings"))return null
     return p[0]+"/"+p[1].take(2)
 }
@@ -122,7 +122,7 @@ internal class AriaPagedCatalogReader private constructor(
     }
     companion object{
         const val PAGE=50
-        const val MAX_ROOT=4*1024*1024
+        const val MAX_ROOT=8*1024*1024
         const val MAX_PACK=32*1024*1024
         const val MAX_RAW=512*1024
         const val MAX_COMPRESSED=1024*1024
@@ -148,7 +148,7 @@ internal class AriaPagedCatalogReader private constructor(
                 size
             }
             val dir=json.obj("directory")?:return null
-            if(dir.isEmpty()||dir.size>512)return null
+            if(dir.isEmpty()||dir.size>768)return null
             AriaPagedCatalogReader(expectedGeneration,assets,dir,source,authorized).takeIf{authorized()}
           }catch(_:Exception){null}
         }

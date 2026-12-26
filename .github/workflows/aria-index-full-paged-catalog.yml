@@ -1,0 +1,68 @@
+name: Aria Index — consolidate full discographies and export every page
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-full-paged-catalog.yml','scripts/aria_index_discography_merge_inference.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify page contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_paged_catalog.py -v
+      - name: Authenticate full discography and inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-full-paged"
+          mkdir -p "$root"
+          df -h .
+          for spec in 'base 51867174191 373d2e047fb896451fd57ee68c34ab0798935fba 17881917529 2101f353fd245dfeddd05153dcdf7e8955194136d389a4dd761cbd093dcb8f4d' 'infer 51867811555 11e7ac4a6456a2282f34206fb8d9eaf3e317265f 17879289455 ebda0ad9ec590ed97bcff6141b817deca795cd4fc906ecad117f6f7c44735397'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name"; sha256sum --strict -c SHA256SUMS)
+            rm "$root/$name.zip"
+          done
+      - name: Materialize one database with artist inference
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-full-paged"
+          python3 scripts/aria_index_discography_merge_inference.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" --inference "$root/infer/artist-genre.sqlite" --inference-manifest "$root/infer/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/base"; sha256sum aria-index.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-single-full-discographies-candidate
+          path: ${{ runner.temp }}/aria-full-paged/base
+          retention-days: 30
+          compression-level: 3
+      - name: Export all genre, artist and official group record routes
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-full-paged"
+          df -h .
+          python3 scripts/aria_index_paged_catalog.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" \
+            --inference "$root/infer/artist-genre.sqlite" --inference-manifest "$root/infer/manifest.json" --output "$root/pages" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.counts["genre/tracks"]==3496992 and .counts["genre/artists"]==114222 and .counts["artist/tracks"]==20310010 and .counts["group/tracks"]==22383306 and (.directory|length)<=768' "$root/pages/catalog-root.json" >/dev/null
+          test "$(stat -c%s "$root/pages/catalog-root.json")" -le 8388608
+          (cd "$root/pages"; sha256sum catalog-root.json catalog-pack-*.bin > SHA256SUMS)
+          rm -rf "$root/base" "$root/infer"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-paged-full-discographies
+          path: ${{ runner.temp }}/aria-full-paged/pages
+          retention-days: 30
+          compression-level: 0
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-full-paged"
