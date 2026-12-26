@@ -1,6 +1,9 @@
 name: Aria Index — real private backup restore and API proof
 on:
   workflow_dispatch:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['scripts/aria_index_http_real_proof_request.json']
 permissions:
   contents: read
 jobs:
