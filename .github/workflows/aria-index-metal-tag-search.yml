@@ -1,0 +1,23 @@
+name: Aria Index — bounded official metal tag search diagnostic
+on:
+  push:
+    branches: [study/aria-metal-supplement-20261226]
+    paths: ['scripts/aria_index_metal_tag_search.py','.github/workflows/aria-index-metal-tag-search.yml']
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Enumerate exact positive community tag evidence with bounded public API requests
+        run: python3 scripts/aria_index_metal_tag_search.py --out "$RUNNER_TEMP/metal-tag-search"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-metal-official-tag-search-diagnostic
+          path: ${{ runner.temp }}/metal-tag-search
+          if-no-files-found: error
+          retention-days: 30
