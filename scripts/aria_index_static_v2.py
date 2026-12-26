@@ -3,7 +3,7 @@
 No runtime SQL server, no all-catalog download, no total route/page cap.
 Root signature and read-only GitHub asset transport are separate publication gates.
 """
-import argparse,collections,json,re,tempfile,sqlite3
+import argparse,base64,collections,json,re,tempfile,sqlite3
 from pathlib import Path
 from aria_source_index import require
 from aria_index_paged_catalog import PackWriter,enc,load_ref
@@ -136,12 +136,15 @@ def global_routes(db,m,counts):
         route="catalog/"+section
         yield route,iterate(lambda c:page_catalog(db,m,section,100,c),counts,route)
 
+def route_segment(value):
+    return base64.urlsafe_b64encode(value.encode()).rstrip(b'=').decode('ascii')
+
 def genre_routes(db,m,counts):
     from aria_index_query_bank import QUERIES
     for item in routes(db):
         rid=item["id"]
         for section in QUERIES:
-            route="genre/"+rid+"/"+section
+            route="genre/"+route_segment(rid)+"/"+section
             yield route,iterate(lambda c:page(db,m,rid,section,100,c),counts,route)
             
 def main():

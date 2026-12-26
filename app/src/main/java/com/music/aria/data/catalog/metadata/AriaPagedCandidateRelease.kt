@@ -57,12 +57,19 @@ internal data class AriaPagedCandidatePin(
         }
     }
 }
+internal interface AriaGenrePageSession {
+    fun isCurrent():Boolean
+    fun route(nativeId:String?,exactLabel:String?,kind:String):String?
+    fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage?
+}
 internal class AriaPagedCandidateSession(
     val reader:AriaPagedCatalogReader,
     val pin:AriaPagedCandidatePin,
     private val authorized:()->Boolean,
-){
-    fun isCurrent()=authorized()
+):AriaGenrePageSession{
+    override fun isCurrent()=authorized()
+    override fun route(nativeId:String?,exactLabel:String?,kind:String)=genreId(nativeId,exactLabel)?.let{"genre:$it:$kind"}
+    override fun page(route:String,cursor:AriaPagedCursor?)=reader.page(route,cursor)
     fun genreId(nativeId:String?,exactLabel:String?):String? {
         if(!authorized())return null
         if(nativeId!=null&&exactUuid(nativeId))return nativeId

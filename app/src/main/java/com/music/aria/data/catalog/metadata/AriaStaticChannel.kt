@@ -107,8 +107,10 @@ internal class AriaStaticChannelUpdater(
                 return keep()
             }
         }
-        if(!authorized()||!try{preflight(candidate)}catch(_:Exception){false})return keep()
-        if(!authorized()||!try{store.commit(envelope)}catch(_:Exception){false})return keep()
+        val ready=if(authorized())try{preflight(candidate)}catch(_:Exception){false}else false
+        if(!authorized()||!ready)return keep()
+        val committed=try{store.commit(envelope)}catch(_:Exception){false}
+        if(!authorized()||!committed)return keep()
         nextAt=elapsedMillis+24L*60*60*1000
         return candidate.takeIf{authorized()}
     }

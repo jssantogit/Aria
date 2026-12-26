@@ -12,10 +12,11 @@ internal class AriaPagedAssetTransport(
     private val assetIds:Map<String,Long>,
     private val openConnection:(URL)->HttpURLConnection={it.openConnection() as HttpURLConnection},
     private val nanoClock:()->Long=System::nanoTime,
+    private val maxPackBytes:Long=AriaPagedCatalogReader.MAX_PACK.toLong(),
 ):AriaPagedRangeSource{
     override fun read(asset:String,offset:Long,length:Int,total:Long):ByteArray?{
         if(!isAuthorized()||!isValidAriaIndexReaderToken(token)||!AriaPagedCatalogReader.PACK.matches(asset)||
-            length !in 1..AriaPagedCatalogReader.MAX_COMPRESSED||total !in 1..AriaPagedCatalogReader.MAX_PACK.toLong()||
+            length !in 1..AriaPagedCatalogReader.MAX_COMPRESSED||total !in 1..maxPackBytes||
             offset<0||offset>total-length)return null
         val id=assetIds[asset]?.takeIf{it>0}?:return null
         val start=nanoClock()

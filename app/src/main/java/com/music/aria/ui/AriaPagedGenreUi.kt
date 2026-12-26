@@ -2,7 +2,7 @@ package com.music.aria.ui
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.music.aria.data.catalog.metadata.AriaPagedCandidateSession
+import com.music.aria.data.catalog.metadata.AriaGenrePageSession
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
 import com.music.aria.data.catalog.metadata.AriaPagedCursor
 import com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime
@@ -30,7 +30,8 @@ private val pagedKinds=listOf(
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
 private fun JsonObject.long(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
 internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogSearchRow? {
-    val id=value.text("id")?:return null
+    val identity=value["identity"] as? JsonObject
+    val id=identity?.text("id")?:value.text("id")?:return null
     val title=value.text("title")?.takeIf{it.isNotBlank()}?:return null
     val type=when(kind){
         "tracks"->CanonicalSearchKind.RECORDING
@@ -38,6 +39,12 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
         "albums","singles_eps","other_releases"->CanonicalSearchKind.RELEASE_GROUP
         else->return null
     }
+    if(identity!=null&&identity.text("namespace")!=when(type){
+        CanonicalSearchKind.RECORDING->"musicbrainz_recording"
+        CanonicalSearchKind.ARTIST->"musicbrainz_artist"
+        CanonicalSearchKind.RELEASE_GROUP->"musicbrainz_release_group"
+        else->return null
+    })return null
     val credit=value.text("credit")
     val year=value.long("first_year")?.takeIf{it in 1..9999}?.toString()?.padStart(4,'0')
     return CanonicalCatalogSearchRow(id,type,title,credit,releaseDate=year,
@@ -85,26 +92,26 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
 }
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
-    private var session:AriaPagedCandidateSession?=null
+    private var session:AriaGenrePageSession?=null
     private var modules by mutableStateOf<List<AriaPagedGenreModule>>(emptyList())
     private val busy=mutableSetOf<String>()
     fun close(){alive.set(false);session=null;modules=emptyList();busy.clear()}
     fun current()=alive.get()&&session?.isCurrent()==true
     suspend fun prepare(){
-        if(tag==null||!alive.get())return
+        if(!alive.get())return
         val owner=ProviderRuntime.gateOrNull()?:return
         val lease=acquireMusicBrainzIndexGenreDiscoveryLease(owner)?:return
         fun permitted()=alive.get()&&lease.isCurrent()&&ProviderRuntime.gateOrNull()===owner
         val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
-        val candidate=withContext(Dispatchers.IO){cfg.preparePagedCandidate(::permitted)}?:return
+        val candidate=withContext(Dispatchers.IO){cfg.prepareStaticGenre(::permitted)?:cfg.preparePagedCandidate(::permitted)}?:return
         if(!permitted())return
         session=candidate
+        if(tag==null)return
         val nativeId=musicBrainzNativeGenreId(tag)
-        val id=candidate.genreId(nativeId,canonicalMusicBrainzGenreLabel(tag)?:tag)?:return
         for(spec in pagedKinds){
             if(!current())return
-            val route="genre:$id:${spec.kind}"
-            val page=withContext(Dispatchers.IO){candidate.reader.page(route)}?:continue
+            val route=candidate.route(nativeId,canonicalMusicBrainzGenreLabel(tag)?:tag,spec.kind)?:continue
+            val page=withContext(Dispatchers.IO){candidate.page(route)}?:continue
             if(!current())return
             val m=appendAriaPagedModule(null,route,spec.kind,page)?:continue
             if(m.rows.isNotEmpty())modules=modules+m
@@ -131,7 +138,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val owner=session?:run{busy.remove(route);return}
         scope.launch{
             try{
-                val page=withContext(Dispatchers.IO){owner.reader.page(route,next)}?:return@launch
+                val page=withContext(Dispatchers.IO){owner.page(route,next)}?:return@launch
                 if(!current()||session!==owner||modules.firstOrNull{it.route==route}!=old)return@launch
                 val m=appendAriaPagedModule(old,route,old.kind,page)?:return@launch
                 modules=modules.map{if(it.route==route)m else it}
@@ -145,6 +152,6 @@ internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPage
     val scope=rememberCoroutineScope()
     val state=remember(tag,visible,policy){AriaPagedGenreUiState(tag?.takeIf{visible},scope)}
     DisposableEffect(state){onDispose{state.close()}}
-    LaunchedEffect(state){state.prepare()}
+    LaunchedEffect(state,visible){if(visible)state.prepare()}
     return state
 }

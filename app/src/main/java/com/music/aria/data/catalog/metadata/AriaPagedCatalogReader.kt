@@ -37,6 +37,8 @@ internal class AriaPagedCatalogReader private constructor(
     val generation:String,private val assets:Map<String,Long>,
     private val directory:JsonObject,private val source:AriaPagedRangeSource,
     private val authorized:()->Boolean,
+    private val schema:Int=1,
+    private val cursorGeneration:String=generation,
 ){
     private val cache=object:LinkedHashMap<String,JsonObject>(16,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JsonObject>?)=size>16
@@ -74,6 +76,7 @@ internal class AriaPagedCatalogReader private constructor(
     fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage? {
       return try{
         if(!authorized())return null
+        if(schema==2)return pageV2(route,cursor)
         val bucket=routeBucket(route)?:return null
         if(cursor!=null&&(cursor.route!=route||cursor.generation!=generation||cursor.page<0))return null
         val number=cursor?.page?:0
@@ -120,6 +123,61 @@ internal class AriaPagedCatalogReader private constructor(
         AriaPagedCatalogPage(rows,total,if(number+1L<count)AriaPagedCursor(generation,route,number+1)else null)
       }catch(_:Exception){null}
     }
+    /** Follow a signed bounded tree. An absent range is distinct from corrupt/unavailable bytes. */
+    private fun findV2(initial:JsonObject?,tree:String,stringKey:String?=null,numberKey:Long?=null):JsonObject? {
+        var span=initial?:return null
+        fun compare(a:JsonPrimitive,b:JsonPrimitive):Int {
+            if(stringKey!=null){require(a.isString&&b.isString);return a.content.compareTo(b.content)}
+            require(!a.isString&&!b.isString)
+            return requireNotNull(a.longOrNull).compareTo(requireNotNull(b.longOrNull))
+        }
+        val key=if(stringKey!=null)JsonPrimitive(stringKey) else JsonPrimitive(requireNotNull(numberKey))
+        fun bound(s:JsonObject,name:String)=s[name] as? JsonPrimitive?:throw IllegalArgumentException("tree bound")
+        repeat(16){
+            val first=bound(span,"first");val last=bound(span,"last")
+            require(compare(first,last)<=0)
+            if(compare(first,key)>0||compare(last,key)<0)return null
+            val node=requireNotNull(read(requireNotNull(span.obj("ref"))))
+            require(node.txt("generation")==generation)
+            if(node.txt("kind")!="index"){require(compare(first,key)==0&&compare(last,key)==0);return node}
+            require(node.txt("tree")==tree)
+            val children=requireNotNull(node.arr("children")).map{it as? JsonObject?:throw IllegalArgumentException("tree child")}
+            require(children.size in 1..64)
+            var previous:JsonPrimitive?=null
+            for(child in children){
+                val a=bound(child,"first");val b=bound(child,"last");require(compare(a,b)<=0)
+                previous?.let{require(compare(it,a)<0)};previous=b
+            }
+            require(compare(bound(children.first(),"first"),first)==0&&compare(bound(children.last(),"last"),last)==0)
+            span=children.firstOrNull{compare(bound(it,"first"),key)<=0&&compare(bound(it,"last"),key)>=0}?:return null
+        }
+        throw IllegalArgumentException("tree depth")
+    }
+    fun probeV2():Boolean = try {
+        if(schema!=2||!authorized())false else {
+            val node=read(requireNotNull(directory.obj("ref")))
+            node!=null&&node.txt("generation")==generation&&node.txt("kind") in setOf("index","route")
+        }
+    }catch(_:Exception){false}
+
+    private fun pageV2(route:String,cursor:AriaPagedCursor?):AriaPagedCatalogPage? {
+        if(!ROUTE_V2.matches(route)||!authorized())return null
+        if(cursor!=null&&(cursor.generation!=cursorGeneration||cursor.route!=route||cursor.page<0))return null
+        val n=cursor?.page?:0
+        val header=findV2(directory,"routes",stringKey=route)?:return if(cursor==null)AriaPagedCatalogPage(emptyList(),0,null)else null
+        if(header.txt("kind")!="route"||header.txt("route")!=route||header.num("page_size")!=PAGE.toLong())return null
+        val total=header.num("rows")?.takeIf{it in 1..Int.MAX_VALUE.toLong()}?.toInt()?:return null
+        val count=(total.toLong()+PAGE-1)/PAGE
+        if(header.num("page_count")!=count||n.toLong()>=count)return null
+        val payload=findV2(requireNotNull(header.obj("pages")),"pages",numberKey=n.toLong())?:return null
+        if(payload.txt("kind")!="page"||payload.txt("route")!=route||payload.num("page")!=n.toLong())return null
+        val rows=payload.arr("rows")?.map{it as? JsonObject?:return null}?:return null
+        if(rows.size!=minOf(PAGE.toLong(),total.toLong()-n.toLong()*PAGE).toInt())return null
+        val identities=rows.map{it.obj("identity")?:return null}
+        if(identities.any{it.txt("namespace").isNullOrBlank()}||identities.distinct().size!=rows.size||!authorized())return null
+        return AriaPagedCatalogPage(rows,total,if(n+1L<count)AriaPagedCursor(cursorGeneration,route,n+1)else null)
+    }
+
     companion object{
         const val PAGE=50
         const val MAX_ROOT=8*1024*1024
@@ -128,6 +186,34 @@ internal class AriaPagedCatalogReader private constructor(
         const val MAX_COMPRESSED=1024*1024
         val HASH=Regex("[a-f0-9]{64}")
         val PACK=Regex("catalog-pack-[0-9]{5}\\.bin")
+        private val ROUTE_V2=Regex("[A-Za-z0-9_./:-]{1,256}")
+        /** Open a static family only when its independently signed root matches the signed channel. */
+        fun openV2(root:ByteArray,signature:ByteArray,key:PublicKey,generation:String,family:String,pin:AriaStaticFamilyPin,
+                   source:AriaPagedRangeSource,authorized:()->Boolean):AriaPagedCatalogReader? {
+            return try {
+                if(!authorized()||!HASH.matches(generation)||root.size.toLong()!=pin.root.size||
+                    root.size !in 1..AriaStaticChannel.MAX_ROOT||signature.size.toLong()!=pin.signature.size||
+                    signature.size !in 1..80||hexSha(root)!=pin.rootSha)return null
+                if(!Signature.getInstance("SHA256withECDSA").run{initVerify(key);update(root);verify(signature)})return null
+                val json=Json.parseToJsonElement(root.toString(Charsets.UTF_8)) as? JsonObject?:return null
+                if(json.num("schema")!=2L||json.txt("scope")!="github_static_typed_catalog_candidate_not_production"||
+                    json.txt("generation")!=generation||json.num("page_size")!=PAGE.toLong()||
+                    json.obj("provenance")?.txt("family")!=family)return null
+                val rows=json.obj("assets")?:return null
+                if(rows.keys!=pin.packs.keys||rows.size !in 1..995)return null
+                val assets=rows.mapValues{(name,element)->
+                    val a=element as? JsonObject?:return null
+                    val size=a.num("size")?:return null
+                    if(!PACK.matches(name)||size !in 1..AriaStaticChannel.MAX_PACK||
+                        pin.packs[name]?.size!=size||a.txt("sha256")?.let(HASH::matches)!=true)return null
+                    size
+                }
+                val directory=json.obj("directory")?:return null
+                AriaPagedCatalogReader(generation,assets,directory,source,authorized,schema=2,cursorGeneration="$generation:${pin.rootSha}")
+                    .takeIf{authorized()}
+            }catch(_:Exception){null}
+        }
+
         /** Development candidate must have an exact expected generation pinned
          * by its caller; no implicit latest or rollback to a different root. */
         fun open(root:ByteArray,signature:ByteArray,key:PublicKey,expectedGeneration:String,

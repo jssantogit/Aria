@@ -47,6 +47,45 @@ internal object MusicBrainzIndexAndroidRuntime {
         private val credentials by lazy { AriaIndexCredentialVault(app) }
         private val updates by lazy { MusicBrainzIndexUpdateCoordinator(store, pinnedKey) }
 
+        private val staticUpdates by lazy { AriaStaticChannelUpdater(pinnedKey,AriaStaticChannelAndroidStore(app)) }
+        private val staticRoots=object:LinkedHashMap<String,Pair<ByteArray,ByteArray>>(8,.75f,true){
+            override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Pair<ByteArray,ByteArray>>?)=size>8
+        }
+        /** Refresh on entry after daily cooldown. Old signed generation remains authoritative on failure. */
+        fun prepareStaticGenre(isAuthorized:()->Boolean):AriaGenrePageSession? {
+            val credential=credentials.read()?:return null
+            fun permitted()=isAuthorized()&&credentials.current(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
+            if(!permitted())return null
+            fun open(channel:AriaStaticChannel,family:String):AriaPagedCatalogReader? {
+                val p=channel.families[family]?:return null
+                val cached=synchronized(staticRoots){staticRoots[p.rootSha]}
+                val pair=cached?:run {
+                    val client=AriaIndexReleaseClient(credential.token,::permitted)
+                    val bytes=client.staticAsset(p.root,AriaStaticChannel.MAX_ROOT)?:return null
+                    val signature=client.staticAsset(p.signature,80)?:return null
+                    bytes to signature
+                }
+                val transport=AriaPagedAssetTransport(credential.token,::permitted,p.packs.mapValues{it.value.id},
+                    maxPackBytes=AriaStaticChannel.MAX_PACK)
+                val reader=AriaPagedCatalogReader.openV2(pair.first,pair.second,pinnedKey,channel.generation,family,p,transport,::permitted)?:return null
+                if(permitted())synchronized(staticRoots){staticRoots[p.rootSha]=pair}
+                return reader.takeIf{permitted()}
+            }
+            val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),credential.revision,::permitted,
+                discover={AriaIndexReleaseClient(credential.token,::permitted).staticChannelEnvelope()},
+                preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}})?:return null
+            val reader=open(channel,"genre")?:return null
+            return object:AriaGenrePageSession{
+                override fun isCurrent()=permitted()
+                override fun route(nativeId:String?,exactLabel:String?,kind:String):String?{
+                    if(!permitted())return null
+                    val id=nativeId?.let(channel.genreRoutes::get)?:exactLabel?.let(channel.genreRoutes::get)?:return null
+                    return "genre/$id/$kind"
+                }
+                override fun page(route:String,cursor:AriaPagedCursor?)=reader.page(route,cursor)
+            }
+        }
+
         /** Optional pinned development candidate; a normal APK has no pin. */
         fun preparePagedCandidate(isAuthorized: () -> Boolean): AriaPagedCandidateSession? {
             if (!isAuthorized()) return null
