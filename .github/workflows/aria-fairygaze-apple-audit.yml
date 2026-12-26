@@ -6,6 +6,8 @@ on:
       - '.github/workflows/aria-fairygaze-apple-audit.yml'
       - 'scripts/aria_fairygaze_apple_audit.py'
       - 'scripts/test_aria_fairygaze_apple_audit.py'
+      - 'scripts/aria_fairygaze_apple_audit_v2.py'
+      - 'scripts/test_aria_fairygaze_apple_audit_v2.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +31,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Offline schema and identity contract tests
-        run: python3 -m unittest discover -s scripts -p test_aria_fairygaze_apple_audit.py -v
+        run: python3 -m unittest discover -s scripts -p 'test_aria_fairygaze_apple_audit*.py' -v
       - name: Install bounded metadata reader
         run: python3 -m pip install 'huggingface_hub==0.34.4' 'pyarrow==20.0.0'
       - name: Authenticate existing MusicBrainz provider evidence
@@ -48,12 +50,12 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/fairygaze-audit"
-          python3 scripts/aria_fairygaze_apple_audit.py --baseline "$root/input/provider-hints.json" --cache "$root/cache" --output "$root/output/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
-          jq -e '.scope=="bounded_research_only_not_admitted" and .source_manifest.rows==103788427 and (.sample_parts|length)==8 and .summary.valid>0' "$root/output/report.json" >/dev/null
+          python3 scripts/aria_fairygaze_apple_audit_v2.py --baseline "$root/input/provider-hints.json" --cache "$root/cache" --output "$root/output/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="bounded_research_only_not_admitted" and .source_manifest.rows==103788427 and (.sample_parts|length)==16 and .audit_version==2 and .sample_step==4 and .summary.sample_rows>1000000 and .summary.valid>0' "$root/output/report.json" >/dev/null
           (cd "$root/output"; sha256sum report.json > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: fairygaze-apple-research-report
+          name: fairygaze-apple-research-report-v2
           path: ${{ runner.temp }}/fairygaze-audit/output
           retention-days: 14
           if-no-files-found: error
