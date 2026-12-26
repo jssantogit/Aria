@@ -1,0 +1,101 @@
+name: Aria Index — full static catalog and genre projection
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-static-projection.yml','scripts/aria_index_static_projection.py','scripts/test_aria_index_static_projection.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact totals and first/tail static pages
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_projection.py' -v
+  project:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [catalog, genre]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate full receipt and materialize every page for family
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAMILY: ${{ matrix.family }}
+        run: |
+          set -euo pipefail
+          df -h .
+          python3 scripts/aria_index_static_projection.py --family "$FAMILY" --work "$RUNNER_TEMP/aria-static-work" --output "$RUNNER_TEMP/aria-static-output"
+          df -h .
+      - name: Sign reconciled family root with existing trust anchor
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/aria-static-output"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          test -n "$MB_PRIVATE" && test -n "$MB_PUBLIC"
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 --decode > "$scratch/public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$scratch/public.der" "$scratch/derived.der"
+          openssl dgst -sha256 -sign "$scratch/private.pem" -out "$root/catalog-signature-v2.der" "$root/catalog-root-v2.json"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -out "$scratch/public.pem"
+          openssl dgst -sha256 -verify "$scratch/public.pem" -signature "$root/catalog-signature-v2.der" "$root/catalog-root-v2.json"
+          (cd "$root"; sha256sum catalog-root-v2.json catalog-signature-v2.der projection-proof.json catalog-pack-*.bin > SHA256SUMS)
+      - name: Preserve signed projection in separate private draft and read back all assets
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          FAMILY: ${{ matrix.family }}
+        run: |
+          set -euo pipefail
+          repo=jssantogit/Aria-Index
+          root="$RUNNER_TEMP/aria-static-output"
+          gen="$(jq -r .generation "$root/projection-proof.json")"
+          tag="aria-static-v2-$FAMILY-${gen:0:16}"
+          gh api "repos/$repo" | jq -e '.private==true and .full_name=="jssantogit/Aria-Index"' >/dev/null
+          before="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          gh release list --repo "$repo" --limit 100 --json tagName | jq -e --arg tag "$tag" 'all(.[]; .tagName!=$tag)' >/dev/null
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes "Private signed static catalog candidate family $FAMILY; not latest or active channel. Metadata only; source provenance in root. MusicBrainz CC0 core/CC BY-NC-SA 3.0 supplementary, Discogs community CC0, Wikidata CC0."
+          readback="$RUNNER_TEMP/aria-readback"
+          mkdir -p "$readback"
+          for f in "$root"/catalog-pack-*.bin "$root/catalog-root-v2.json" "$root/catalog-signature-v2.der" "$root/projection-proof.json" "$root/SHA256SUMS"; do
+            gh release upload "$tag" --repo "$repo" "$f"
+            n="$(basename "$f")"
+            gh release download "$tag" --repo "$repo" --pattern "$n" --output "$readback/$n"
+            cmp "$f" "$readback/$n"
+            rm "$readback/$n"
+            echo "ARIA_STATIC_ASSET_VERIFIED $n"
+          done
+          gh release view "$tag" --repo "$repo" --json tagName,isDraft,url,assets | tee "$root/release-receipt.json" | jq -e --arg tag "$tag" '.isDraft==true and .tagName==$tag' >/dev/null
+          python3 - "$root" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1]);r=json.loads((p/"release-receipt.json").read_text())
+          expected={a.name:a.stat().st_size for a in p.iterdir() if a.name!="release-receipt.json"}
+          assert {a["name"]:a["size"] for a in r["assets"]}==expected
+          print("ARIA_STATIC_PRIVATE_DRAFT "+json.dumps(dict(tag=r["tagName"],url=r["url"],assets=len(expected),bytes=sum(expected.values()))))
+          PY
+          test "$before" = "$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-static-v2-${{ matrix.family }}-proof
+          path: |
+            ${{ runner.temp }}/aria-static-output/catalog-root-v2.json
+            ${{ runner.temp }}/aria-static-output/catalog-signature-v2.der
+            ${{ runner.temp }}/aria-static-output/projection-proof.json
+            ${{ runner.temp }}/aria-static-output/release-receipt.json
+            ${{ runner.temp }}/aria-static-output/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
