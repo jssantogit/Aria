@@ -1,0 +1,47 @@
+name: Aria Index — global evidence-based artist genre inference
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-global-artist-inference.yml','scripts/aria_index_global_artist_inference.py','scripts/test_aria_index_global_artist_inference.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test confidence, credit and negative evidence boundaries
+        run: python3 -m unittest discover -s scripts -p test_aria_index_global_artist_inference.py -v
+      - name: Authenticate full MusicBrainz snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-inference";mkdir -p "$root/mb" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51876653390" | jq -e '.conclusion=="success" and .head_sha=="8d211637a034f65b454c27b3f4f2ce43368ee970"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17885439966" | jq -e '.workflow_run.id==51876653390 and .digest=="sha256:061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17885439966/zip" > "$root/mb.zip"
+          echo "061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a  $root/mb.zip" | sha256sum --strict -c -
+          unzip -q "$root/mb.zip" -d "$root/mb";rm "$root/mb.zip"
+          (cd "$root/mb";sha256sum --strict -c SHA256SUMS)
+      - name: Infer artist styles from all independently classified solo recordings
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-inference"
+          python3 scripts/aria_index_global_artist_inference.py --base "$root/mb/aria-index.sqlite" --base-manifest "$root/mb/manifest.json" --output "$root/output/artist-inference.sqlite" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum artist-inference.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-global-artist-genre-inference-review
+          path: ${{ runner.temp }}/global-inference/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/global-inference"
