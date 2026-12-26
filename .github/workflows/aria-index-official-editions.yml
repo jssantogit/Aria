@@ -1,4 +1,4 @@
-name: Aria Index — full official editions and ordered tracklists
+name: Aria Index — full official editions (independent core checkpoint)
 on:
   push:
     branches: [catalog/aria-source-index-implementation-20261225]
@@ -58,27 +58,16 @@ jobs:
           test "$(wc -l < core.sha256)" -eq 1
           curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 5400 --max-filesize 10737418240 "$url/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c core.sha256
-      - name: Authenticate official CC0 canonical release hint archive
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/official-editions";cd "$root"
-          remote="https://data.metabrainz.org/pub/musicbrainz/canonical_data/musicbrainz-canonical-dump-20261217-080003/musicbrainz-canonical-dump-20261217-080003.tar.zst"
-          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$remote.sha256" -o canonical.sha
-          sha=$(tr -d '[:space:]' < canonical.sha)
-          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s' "$sha" > canonical.sha
-          curl --retry 3 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 3600 --max-filesize 5368709120 "$remote" -o canonical.tar.zst
-          echo "$sha  canonical.tar.zst" | sha256sum --strict -c -
       - name: Materialize all official release editions and ordered tracklists
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/official-editions"
           df -h .
-          python3 scripts/aria_index_official_editions.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --core "$root/mbdump.tar.bz2" --edition-snapshot "$SNAPSHOT" --core-sha "$(awk '{print $1}' "$root/core.sha256")" --canonical-archive "$root/canonical.tar.zst" --canonical-sha "$(cat "$root/canonical.sha")" --canonical-snapshot 20261217-080003 --database "$root/output/official-editions.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/aria_index_official_editions.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --core "$root/mbdump.tar.bz2" --edition-snapshot "$SNAPSHOT" --core-sha "$(awk '{print $1}' "$root/core.sha256")" --database "$root/output/official-editions.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
           (cd "$root/output";sha256sum official-editions.sqlite manifest.json > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: aria-full-official-release-editions
+          name: aria-full-official-release-editions-core
           path: ${{ runner.temp }}/official-editions/output
           retention-days: 30
           compression-level: 3

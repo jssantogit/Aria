@@ -1,5 +1,5 @@
-import io,sqlite3,unittest,uuid
-from aria_index_official_editions import SCHEMA,canonical_rows,select_representative
+import io,sqlite3,unittest,uuid,tarfile
+from aria_index_official_editions import SCHEMA,canonical_rows,select_representative,load_canonical
 class EditionsTest(unittest.TestCase):
     def test_hint_not_cross_group_and_fallback(self):
         uid=lambda n:uuid.UUID(int=n).bytes
@@ -29,4 +29,16 @@ class EditionsTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT release_group,edition FROM representative_edition ORDER BY release_group").fetchall(),[(1,2),(2,3)])
         sample="release_mbid,canonical_release_mbid,release_group_mbid\n"+",".join(str(uuid.UUID(int=n)) for n in (1,2,100))+"\n"
         self.assertEqual(list(canonical_rows(io.StringIO(sample))),[(uid(1),uid(2),uid(100))])
+    def test_forward_only_canonical_tar_member(self):
+        payload=("release_mbid,canonical_release_mbid,release_group_mbid\n"+",".join(str(uuid.UUID(int=n)) for n in (1,2,100))+"\n").encode()
+        buf=io.BytesIO()
+        with tarfile.open(fileobj=buf,mode="w") as tar:
+            for name,body in (("canonical_recording_redirect.csv",b"ignored"),("data/canonical_release_redirect.csv",payload)):
+                info=tarfile.TarInfo(name);info.size=len(body);tar.addfile(info,io.BytesIO(body))
+        class ForwardOnly:
+            def __init__(self,data):self.source=io.BytesIO(data)
+            def read(self,n=-1):return self.source.read(n)
+        with sqlite3.connect(":memory:") as db:
+            db.executescript(SCHEMA);load_canonical(db,ForwardOnly(buf.getvalue()))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM canonical_release_hint").fetchone()[0],1)
 if __name__=="__main__":unittest.main()

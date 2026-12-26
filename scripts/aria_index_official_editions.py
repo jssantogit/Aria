@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Full official MusicBrainz releases and ordered non-data tracklists.
 Canonical representative selection is a display hint, never a recording merge."""
-import argparse,collections,csv,io,json,sqlite3,tarfile,uuid
+import argparse,collections,csv,codecs,json,sqlite3,tarfile,uuid
 from pathlib import Path
 from aria_source_index import digest,read,require,guid
 from aria_index_depth import batched,clean,optint,count
@@ -70,13 +70,16 @@ def load_canonical(db,archive):
         for member in tar:
             if member.isfile() and Path(member.name).name=="canonical_release_redirect.csv":
                 found+=1;require(found==1,"duplicate canonical release mapping")
-                with io.TextIOWrapper(tar.extractfile(member),encoding="utf-8",newline="") as src:
-                    batched(db,"INSERT INTO canonical_release_hint VALUES(?,?,?)",canonical_rows(src))
+                with tar.extractfile(member) as src:
+                    # tarfile stream members are not seekable; decode forward lines.
+                    batched(db,"INSERT INTO canonical_release_hint VALUES(?,?,?)",canonical_rows(codecs.iterdecode(src,"utf-8")))
     require(found==1,"canonical release mapping absent")
 def select_representative(db):
     # Same group and official target edition with nondata tracks; contradictory
     # proposals, cross-snapshot absent IDs remain candidate evidence only.
     db.executescript("""
+    DELETE FROM representative_edition;
+    DROP TABLE IF EXISTS temp.canonical_group_candidate;
     CREATE TEMP TABLE canonical_group_candidate(release_group INTEGER NOT NULL,edition INTEGER NOT NULL,PRIMARY KEY(release_group,edition)) WITHOUT ROWID;
     INSERT OR IGNORE INTO canonical_group_candidate
     SELECT g.id,e.id FROM canonical_release_hint h
@@ -123,25 +126,29 @@ def select_representative(db):
     return counts
 def main():
     p=argparse.ArgumentParser()
-    for k in ("mb","mb-manifest","core","database","manifest","canonical-archive"):p.add_argument("--"+k,type=Path,required=True)
-    p.add_argument("--edition-snapshot",required=True);p.add_argument("--core-sha",required=True);p.add_argument("--canonical-sha",required=True);p.add_argument("--canonical-snapshot",required=True)
+    for k in ("mb","mb-manifest","core","database","manifest"):p.add_argument("--"+k,type=Path,required=True)
+    p.add_argument("--canonical-archive",type=Path)
+    p.add_argument("--edition-snapshot",required=True);p.add_argument("--core-sha",required=True);p.add_argument("--canonical-sha");p.add_argument("--canonical-snapshot")
     a=p.parse_args();m=read(a.mb_manifest);core=digest(a.core)
     require(m["scope"]=="global_musicbrainz_unified_candidate_not_production" and digest(a.mb)==m["database_sha256"] and core==a.core_sha,"source provenance")
     require(a.edition_snapshot=="20261226-002605","edition source snapshot")
-    require(digest(a.canonical_archive)==a.canonical_sha and a.canonical_snapshot=="20261217-080003","canonical receipt")
+    canonical_args=(a.canonical_archive,a.canonical_sha,a.canonical_snapshot)
+    require(all(canonical_args) or not any(canonical_args),"incomplete canonical receipt")
+    if a.canonical_archive:require(digest(a.canonical_archive)==a.canonical_sha and a.canonical_snapshot=="20261217-080003","canonical receipt")
     require(not a.database.exists(),"output exists")
     import subprocess
     with sqlite3.connect(a.database) as db:
         db.execute("PRAGMA journal_mode=OFF");db.execute("PRAGMA synchronous=OFF");db.execute("PRAGMA temp_store=FILE");db.execute("PRAGMA cache_size=-524288")
         db.execute("ATTACH DATABASE ? AS mb",(a.mb.resolve().as_uri()+"?mode=ro&immutable=1",))
         db.executescript(SCHEMA);parse_core(db,a.core)
-        with subprocess.Popen(["zstd","-dc","--",str(a.canonical_archive)],stdout=subprocess.PIPE) as cp:
-            load_canonical(db,cp.stdout)
-            require(cp.wait()==0,"canonical decompression")
+        if a.canonical_archive:
+            with subprocess.Popen(["zstd","-dc","--",str(a.canonical_archive)],stdout=subprocess.PIPE) as cp:
+                load_canonical(db,cp.stdout)
+                require(cp.wait()==0,"canonical decompression")
         db.commit();counts=select_representative(db);db.commit()
         require(counts["nondata_track_occurrences"]>=m["counts"]["official_group_recording_pairs"] and counts["base_recordings_matched_uuid"]>0 and counts["base_groups_matched_uuid"]>0,"incomplete official tracklists or missing UUID bridge")
         require(db.execute("PRAGMA main.quick_check").fetchone()==("ok",),"edition integrity")
-    doc=dict(scope="musicbrainz_official_edition_tracklists_and_representative_hints_not_recording_merge",snapshot=m["snapshot"],source_database_sha256=m["database_sha256"],core_sha256=core,edition_snapshot=a.edition_snapshot,canonical_snapshot=a.canonical_snapshot,canonical_sha256=a.canonical_sha,database_sha256=digest(a.database),counts=counts,limitations=["Each official edition retains ordered disc/track positions, same-recording repeats and printed credits","Edition source is a newer independent signed snapshot; old base relationships use exact recording/group UUID only, never snapshot-local integer IDs","Canonical release hint verified against official target edition and same release-group; missing/conflicting rows use deterministic fallback","Canonical data is a different dated source snapshot; no recording redirect imported and no recording/version merge","No audio/media/provider availability"])
+    doc=dict(scope="musicbrainz_official_edition_tracklists_and_representative_hints_not_recording_merge",snapshot=m["snapshot"],source_database_sha256=m["database_sha256"],core_sha256=core,edition_snapshot=a.edition_snapshot,canonical_snapshot=a.canonical_snapshot,canonical_sha256=a.canonical_sha,representative_policy="validated_canonical_hints_then_deterministic_fallback" if a.canonical_archive else "deterministic_official_fallback_only_no_canonical_hints",database_sha256=digest(a.database),counts=counts,limitations=["Each official edition retains ordered disc/track positions, same-recording repeats and printed credits","Edition source is a newer independent signed snapshot; old base relationships use exact recording/group UUID only, never snapshot-local integer IDs","Canonical hints, if supplied, must match exact official target and same group; absent/conflicting hints use deterministic fallback","No recording redirect imported and no recording/version merge; canonical hints are optional display metadata","No audio/media/provider availability"])
     a.manifest.write_text(json.dumps(doc,ensure_ascii=False,sort_keys=True)+"\n")
     print("ARIA_OFFICIAL_EDITION_COUNTS",json.dumps(counts,sort_keys=True),flush=True)
 if __name__=="__main__":main()
