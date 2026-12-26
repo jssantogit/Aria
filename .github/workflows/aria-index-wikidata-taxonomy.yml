@@ -1,0 +1,34 @@
+name: Aria Index — Wikidata CC0 taxonomy crosswalk
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-wikidata-taxonomy.yml','scripts/aria_index_wikidata_taxonomy.py','scripts/test_aria_index_wikidata_taxonomy.py']
+permissions:
+  contents: read
+concurrency:
+  group: aria-wikidata-taxonomy
+  cancel-in-progress: false
+jobs:
+  taxonomy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test provenance boundaries and graph cycles
+        run: python3 -m unittest discover -s scripts -p test_aria_index_wikidata_taxonomy.py -v
+      - name: Collect bounded CC0 Wikidata genre crosswalk and hierarchy
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wd-taxonomy";mkdir -p "$root"
+          python3 scripts/aria_index_wikidata_taxonomy.py --database "$root/wikidata-taxonomy.sqlite" --manifest "$root/manifest.json" --receipts "$root/receipts.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root";sha256sum wikidata-taxonomy.sqlite manifest.json receipts.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-wikidata-taxonomy-crosswalk
+          path: ${{ runner.temp }}/wd-taxonomy
+          retention-days: 30
