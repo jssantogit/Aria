@@ -17,17 +17,18 @@ COMPONENTS={
  "plan":("ams-source-plan.sqlite","global_musicbrainz_edition_and_unique_isrc_plan_not_provider_verified"),
  "acoustic":("acousticbrainz.sqlite","acousticbrainz_cc0_full_model_rollup_not_genre_grants"),
 }
+ALL_COMPONENTS=dict(COMPONENTS,editions=("official-editions.sqlite","musicbrainz_official_edition_tracklists_and_representative_hints_not_recording_merge"))
 def stable_json(obj):return json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
 def start(root,complete=False):
     manifests={};paths={}
-    for k,(filename,scope) in COMPONENTS.items():
+    for k,(filename,scope) in ALL_COMPONENTS.items():
         folder=root/k
         if not folder.exists():continue
         p=folder/filename;m=read(folder/"manifest.json")
         require((scope is None or m["scope"]==scope) and digest(p)==m["database_sha256"],"component provenance: "+k)
         manifests[k]=m;paths[k]=p
     require({"base","bank","mbctx"}<=manifests.keys(),"missing core components")
-    if complete:require(set(manifests)==set(COMPONENTS),"incomplete consolidated package")
+    if complete:require(set(manifests)==set(ALL_COMPONENTS),"incomplete consolidated package")
     source=manifests["base"];bank=manifests["bank"];c=manifests["mbctx"]
     unified=source["scope"]=="unified_musicbrainz_discogs_metadata_candidate_not_production"
     require(unified or source["scope"]=="global_musicbrainz_unified_candidate_not_production","base scope")
@@ -46,8 +47,14 @@ def start(root,complete=False):
             m=manifests[k];require(m["source_database_sha256"]==mb_sha and m["snapshot"]==snap,"identity sidecar lineage: "+k)
     if "acoustic" in manifests:
         require(manifests["acoustic"]["source_snapshot"]=="20220623" and manifests["acoustic"]["license"]=="CC0","acoustic source identity")
+    if "editions" in manifests:
+        e=manifests["editions"]
+        require(e["source_database_sha256"]==mb_sha and e["snapshot"]==snap,"edition bridge base lineage")
+        require(e["edition_snapshot"]=="20261226-002605" and isinstance(e["core_sha256"],str) and len(e["core_sha256"])==64 and all(c in "0123456789abcdef" for c in e["core_sha256"]),"edition independent signed source receipt")
     require(not complete or unified,"complete package requires unified MB/Discogs base")
     pins={k:dict(database_sha256=m["database_sha256"],manifest_sha256=digest(root/k/"manifest.json"),scope=m["scope"],filename=paths[k].name) for k,m in sorted(manifests.items())}
+    if "editions" in manifests:
+        e=manifests["editions"];pins["editions"].update(edition_snapshot=e["edition_snapshot"],core_sha256=e["core_sha256"])
     gen=hashlib.sha256(stable_json(pins)).hexdigest()
     db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row
     try:

@@ -1,6 +1,8 @@
-import sqlite3, unittest
+import sqlite3, unittest, tempfile, json
+from pathlib import Path
 from uuid import UUID
-from aria_index_query_bank import page,verify_pages
+from aria_index_query_bank import page,verify_pages,start,ALL_COMPONENTS
+from aria_source_index import digest
 
 class QueryTest(unittest.TestCase):
     def setUp(self):
@@ -49,4 +51,38 @@ class QueryTest(unittest.TestCase):
         row=page(self.db,self.m,"rock","discogs_titles",1)["rows"][0]
         self.assertEqual(row["identity"],{"namespace":"discogs_artist_title_key","artist_id":"1","title_key":"a"})
         self.assertIsNone(row["possible_mb_recording"])
+class PackageLineageTest(unittest.TestCase):
+    def test_tenth_component_exact_lineage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);snap="20261216-002810";mb_sha="1"*64
+            manifests={}
+            for key,(name,scope) in ALL_COMPONENTS.items():
+                folder=root/key;folder.mkdir()
+                with sqlite3.connect(folder/name) as db:db.execute("CREATE TABLE fixture(key TEXT)")
+                manifests[key]=dict(scope=scope,database_sha256=digest(folder/name))
+            manifests["base"].update(scope="unified_musicbrainz_discogs_metadata_candidate_not_production",musicbrainz_source_sha256=mb_sha,musicbrainz_snapshot=snap)
+            manifests["bank"].update(base_sha256=mb_sha,snapshot=snap,inference_sha256=manifests["inf"]["database_sha256"])
+            manifests["mbctx"].update(base_sha256=mb_sha,snapshot=snap,bank_sha256=manifests["bank"]["database_sha256"])
+            manifests["graph"].update(base_sha256=manifests["base"]["database_sha256"])
+            manifests["dcctx"].update(base_sha256=manifests["base"]["database_sha256"],graph_sha256=manifests["graph"]["database_sha256"],bank_sha256=manifests["bank"]["database_sha256"],snapshot=snap)
+            manifests["inf"].update(base_sha256=mb_sha,snapshot=snap)
+            for k in ("aliases","plan"):manifests[k].update(source_database_sha256=mb_sha,snapshot=snap)
+            manifests["acoustic"].update(source_snapshot="20220623",license="CC0")
+            manifests["editions"].update(source_database_sha256=mb_sha,snapshot=snap,edition_snapshot="20261226-002605",core_sha256="f"*64)
+            for k,m in manifests.items():(root/k/"manifest.json").write_text(json.dumps(m))
+            db,m=start(root,complete=True)
+            try:
+                self.assertEqual(len(m["components"]),10)
+                self.assertEqual(m["components"]["editions"]["edition_snapshot"],"20261226-002605")
+                self.assertEqual(db.execute("PRAGMA query_only").fetchone()[0],1)
+                self.assertEqual(len(db.execute("PRAGMA database_list").fetchall()),11)
+            finally:db.close()
+            manifests["editions"]["source_database_sha256"]="2"*64
+            (root/"editions"/"manifest.json").write_text(json.dumps(manifests["editions"]))
+            with self.assertRaises(Exception):start(root,complete=True)
+            (root/"editions").rename(root/"absent")
+            with self.assertRaises(Exception):start(root,complete=True)
+            db,m=start(root)
+            db.close();self.assertEqual(len(m["components"]),9)
+
 if __name__=="__main__":unittest.main()
