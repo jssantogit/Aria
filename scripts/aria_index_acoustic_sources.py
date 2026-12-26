@@ -32,8 +32,10 @@ def ab_record(path,doc):
     metadata=doc.get("metadata")
     version=(metadata.get("version") or {}) if isinstance(metadata,dict) else {}
     return guid(hit[1]),int(hit[2]),json.dumps(models,sort_keys=True,separators=(",",":")),json.dumps(version,sort_keys=True,separators=(",",":"))
-def ab_scan(stream,db):
+AB_DUP_SCHEMA="""CREATE TABLE ab_duplicate_variant(mbid BLOB NOT NULL,ordinal INTEGER NOT NULL,models TEXT NOT NULL,version TEXT NOT NULL,occurrences INTEGER NOT NULL,PRIMARY KEY(mbid,ordinal,models,version)) WITHOUT ROWID;"""
+def ab_scan(stream,db,audit_duplicates=False):
     db.executescript(AB_SCHEMA)
+    if audit_duplicates:db.executescript(AB_DUP_SCHEMA)
     counts=collections.Counter();batch=[];notices=collections.Counter()
     def note(reason,member):
         counts[reason]+=1
@@ -41,9 +43,19 @@ def ab_scan(stream,db):
         notices[reason]+=1
     def flush():
         if not batch:return
-        before=db.total_changes
-        db.executemany("INSERT OR IGNORE INTO ab_model_evidence VALUES(?,?,?,?)",batch)
-        counts["duplicate_submission_keys"]+=len(batch)-(db.total_changes-before)
+        if audit_duplicates:
+            # Keep each distinct typed payload and its multiplicity. The original
+            # observation stays intact until all conflicting variants are known.
+            for row in batch:
+                if db.execute("INSERT OR IGNORE INTO ab_model_evidence VALUES(?,?,?,?)",row).rowcount:continue
+                counts["duplicate_submission_keys"]+=1
+                original=db.execute("SELECT mbid,ordinal,models,version FROM ab_model_evidence WHERE mbid=? AND ordinal=?",row[:2]).fetchone()
+                db.execute("INSERT OR IGNORE INTO ab_duplicate_variant VALUES(?,?,?,?,1)",original)
+                db.execute("INSERT INTO ab_duplicate_variant VALUES(?,?,?,?,1) ON CONFLICT(mbid,ordinal,models,version) DO UPDATE SET occurrences=occurrences+1",row)
+        else:
+            before=db.total_changes
+            db.executemany("INSERT OR IGNORE INTO ab_model_evidence VALUES(?,?,?,?)",batch)
+            counts["duplicate_submission_keys"]+=len(batch)-(db.total_changes-before)
         batch.clear();db.commit()
     with tarfile.open(fileobj=stream,mode="r|") as tar:
         for m in tar:
@@ -82,6 +94,15 @@ def ab_scan(stream,db):
             batch.append(row)
             if len(batch)>=5000:flush()
     flush()
+    if audit_duplicates:
+        duplicate_keys=db.execute("SELECT COUNT(*) FROM (SELECT mbid,ordinal FROM ab_duplicate_variant GROUP BY mbid,ordinal)").fetchone()[0]
+        conflicting=db.execute("SELECT COUNT(*) FROM (SELECT mbid,ordinal FROM ab_duplicate_variant GROUP BY mbid,ordinal HAVING COUNT(*)>1)").fetchone()[0]
+        occurrences=db.execute("SELECT COALESCE(SUM(occurrences),0) FROM ab_duplicate_variant").fetchone()[0]
+        require(occurrences-duplicate_keys==counts["duplicate_submission_keys"],"duplicate variant accounting")
+        counts.update(duplicate_distinct_keys=duplicate_keys,duplicate_conflicting_keys=conflicting,duplicate_identical_only_keys=duplicate_keys-conflicting,duplicate_variant_occurrences=occurrences)
+        # Never choose the first model result when the same source key disagrees.
+        db.execute("UPDATE ab_model_evidence SET models='{}',version='{}' WHERE (mbid,ordinal) IN (SELECT mbid,ordinal FROM ab_duplicate_variant GROUP BY mbid,ordinal HAVING COUNT(*)>1)")
+        db.commit()
     counts["stored_submission_keys"]=db.execute("SELECT COUNT(*) FROM ab_model_evidence").fetchone()[0]
     counts["distinct_recording_mbids"]=db.execute("SELECT COUNT(DISTINCT mbid) FROM ab_model_evidence").fetchone()[0]
     require(counts["stored_submission_keys"]+counts["duplicate_submission_keys"]==counts["submissions"],"submission accounting")
