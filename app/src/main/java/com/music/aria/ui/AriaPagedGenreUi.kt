@@ -6,6 +6,7 @@ import com.music.aria.data.catalog.metadata.AriaPagedCandidateSession
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
 import com.music.aria.data.catalog.metadata.AriaPagedCursor
 import com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime
+import com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
