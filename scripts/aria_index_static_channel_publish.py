@@ -147,6 +147,8 @@ def stage(request,out,public,private_key):
         require(not ids.intersection(all_ids) and len(set(all_ids))==len(all_ids),"shared asset")
         ids.update(all_ids);families[family]=family_pin;roots[family]=root;releases[family]=rel
         (out/(family+"-root.json")).write_bytes(raw)
+        if family=="genre" and root["provenance"].get("genre_revision") is not None:
+            (out/"genre-revision-proof.json").write_bytes(files[PROOF])
     route_map=roots["genre"]["provenance"]["genre_routes"]
     require(0<len(route_map)<=3000 and all(isinstance(k,str) and 0<len(k)<=256 and isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}",v) for k,v in route_map.items()),"genre map")
     existing,seq,prior=current_channel(public)
@@ -249,6 +251,24 @@ def probe(out,public):
         r="genre/"+segment+"/tracks";first=page("genre",r);require(first["total"]>0,"genre direct rows")
         tail=page("genre",r,(first["total"]-1)//50);require(tail["next"] is None,"genre tail")
         genre[label]=first["total"]
+    if roots["genre"]["provenance"].get("genre_revision") is not None:
+        revision=read(out/"genre-revision-proof.json")
+        require(revision["genre_revision"]==roots["genre"]["provenance"]["genre_revision"] and revision["root_sha256"]==payload["families"]["genre"]["root_sha256"],"revision proof lineage")
+        # Test specifically the newly admitted shelves, including a formerly empty route.
+        for label in ("progressive metal","technical death metal","death metal","djent","vocal jazz","v-pop","t-pop","k-pop","j-pop"):
+            segment=payload["genre_routes"][label]
+            for section in ("tracks","albums","artists","singles_eps","other_releases","related_releases","related_artists"):
+                route="genre/"+segment+"/"+section
+                expected=revision["route_counts"][route]
+                first=page("genre",route)
+                require(first["total"]==expected,"revision total "+route)
+                if expected:
+                    tail=page("genre",route,(expected-1)//50)
+                    require(tail["next"] is None,"revision tail "+route)
+                    if section=="tracks":
+                        require(any(r["evidence"].startswith("inferred_from_") for r in tail["rows"]),"missing inferred track evidence "+route)
+                        genre[label]=expected
+                else:require(not first["rows"] and first["next"] is None,"revision empty "+route)
     aid="49204a7a-ed85-407a-828f-6fd46f1d8126"
     rec=page("entities","entity/musicbrainz_artist/"+aid+"/artist_recordings")
     groups=page("entities","entity/musicbrainz_artist/"+aid+"/artist_release_groups")
