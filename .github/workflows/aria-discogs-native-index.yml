@@ -1,0 +1,68 @@
+name: Aria Index — consolidate native Discogs CC0 release metadata
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-discogs-native-index.yml','scripts/aria_discogs_native_index.py','scripts/test_aria_discogs_native_index.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-discogs-official-dump
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test conservative key and edition rules
+        run: |
+          python3 -m pip install 'stream-unzip==0.0.101'
+          python3 -m unittest discover -s scripts -p test_aria_discogs_native_index.py -v
+      - name: Authenticate MusicBrainz identity bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-native"
+          mkdir -p "$root/base" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51860346102" | jq -e '.conclusion=="success" and .head_sha=="e1d7f86717f1fb55e1589e2389e097efd990312e"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816" | jq -e '.workflow_run.id==51860346102 and .digest=="sha256:cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816/zip" > "$root/base.zip"
+          echo "cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0  $root/base.zip" | sha256sum --strict -c -
+          unzip -q "$root/base.zip" -d "$root/base"
+          (cd "$root/base"; sha256sum --strict -c SHA256SUMS)
+          rm "$root/base.zip"
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 42949672960
+      - name: Verify public mirror license and exact file metadata
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-native"
+          dataset=ofurkancoban/discogs-data-dumps-december-2026
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/view/$dataset" -o "$root/metadata.json"
+          jq -e '.licenseName=="CC0: Public Domain" and .title=="Discogs Data Dumps (December 2026)"' "$root/metadata.json" >/dev/null
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/list/$dataset" -o "$root/files.json"
+          jq -e '[(.datasetFiles // .files // .resources // [])[]|select(.name=="discogs_20261201_releases.csv" and .totalBytes==33024619121)]|length==1' "$root/files.json" >/dev/null
+      - name: Materialize full native title occurrences and one-artist candidate keys
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-native"
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --max-time 19800 --speed-limit 32768 --speed-time 180 "https://www.kaggle.com/api/v1/datasets/download/ofurkancoban/discogs-data-dumps-december-2026/discogs_20261201_releases.csv" | \
+            python3 scripts/aria_discogs_native_index.py --base "$root/base/aria-index.sqlite" --base-manifest "$root/base/manifest.json" --database "$root/output/discogs.sqlite" --manifest "$root/output/manifest.json" --csv-bytes 33024619121 --csv-sha c2ddf507f57e4147445f6de864421260b61857b87509fe09998757309b1c8c11 | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum discogs.sqlite manifest.json > SHA256SUMS)
+          rm -rf "$root/base"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-discogs-native-source-candidate
+          path: ${{ runner.temp }}/discogs-native/output
+          retention-days: 30
+          compression-level: 3
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/discogs-native"
