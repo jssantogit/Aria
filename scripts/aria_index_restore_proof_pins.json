@@ -1,0 +1,14 @@
+{
+  "full": {
+    "run": 51925110471,
+    "head": "22e7dd780cef04fdd0f565ade53bb6c8a65cc9b8",
+    "artifact_id": 17905406435,
+    "zip_sha256": "a6f7ae715b19e351a066ecccb259832bc17b91ae2228e3f6fb109994ec777c7c"
+  },
+  "global": {
+    "run": 51931827641,
+    "head": "3f5aeb47986ce2dd3e7b26939389160d27236177",
+    "artifact_id": 17906662119,
+    "zip_sha256": "73a81ff157a820e3e876f862c50322c6e632ff25e637309da86818e67ce23dd1"
+  }
+}
