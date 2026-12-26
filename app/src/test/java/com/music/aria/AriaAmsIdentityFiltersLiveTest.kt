@@ -49,21 +49,36 @@ class AriaAmsIdentityFiltersLiveTest {
             delay(1500);calls++;transport.get(capability,path,params)
         }
         val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(gate),policy)
-        val receipts=mutableListOf<JsonObject>();val failures=linkedMapOf<String,Int>()
-        fun <T> take(result:ProviderCallResult<AppleMusicWebEditorialResult<T>>):T?{
+        val receipts=mutableListOf<JsonObject>();val failures=linkedMapOf<String,Int>();val blockedOperations=linkedSetOf<String>()
+        fun <T> take(operation:String,result:ProviderCallResult<AppleMusicWebEditorialResult<T>>):T?{
             val out=(result as? ProviderCallResult.Success)?.value?.outcome
             if(out is AppleMusicWebOutcome.Complete){consecutive=0;return out.value}
-            val status=((result as? ProviderCallResult.Failed)?.cause as? AppleMusicWebHttpException)?.status
-            val reason=status?.let{"http_$it"}?:when(result){ProviderCallResult.Denied->"denied";ProviderCallResult.Stale->"stale";else->"partial_or_protocol"}
-            failures[reason]=(failures[reason]?:0)+1
-            consecutive=if(status==404)0 else consecutive+1
-            if(status in setOf(401,403,429)||result==ProviderCallResult.Denied||result==ProviderCallResult.Stale||consecutive>=3)stopped=true
+            val cause=(result as? ProviderCallResult.Failed)?.cause
+            val status=generateSequence(cause){it.cause}.filterIsInstance<AppleMusicWebHttpException>().firstOrNull()?.status
+            // Only static protocol and argument error messages from our own code.
+            // Never print URLs, response bodies, tokens or provider metadata.
+            val known=cause?.message?.takeIf { msg -> msg in setOf(
+                "Invalid filtered identity envelope","Missing filtered identity","Wrong filtered identity",
+                "Invalid filtered metadata","Missing requested filter linkage","Unexpected filter key",
+                "Invalid filter linkage","Invalid filter link","Missing filtered link ID",
+                "Wrong filter link type or storefront","UPC mismatch in linked album","Duplicate filter link",
+                "Unlinked metadata returned","Unsupported linked album filter","Unsupported linked song metadata lookup",
+                "Invalid linked identity envelope","Missing linked identity","Wrong linked identity","Invalid metadata"
+            ) }
+            val reason=status?.let{"http_$it"}?:known?:when(result){
+                ProviderCallResult.Denied->"denied";ProviderCallResult.Stale->"stale";else->cause?.javaClass?.simpleName?:"partial_or_protocol"
+            }
+            val failureKey="$operation:$reason";failures[failureKey]=(failures[failureKey]?:0)+1
+            // A malformed response blocks this operation rather than repeating
+            // its request. Other read-only operations can still be validated.
+            blockedOperations+=operation
+            if(status in setOf(401,403,429)||result==ProviderCallResult.Denied||result==ProviderCallResult.Stale)stopped=true
             return null
         }
         val sourceSongs=linkedMapOf<String,AppleMusicWebIdentityRow>()
         for(ids in (exactSongIds+unresolvedSongIds).distinct().chunked(12)){
-            if(stopped)break
-            val rows=take(gateway.linkedIdentityMetadata(AppleMusicWebKind.SONG,ids,"br")).orEmpty()
+            if(stopped||"song_credits" in blockedOperations)break
+            val rows=take("song_credits",gateway.linkedIdentityMetadata(AppleMusicWebKind.SONG,ids,"br")).orEmpty()
             for(row in rows){sourceSongs[row.item.id]=row;receipts+=buildJsonObject{
                 put("operation","song_credits");put("source_id",row.item.id)
                 put("prior_unresolved",row.item.id in unresolvedSongIds)
@@ -73,13 +88,13 @@ class AriaAmsIdentityFiltersLiveTest {
         }
         val sourceAlbums=linkedMapOf<String,AppleMusicWebIdentityRow>()
         for(ids in albumIds.chunked(12)){
-            if(stopped)break
-            take(gateway.linkedIdentityMetadata(AppleMusicWebKind.ALBUM,ids,"br")).orEmpty().forEach{sourceAlbums[it.item.id]=it}
+            if(stopped||"album_credits" in blockedOperations)break
+            take("album_credits",gateway.linkedIdentityMetadata(AppleMusicWebKind.ALBUM,ids,"br")).orEmpty().forEach{row->sourceAlbums[row.item.id]=row;receipts+=buildJsonObject{put("operation","album_credits");put("source_id",row.item.id);put("status",if(row.completeArtistIds==null)"incomplete_credits" else "complete_credits");put("valid_upc",appleMusicWebGtin(row.item.upc)!=null)}}
         }
         val upcs=sourceAlbums.values.mapNotNull{it.item.upc?.takeIf{c->appleMusicWebGtin(c)!=null}}.distinctBy(::appleMusicWebGtin)
-        for(codes in upcs.chunked(4)){
-            if(stopped)break
-            val batch=take(gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br"))?:continue
+        for(codes in upcs.take(8).chunked(1)){
+            if(stopped||"album_upc" in blockedOperations)break
+            val batch=take("album_upc",gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br"))?:continue
             val items=batch.rows.associateBy{it.item.id}
             for(code in codes){
                 val ids=batch.requestedLinks[code].orEmpty()
@@ -92,8 +107,8 @@ class AriaAmsIdentityFiltersLiveTest {
         }
         for(market in listOf("jp","kr","us")){
             for(ids in exactSongIds.filter{it in sourceSongs}.chunked(4)){
-                if(stopped)break
-                val batch=take(gateway.filteredIdentityMetadata(AppleMusicWebKind.SONG,"equivalents",ids,market))?:continue
+                if(stopped||"song_equivalents" in blockedOperations)break
+                val batch=take("song_equivalents",gateway.filteredIdentityMetadata(AppleMusicWebKind.SONG,"equivalents",ids,market))?:continue
                 val items=batch.rows.associateBy{it.item.id}
                 for(id in ids){
                     val candidates=batch.requestedLinks[id].orEmpty().mapNotNull{items[it]}
@@ -107,8 +122,8 @@ class AriaAmsIdentityFiltersLiveTest {
             }
         }
         for(ids in sourceAlbums.keys.take(12).chunked(4)){
-            if(stopped)break
-            val batch=take(gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"equivalents",ids,"jp"))?:continue
+            if(stopped||"album_equivalents" in blockedOperations)break
+            val batch=take("album_equivalents",gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"equivalents",ids,"jp"))?:continue
             val items=batch.rows.associateBy{it.item.id}
             for(id in ids){
                 val a=sourceAlbums.getValue(id);val candidates=batch.requestedLinks[id].orEmpty().mapNotNull{items[it]}
@@ -123,15 +138,15 @@ class AriaAmsIdentityFiltersLiveTest {
             }
         }
         for(id in sourceAlbums.keys.take(4)){
-            if(stopped||calls>=budget)break
-            val a=take(gateway.album(id,"br"))?:continue
+            if(stopped||calls>=budget||"album_tracklist" in blockedOperations)break
+            val a=take("album_tracklist",gateway.album(id,"br"))?:continue
             receipts+=buildJsonObject{
                 put("operation","album_tracklist");put("source_id",id);put("status","complete_provider_album_tracklist");put("tracks",a.tracks.count{it.kind==AppleMusicWebKind.SONG});put("isrc_tracks",a.tracks.count{it.kind==AppleMusicWebKind.SONG&&!it.isrc.isNullOrBlank()})
             }
         }
         val report=buildJsonObject{
             put("scope","bounded_ams_native_identity_filter_evidence_only");put("calls",calls);put("stopped",stopped)
-            put("failures",JsonObject(failures.mapValues{JsonPrimitive(it.value)}))
+            put("failures",JsonObject(failures.mapValues{JsonPrimitive(it.value)}));put("blocked_operations",JsonArray(blockedOperations.map{JsonPrimitive(it)}))
             put("status_counts",JsonObject(receipts.groupingBy{it.s("operation")+":"+it.s("status")}.eachCount().mapValues{JsonPrimitive(it.value)}))
             put("receipts",JsonArray(receipts))
         }
