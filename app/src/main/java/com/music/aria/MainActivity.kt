@@ -156,6 +156,7 @@ import com.music.aria.data.listentogether.partyQueueIndexOf
 import com.music.aria.data.NerdStats
 import com.music.aria.data.TrackLog
 import com.music.aria.data.model.BrowseType
+import com.music.aria.ui.screens.ariaStaticEntityFooter
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.LikeStatus
 import com.music.aria.data.library.shouldUseAppleQueueSongActions
@@ -5264,6 +5265,7 @@ private fun AriaApp(
                         val canonicalTracksForPage = com.music.aria.ui.canonicalNativeDetailTracksForPage(
                             page.browseId, artistPublicTop, canonicalDetailState,
                         )
+                        val staticEntity = com.music.aria.ui.screens.rememberAriaStaticEntityUi(page.browseId,page.browseId==detail?.browseId,pageDetailListState,detailActiveShelf,canonicalTracksForPage.isNotEmpty(),detailSearching)
                         val tabAtCanonicalPlayback = selectedTab
                         fun canonicalPlaybackIsCurrent(route: String, generation: Int): Boolean =
                             generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
@@ -5326,7 +5328,7 @@ private fun AriaApp(
                             )
                         }
                         DetailScreen(
-                            page = page,
+                            page = staticEntity.augment(page),
                             appleGroupCardPromotions =
                                 if (page.browseId.startsWith("catalog:ARTIST:"))
                                     canonicalGroupCardApplePromotions else emptyMap(),
@@ -5352,7 +5354,9 @@ private fun AriaApp(
                             onSectionItemClick = { item ->
                                 item.browseId?.let { id ->
                                     if (id.startsWith("catalog:")) {
-                                        viewModel.openCanonicalNativeShelfItem(id)
+                                        val indexRelease=staticEntity.selectedRelease(id)
+                                        if(indexRelease!=null)viewModel.openCanonicalNativeDetail(indexRelease)
+                                        else viewModel.openCanonicalNativeShelfItem(id)
                                     } else {
                                         viewModel.openDetail(
                                             browseId = id,
@@ -5399,6 +5403,15 @@ private fun AriaApp(
                             songSort = songSort,
                             folder = folder,
                             canonicalTracks = canonicalTracksForPage,
+                            onArtistReleaseLoadMore = if(staticEntity.canContinueShelf(detailActiveShelf)) ({ staticEntity.next("artist_release_groups") }) else null,
+                            footerContent = { palette ->
+                                ariaStaticEntityFooter(staticEntity,canonicalTracksForPage.isNotEmpty(),palette,
+                                    onOpen = { row -> if(row.kind==CanonicalSearchKind.RECORDING)playCanonicalRecording(row) else viewModel.openCanonicalNativeDetail(row) },
+                                    onHold = { row ->
+                                        val origin=LongPressOrigin.consume()
+                                        if(origin!=null){heldCatalogSearchOrigin=origin;heldCatalogSearchRow=row;heldCatalogTrackAction=if(row.kind==CanonicalSearchKind.RECORDING)({intent->executeCanonicalRecording(row,intent)})else null}
+                                    })
+                            },
                             onCanonicalTrackPlay = ::playCanonicalRecording,
                             onCanonicalCollectionPlay = ::playCanonicalCollection,
                             onCanonicalTrackHold = { recording ->
