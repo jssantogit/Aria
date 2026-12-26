@@ -61,7 +61,7 @@ class AriaAmsIdentityFiltersLiveTest {
                 "Invalid filtered identity envelope","Missing filtered identity","Wrong filtered identity",
                 "Invalid filtered metadata","Missing requested filter linkage","Unexpected filter key",
                 "Invalid filter linkage","Invalid filter link","Missing filtered link ID",
-                "Wrong filter link type or storefront","UPC mismatch in linked album","Duplicate filter link",
+                "Wrong filter link type or storefront","UPC mismatch in linked album","Duplicate filter link","Conflicting equivalent GTIN linkages",
                 "Unlinked metadata returned","Unsupported linked album filter","Unsupported linked song metadata lookup",
                 "Invalid linked identity envelope","Missing linked identity","Wrong linked identity","Invalid metadata"
             ) }

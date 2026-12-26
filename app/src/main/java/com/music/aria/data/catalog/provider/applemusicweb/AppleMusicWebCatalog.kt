@@ -1119,13 +1119,29 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         }
         val mapping=body.obj("meta")?.obj("filters")?.obj(filter)
         if (mapping==null && rows.isNotEmpty()) throw AppleMusicWebProtocolException("Missing requested filter linkage")
-        if (mapping!=null && mapping.keys.any { it !in requested }) throw AppleMusicWebProtocolException("Unexpected filter key")
+        // Upstream may serialize the same GTIN with a different number of
+        // leading zeros (UPC-A/EAN-13/GTIN-14). Match by validated GTIN,
+        // not by request spelling; regional resource IDs remain exact.
+        val mappedKeys=linkedMapOf<String,JsonArray>()
+        mapping?.forEach { (rawKey,value) ->
+            val key=if (filter=="upc") {
+                val canonical=appleMusicWebGtin(rawKey) ?: rawKey.takeIf { it.length in 1..14 && it.all { c -> c in '0'..'9' } }?.padStart(14,'0')?.let(::appleMusicWebGtin)
+                requested.singleOrNull { canonical!=null && appleMusicWebGtin(it)==canonical }
+            } else rawKey.takeIf { it in requested }
+            if (key==null) throw AppleMusicWebProtocolException("Unexpected filter key")
+            val entries=value as? JsonArray ?: throw AppleMusicWebProtocolException("Invalid filter linkage")
+            val previous=mappedKeys[key]
+            // Multiple spellings are not multiple source codes; identical
+            // linkage can be collapsed, conflicting sets remain ambiguous.
+            if (previous!=null && previous.toSet()!=entries.toSet())
+                throw AppleMusicWebProtocolException("Conflicting equivalent GTIN linkages")
+            mappedKeys[key]=entries
+        }
         val links=linkedMapOf<String,List<String>>()
         var partial=!body.str("next").isNullOrBlank() || mapping==null
         val byId=rows.associateBy { it.item.id }
         for (key in requested) {
-            val entries=mapping?.get(key) ?: continue
-            if (entries !is JsonArray) throw AppleMusicWebProtocolException("Invalid filter linkage")
+            val entries=mappedKeys[key] ?: continue
             val ids=entries.map { value ->
                 val entry=value as? JsonObject ?: throw AppleMusicWebProtocolException("Invalid filter link")
                 val id=entry.str("id") ?: throw AppleMusicWebProtocolException("Missing filtered link ID")

@@ -60,7 +60,7 @@ class AppleMusicWebEditorialGatewayTest {
     }
 
     @Test fun filteredMetadataPreservesNativeLinksAndMultiArtistEvidence() = runBlocking {
-        val code="036000291452"
+        val code="00036000291452"
         val transport=AppleMusicWebTransport { _,path,params ->
             assertEquals("/v1/catalog/br/albums",path)
             assertEquals(code,params["filter[upc]"])
