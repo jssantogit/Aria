@@ -1,0 +1,29 @@
+name: Aria Index — inspect public CC0 Discogs dataset mirror
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-discogs-kaggle-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public dataset metadata and files, no login or download
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-kaggle"
+          mkdir -p "$root"
+          dataset=ofurkancoban/discogs-data-dumps-december-2026
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/view/$dataset" -o "$root/metadata.json"
+          jq -e 'type=="object" and (has("title") or has("ref"))' "$root/metadata.json" >/dev/null
+          jq '{title,ref,licenseName,license,description:((.description // .subtitle // "")|.[0:1500]),resources:((.resources // .datasetFiles // .files // [])|map({name,filename,totalBytes,size,description}))}' "$root/metadata.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-discogs-kaggle-mirror-metadata
+          path: ${{ runner.temp }}/discogs-kaggle/metadata.json
+          retention-days: 7
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/discogs-kaggle"
