@@ -17,7 +17,9 @@ def ab_record(path,doc):
     hit=re.fullmatch(r"([0-9a-f-]{36})-([0-9]+)\.json",parts[-1])
     require(hit is not None and guid(hit[1]) is not None and len(hit[2])<10,"unexpected AcousticBrainz member "+repr(path[:200]))
     models={}
-    high=doc.get("highlevel",{})
+    require(doc is None or isinstance(doc,dict),"AcousticBrainz document schema")
+    doc=doc or {}
+    high=doc.get("highlevel") or {}
     require(isinstance(high,dict),"highlevel schema")
     for key,row in high.items():
         if not (key.startswith(("genre_","mood_")) or key in {"danceability","timbre","tonal_atonal","voice_instrumental","ismir04_rhythm"}):continue
@@ -27,7 +29,8 @@ def ab_record(path,doc):
         distribution=row.get("all",{})
         d={k:round(a,6) for k,a in distribution.items() if isinstance(k,str) and len(k)<=100 and prob(a)} if isinstance(distribution,dict) else {}
         models[key]={"label":v,"p":round(p,6),"all":d}
-    version=doc.get("metadata",{}).get("version",{})
+    metadata=doc.get("metadata")
+    version=(metadata.get("version") or {}) if isinstance(metadata,dict) else {}
     return guid(hit[1]),int(hit[2]),json.dumps(models,sort_keys=True,separators=(",",":")),json.dumps(version,sort_keys=True,separators=(",",":"))
 def ab_scan(stream,db):
     db.executescript(AB_SCHEMA)
@@ -41,6 +44,8 @@ def ab_scan(stream,db):
             row=ab_record(m.name,json.load(f))
             counts["submissions"]+=1
             data=json.loads(row[2]);counts["with_selected_models"]+=bool(data)
+            counts["without_selected_models"]+=not bool(data)
+            counts["without_version_metadata"]+=not bool(json.loads(row[3]))
             for key in data:counts["model:"+key]+=1
             batch.append(row)
             if len(batch)>=5000:db.executemany("INSERT INTO ab_model_evidence VALUES(?,?,?,?)",batch);batch.clear();db.commit()
