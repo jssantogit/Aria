@@ -1,0 +1,67 @@
+name: Aria Index — metal taxonomy gaps (parallel study)
+on:
+  push:
+    branches: [study/aria-metal-taxonomy-gaps-20261226]
+    paths: ['.github/workflows/aria-index-metal-taxonomy-gaps.yml','scripts/aria_index_metal_taxonomy_gaps.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  free-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify matching signed derived metadata snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 90 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 1
+          curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Join exact free tags against existing verified global catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/aria_index_metal_taxonomy_gaps.py snapshot --work "$RUNNER_TEMP/gap-work" --derived mbdump-derived.tar.bz2 --out "$RUNNER_TEMP/gap-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-metal-free-tag-evidence
+          path: ${{ runner.temp }}/gap-output
+          if-no-files-found: error
+          retention-days: 30
+  specialist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Wikidata claims and reviewed Metallum source identities
+        run: python3 scripts/aria_index_metal_taxonomy_gaps.py specialist --out "$RUNNER_TEMP/specialist-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-metal-specialist-evidence
+          path: ${{ runner.temp }}/specialist-output
+          if-no-files-found: error
+          retention-days: 30
