@@ -1,0 +1,53 @@
+name: Aria Index — consolidated taxonomy graph and coverage
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-consolidated-taxonomy.yml','scripts/aria_index_consolidated_taxonomy.py','scripts/test_aria_index_consolidated_taxonomy.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  taxonomy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test source graph and evidence boundaries
+        run: python3 -m unittest discover -s scripts -p test_aria_index_consolidated_taxonomy.py -v
+      - name: Authenticate consolidated source and Wikidata sidecar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-taxonomy";mkdir -p "$root/output"
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 64424509440
+          for spec in 'base 51886003975 4e54e05e22a481dfedb91387e7ccbdacc039ddc4 17891525013 181ecb717b8a19c1bdd361b980ceba418098e1fa09b06b9e4e55b153be808615' 'wd 51889759106 f564c0570ebc9312e4a1777b1fe433f7b65e7aed 17889430851 e3466e6856d4bed2dc8c78d3cd6564adb3515e97ac6f8185d8ea9318935d5df0'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+          df -h .
+      - name: Materialize typed graph and measure genre coverage
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-taxonomy"
+          python3 scripts/aria_index_consolidated_taxonomy.py --base "$root/base/aria-index.sqlite" --base-manifest "$root/base/manifest.json" --wd "$root/wd/wikidata-taxonomy.sqlite" --wd-manifest "$root/wd/manifest.json" --database "$root/output/taxonomy.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum taxonomy.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-consolidated-taxonomy-review-graph
+          path: ${{ runner.temp }}/aria-taxonomy/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-taxonomy"
