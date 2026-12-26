@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/query-bank";mkdir -p "$root/output"
-          while IFS=
+          while IFS=$'\t' read -r name run head id sha; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
@@ -34,31 +34,6 @@ jobs:
             (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
             df -h "$root"
           done < <(jq -r 'to_entries[] | [.key,.value.run,.value.head,.value.artifact_id,.value.zip_sha256] | @tsv' scripts/aria_index_package_pins.json)
-      - name: Verify combined source lineage, actual pages and exact identity coverage
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/query-bank"
-          rmdir "$root/output"
-          python3 scripts/aria_index_package_proof.py --root "$root" --pins scripts/aria_index_package_pins.json --report "$root/query-proof.json" | tee -a "$GITHUB_STEP_SUMMARY"
-          mkdir "$root/output";mv "$root/query-proof.json" "$root/output/"
-          (cd "$root/output";sha256sum query-proof.json > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aria-nine-component-source-package-proof
-          path: ${{ runner.temp }}/query-bank/output
-          retention-days: 30
-      - name: Clean
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/query-bank"
-\t' read -r name run head id sha; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
-            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
-            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
-            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
-            df -h "$root"
-          done
       - name: Verify combined source lineage, actual pages and exact identity coverage
         run: |
           set -euo pipefail
