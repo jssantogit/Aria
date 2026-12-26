@@ -61,18 +61,21 @@ def batch_sql(section):
     if section=="recording_aliases":
         before="FROM base.disc_recording r JOIN aliases.mb_explicit_alias a ON a.entity_id=r.id AND a.kind='recording'"
         require(before in sql,"alias query contract")
-        sql=sql.replace(before,"FROM aliases.mb_explicit_alias a INDEXED BY mb_explicit_alias_entity CROSS JOIN base.disc_recording r ON r.id=a.entity_id",1)
-        sql=sql.replace("WHERE r.id BETWEEN ? AND ?","WHERE a.kind='recording' AND a.entity_id BETWEEN ? AND ?",1)
+        sql=sql.replace(before,"FROM evidence a CROSS JOIN base.disc_recording r ON r.id=a.entity_id",1)
+        sql=sql.replace("WHERE r.id BETWEEN ? AND ? AND ","WHERE ",1)
+        sql="WITH evidence AS MATERIALIZED (SELECT * FROM aliases.mb_explicit_alias INDEXED BY mb_explicit_alias_entity WHERE kind='recording' AND entity_id BETWEEN ? AND ?) "+sql
     elif section=="recording_edition_titles":
         before="FROM base.disc_recording r JOIN aliases.mb_recording_edition_title a ON a.recording=r.id"
         require(before in sql,"edition title query contract")
-        sql=sql.replace(before,"FROM aliases.mb_recording_edition_title a CROSS JOIN base.disc_recording r ON r.id=a.recording",1)
-        sql=sql.replace("WHERE r.id BETWEEN ? AND ?","WHERE a.recording BETWEEN ? AND ?",1)
+        sql=sql.replace(before,"FROM evidence a CROSS JOIN base.disc_recording r ON r.id=a.recording",1)
+        sql=sql.replace("WHERE r.id BETWEEN ? AND ? AND ","WHERE ",1)
+        sql="WITH evidence AS MATERIALIZED (SELECT * FROM aliases.mb_recording_edition_title WHERE recording BETWEEN ? AND ?) "+sql
     elif section=="recording_isrcs":
         before="FROM base.disc_recording r JOIN base.disc_isrc i ON i.recording=r.id"
         require(before in sql,"ISRC query contract")
-        sql=sql.replace(before,"FROM base.disc_isrc i CROSS JOIN base.disc_recording r ON r.id=i.recording",1)
-        sql=sql.replace("WHERE r.id BETWEEN ? AND ?","WHERE i.recording BETWEEN ? AND ?",1)
+        sql=sql.replace(before,"FROM evidence i CROSS JOIN base.disc_recording r ON r.id=i.recording",1)
+        sql=sql.replace("WHERE r.id BETWEEN ? AND ? AND ","WHERE ",1)
+        sql="WITH evidence AS MATERIALIZED (SELECT * FROM base.disc_isrc WHERE recording BETWEEN ? AND ?) "+sql
     sql=sql.replace(" ORDER BY "," ORDER BY "+a+".id,",1).replace(" LIMIT ?","",1)
     return sql
 
