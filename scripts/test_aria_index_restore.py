@@ -49,10 +49,17 @@ class RestoreTest(unittest.TestCase):
         (f/"full-proof.json").write_text(json.dumps(full));(f/"receipt-pins.json").write_text("{}")
         proofpins={"full":pack("full",f,["full-proof.json","receipt-pins.json"])}
         g=root/"global";g.mkdir()
-        checks={k:dict(deep_tail_exhausted=True,first_rows=200) for k in ("recordings","videos","artists","release_groups","discogs_artists","discogs_releases","discogs_titles","official_editions")}
+        checks={k:dict(deep_tail_exhausted=True,first_rows=200,source_rows=10) for k in ("recordings","videos","artists","release_groups","discogs_artists","discogs_releases","discogs_titles","official_editions")}
         glob=dict(scope="global_native_catalog_access_proof_not_deployed",generation=m["generation"],components={k:m["components"][k] for k in ("base","editions")},
           full_package_proof_sha256=digest(f/"full-proof.json"),checks=checks)
         (g/"global-catalog-proof.json").write_text(json.dumps(glob));proofpins["global"]=pack("global",g,["global-catalog-proof.json"])
+        l=root/"lookup";l.mkdir()
+        with sqlite3.connect(l/"title-lookup.sqlite") as db:db.execute("CREATE TABLE fixture(id INTEGER)")
+        lm=dict(scope="exact_title_credit_candidate_lookup_not_identity_grant",generation=m["generation"],full_package_proof_sha256=digest(f/"full-proof.json"),
+          database_sha256=digest(l/"title-lookup.sqlite"),counts={"recording_search":20,"artist_search":10,"credit_search":5})
+        (l/"manifest.json").write_text(json.dumps(lm))
+        lp=dict(scope="title_lookup_real_source_candidate_proof_not_identity_grant",generation=m["generation"],lookup_manifest_sha256=digest(l/"manifest.json"),counts=lm["counts"])
+        (l/"proof.json").write_text(json.dumps(lp));proofpins["lookup"]=pack("lookup",l,["title-lookup.sqlite","manifest.json","proof.json"])
         return pins,proofpins,paths,m["generation"]
     def test_atomic_restore_and_no_overwrite(self):
         pins,pp,paths,generation=self.build_fixture()
@@ -60,7 +67,7 @@ class RestoreTest(unittest.TestCase):
         root=self.root/"restore";r=restore(root,pins,pp,down)
         self.assertEqual(r["generation"],generation);self.assertFalse(r["activated"])
         target=root/generation;self.assertTrue((target/"restore-receipt.json").is_file())
-        self.assertFalse((root/"active").exists())
+        self.assertFalse((root/"active").exists());self.assertTrue((target/"title-lookup"/"title-lookup.sqlite").is_file())
         with self.assertRaises(ValueError):restore(root,pins,pp,down)
         self.assertEqual(list(root.iterdir()),[target])
     def test_failed_restore_never_creates_generation(self):
@@ -69,6 +76,18 @@ class RestoreTest(unittest.TestCase):
             shutil.copyfile(paths[pin["artifact_id"]],dest)
             if pin["artifact_id"]==pins["base"]["artifact_id"]:
                 with dest.open("ab") as f:f.write(b"corrupt")
+        root=self.root/"restore"
+        with self.assertRaises(ValueError):restore(root,pins,pp,down)
+        self.assertEqual(list(root.iterdir()),[])
+    def test_lookup_wrong_generation_rejected(self):
+        pins,pp,paths,_=self.build_fixture()
+        folder=self.root/"source"/"lookup";m=json.loads((folder/"manifest.json").read_text());m["generation"]="0"*64
+        (folder/"manifest.json").write_text(json.dumps(m))
+        sumfiles(folder,["title-lookup.sqlite","manifest.json","proof.json"])
+        archive=paths[pp["lookup"]["artifact_id"]]
+        zipfiles(archive,folder,["title-lookup.sqlite","manifest.json","proof.json","SHA256SUMS"])
+        pp["lookup"]["zip_sha256"]=digest(archive)
+        def down(pin,dest):shutil.copyfile(paths[pin["artifact_id"]],dest)
         root=self.root/"restore"
         with self.assertRaises(ValueError):restore(root,pins,pp,down)
         self.assertEqual(list(root.iterdir()),[])

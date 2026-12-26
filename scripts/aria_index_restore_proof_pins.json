@@ -10,5 +10,11 @@
     "head": "3f5aeb47986ce2dd3e7b26939389160d27236177",
     "artifact_id": 17906662119,
     "zip_sha256": "73a81ff157a820e3e876f862c50322c6e632ff25e637309da86818e67ce23dd1"
+  },
+  "lookup": {
+    "run": 51935143988,
+    "head": "5c345863e870aa9f9f1ecb083dcec4e2a772b1a4",
+    "artifact_id": 17908142670,
+    "zip_sha256": "d8224c1d6edc4352f132e71a40f36a8b781558264d3816f980eaa23167b28cc5"
   }
 }

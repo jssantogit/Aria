@@ -75,9 +75,18 @@ def validate_proofs(full,global_proof,pins):
     require(set(global_proof["checks"])==required and all(c["deep_tail_exhausted"] and c["first_rows"]>0 for c in global_proof["checks"].values()),"global catalog proof incomplete")
     return sha(full["generation"])
 
+def validate_lookup(folder,fullpath,full,glob):
+    manifest=read(folder/"manifest.json");proof=read(folder/"proof.json")
+    require(manifest["scope"]=="exact_title_credit_candidate_lookup_not_identity_grant" and manifest["generation"]==full["generation"],"lookup generation mismatch")
+    require(manifest["full_package_proof_sha256"]==digest(fullpath) and manifest["database_sha256"]==digest(folder/"title-lookup.sqlite"),"lookup base or digest mismatch")
+    require(proof["scope"]=="title_lookup_real_source_candidate_proof_not_identity_grant" and proof["generation"]==full["generation"] and proof["lookup_manifest_sha256"]==digest(folder/"manifest.json") and proof["counts"]==manifest["counts"],"lookup proof mismatch")
+    n=manifest["counts"];g=glob["checks"]
+    require(n["recording_search"]==g["recordings"]["source_rows"]+g["videos"]["source_rows"] and n["artist_search"]==g["artists"]["source_rows"],"lookup catalog coverage mismatch")
+    return dict(database_sha256=manifest["database_sha256"],manifest_sha256=digest(folder/"manifest.json"),proof_sha256=digest(folder/"proof.json"))
+
 def restore(root,pins,proof_pins,downloader=download):
     require(set(pins)==set(ALL_COMPONENTS),"exact ten component pins required")
-    require(set(proof_pins)=={"full","global"},"exact proof pins required")
+    require(set(proof_pins)=={"full","global","lookup"},"exact full, global and auxiliary lookup proof pins required")
     for pin in [*pins.values(),*proof_pins.values()]:pin_ok(pin)
     root=Path(root);root.mkdir(mode=0o700,parents=True,exist_ok=True)
     require(root.is_dir() and not root.is_symlink(),"invalid private staging root")
@@ -99,9 +108,11 @@ def restore(root,pins,proof_pins,downloader=download):
         try:
             require(m["generation"]==generation and m["components"]==full["components"],"restored generation differs from proof")
         finally:db.close()
+        lookup=fetch(proof_pins["lookup"],stage,"title-lookup",{"title-lookup.sqlite","manifest.json","proof.json"},downloader)
+        lookup_receipt=validate_lookup(lookup,fullpath,full,glob)
         size=sum(p.stat().st_size for p in stage.rglob("*") if p.is_file())
         (stage/"restore-receipt.json").write_text(json.dumps(dict(scope="verified_local_restore_not_activated",generation=generation,artifact_pins=pins,proof_pins=proof_pins,full_proof_sha256=digest(fullpath),
-          global_proof_sha256=digest(catpath),staged_bytes=size),sort_keys=True)+"\n")
+          global_proof_sha256=digest(catpath),title_lookup=lookup_receipt,staged_bytes=size),sort_keys=True)+"\n")
         require(not target.exists() and not target.is_symlink(),"generation already present")
         # Root remains operator-private. No active pointer is changed.
         os.rename(stage,target)
