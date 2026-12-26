@@ -76,10 +76,31 @@ def exact_zip(proof_pin):
         names=archive.namelist();wanted={ROOT,SIG,PROOF,"SHA256SUMS","release-receipt.json"}
         require(len(names)==len(wanted) and set(names)==wanted and sum(i.file_size for i in archive.infolist())<20*1024*1024,"proof zip inventory")
         return {n:archive.read(n) for n in names}
+def expected_release_tag(family,generation,root_sha,revision):
+    require(family in FAMILIES and HASH.fullmatch(generation) and HASH.fullmatch(root_sha),"release tag lineage")
+    base="aria-static-v2-"+family+"-"+generation[:16]
+    if revision is None:return base
+    require(family=="genre" and isinstance(revision,dict) and revision,"only a verified genre supplement may revise a frozen generation")
+    return base+"-r-"+root_sha[:16]
+
+def validate_revision_transition(prior,generation,families,revision):
+    if prior is None:
+        require(revision is None,"revision requires an activated base generation")
+        return
+    if revision is None:
+        require(prior["generation"]!=generation,"same-generation replacement requires a verified revision")
+        return
+    require(prior["generation"]==generation,"revision base changed")
+    require(all(prior["families"][k]==families[k] for k in FAMILIES if k!="genre"),"genre revision changed another family")
+    require(prior["families"]["genre"]["root_sha256"]!=families["genre"]["root_sha256"],"revision identical to active genre root")
+
 def validate_root(root,proof,raw,family,request):
     require(root["schema"]==2 and root["scope"]=="github_static_typed_catalog_candidate_not_production" and root["generation"]==request["generation"] and root["page_size"]==50,"root scope/generation")
     require(root["provenance"]["family"]==family and root["provenance"]["full_proof_sha256"]==request["full_proof_sha256"],"root family/lineage")
     require(proof["scope"]==SCOPE and proof["family"]==family and proof["generation"]==request["generation"] and proof["full_proof_sha256"]==request["full_proof_sha256"] and proof["root_sha256"]==sha(raw) and proof["independent_counts_equal"] is True,"projection receipt")
+    revision=root["provenance"].get("genre_revision")
+    require(revision==proof.get("genre_revision"),"genre revision receipt mismatch")
+    expected_release_tag(family,request["generation"],sha(raw),revision)
     assets=root["assets"];require(0<len(assets)<=995 and proof["packs"]==len(assets) and proof["bytes"]==sum(a["size"] for a in assets.values()),"pack totals")
     require(all(PACK.fullmatch(n) and type(a["size"])==int and 0<a["size"]<=MAX_PACK and HASH.fullmatch(a["sha256"]) for n,a in assets.items()),"pack inventory")
     require(proof["total_rows"]==sum(proof["section_totals"].values()) and proof["total_rows"]>0,"section totals")
@@ -97,14 +118,14 @@ def current_channel(public):
     tree=api("repos/"+REPO+"/git/trees/main?recursive=1")
     require(not tree["truncated"],"channel tree truncated")
     matches=[x for x in tree["tree"] if x["path"]==CHANNEL]
-    if not matches:return None,0
+    if not matches:return None,0,None
     require(len(matches)==1 and matches[0]["type"]=="blob","channel path")
     r=api("repos/"+REPO+"/contents/"+CHANNEL+"?ref=main")
     require(r["sha"]==matches[0]["sha"] and r["type"]=="file" and r["size"]<=MAX_ROOT,"channel blob changed")
     envelope=json.loads(base64.b64decode(r["content"]));data=base64.b64decode(envelope["payload"],validate=True);sig=base64.b64decode(envelope["signature"],validate=True)
     verify_sig(data,sig,public);p=json.loads(data)
     require(p["schema"]==2 and p["scope"]=="aria_static_channel_v2" and type(p["sequence"])==int and p["sequence"]>0,"existing channel signature/schema")
-    return r["sha"],p["sequence"]
+    return r["sha"],p["sequence"],p
 
 def stage(request,out,public,private_key):
     private();before=latest();require(re.fullmatch(r"musicbrainz-[0-9]+",before[1]),"compact latest pin")
@@ -113,11 +134,11 @@ def stage(request,out,public,private_key):
     # All four independently authenticated before mutating any release visibility.
     for family in FAMILIES:
         pin=dict(request["families"][family],family=family)
-        require(pin["tag"]=="aria-static-v2-"+family+"-"+request["generation"][:16],"tag namespace")
         files=exact_zip(pin);raw=files[ROOT]
         require(len(raw)<=MAX_ROOT and sha(raw)==pin["root_sha256"],"root pin")
         verify_sig(raw,files[SIG],public)
         root=json.loads(raw);proof=json.loads(files[PROOF]);validate_root(root,proof,raw,family,request)
+        require(pin["tag"]==expected_release_tag(family,request["generation"],sha(raw),root["provenance"].get("genre_revision")),"tag namespace")
         rel=api("repos/"+REPO+"/releases/"+str(pin["release_id"]))
         family_pin=inventory(root,files,rel,pin)
         for name in (ROOT,SIG,PROOF,"SHA256SUMS"):
@@ -128,7 +149,8 @@ def stage(request,out,public,private_key):
         (out/(family+"-root.json")).write_bytes(raw)
     route_map=roots["genre"]["provenance"]["genre_routes"]
     require(0<len(route_map)<=3000 and all(isinstance(k,str) and 0<len(k)<=256 and isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}",v) for k,v in route_map.items()),"genre map")
-    existing,seq=current_channel(public)
+    existing,seq,prior=current_channel(public)
+    validate_revision_transition(prior,request["generation"],families,roots["genre"]["provenance"].get("genre_revision"))
     for family,rel in releases.items():
         if rel["draft"]:
             gh("release","edit",rel["tag_name"],"--repo",REPO,"--draft=false","--prerelease","--latest=false")
@@ -184,10 +206,12 @@ def probe(out,public):
     transport=RangeTransport(os.environ["GH_TOKEN"]);roots={};readers={};start=time.monotonic()
     for f,pin in payload["families"].items():
         rel=api("repos/"+REPO+"/releases/"+str(receipt["release_ids"][f]))
-        require(not rel["draft"] and rel["prerelease"] and rel["tag_name"]=="aria-static-v2-"+f+"-"+payload["generation"][:16],"readonly release access")
+        require(not rel["draft"] and rel["prerelease"],"readonly release access")
         raw=asset_bytes(pin["root"]["id"],MAX_ROOT);sig=asset_bytes(pin["signature"]["id"],80)
         require(len(raw)==pin["root"]["size"] and len(sig)==pin["signature"]["size"] and sha(raw)==pin["root_sha256"] and raw==(out/(f+"-root.json")).read_bytes(),"readonly root")
-        verify_sig(raw,sig,public);roots[f]=json.loads(raw);readers[f]=transport.reader(pin["packs"])
+        verify_sig(raw,sig,public);roots[f]=json.loads(raw)
+        require(rel["tag_name"]==expected_release_tag(f,payload["generation"],pin["root_sha256"],roots[f]["provenance"].get("genre_revision")),"readonly release tag")
+        readers[f]=transport.reader(pin["packs"])
     def page(f,route,n=0):
         return get_page(None,roots[f],route,None if n==0 else dict(generation=payload["generation"],route=route,page=n),readers[f])
     def exact(kind,key):
@@ -250,7 +274,7 @@ def probe(out,public):
 def activate(out,public):
     private();r=read(out/"stage.json");p=read(out/"reader-proof.json");raw=(out/"envelope.json").read_bytes();payload=decode_envelope(out/"envelope.json",public)
     require(p["scope"]=="private_static_v2_independent_http206_verified" and p["generation"]==r["generation"]==payload["generation"] and p["envelope_sha256"]==r["envelope_sha256"]==sha(raw) and p["sequence"]==r["sequence"]==payload["sequence"] and p["http206_requests"]>0 and p["cross_family_pointers"]>0,"missing independent reader proof")
-    prior,seq=current_channel(public)
+    prior,seq,_=current_channel(public)
     require(prior==r["previous_blob"] and seq+1==r["sequence"] and latest()==tuple(r["latest"]),"channel changed before activation")
     body=dict(message="Activate verified private Aria Index static v2 generation "+payload["generation"][:16],content=base64.b64encode(raw).decode(),branch="main")
     if prior:body["sha"]=prior
