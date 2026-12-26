@@ -1,0 +1,54 @@
+name: Aria Index — uncapped whole-catalog access
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-global-catalog-query.yml','scripts/aria_index_global_catalog_query.py','scripts/test_aria_index_global_catalog_query.py','scripts/aria_index_global_catalog_proof.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test global catalog pages and exact source identities
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_global_catalog_query.py' -v
+      - name: Authenticate full-package receipt and selected components
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-catalog";mkdir -p "$root"
+          fetch() {
+            local name="$1" run="$2" head="$3" id="$4" sha="$5"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          }
+          fetch receipt 51925110471 22e7dd780cef04fdd0f565ade53bb6c8a65cc9b8 17905406435 a6f7ae715b19e351a066ecccb259832bc17b91ae2228e3f6fb109994ec777c7c
+          while IFS=$'\t' read -r name run head id sha; do
+            fetch "$name" "$run" "$head" "$id" "$sha"
+          done < <(jq -r 'to_entries[] | select(.key=="base" or .key=="editions") | [.key,.value.run,.value.head,.value.artifact_id,.value.zip_sha256] | @tsv' scripts/aria_index_full_package_pins.json)
+      - name: Verify unclassified metadata, native IDs and actual catalog endpoints
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/global-catalog";mkdir "$root/output"
+          python3 scripts/aria_index_global_catalog_proof.py --root "$root" --receipt "$root/receipt/full-proof.json" --report "$root/output/global-catalog-proof.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum global-catalog-proof.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-global-catalog-access-proof
+          path: ${{ runner.temp }}/global-catalog/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/global-catalog"
