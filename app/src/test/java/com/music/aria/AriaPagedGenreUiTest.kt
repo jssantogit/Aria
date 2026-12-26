@@ -106,4 +106,39 @@ class AriaPagedGenreUiTest{
         assertEquals(20,ariaPagedGenreShelves(listOf(nativeOnly),emptyList()).single().items.size)
         assertEquals(40,ariaPagedGenreShelves(listOf(nativeOnly),emptyList(),mapOf("launch" to 40)).single().items.size)
     }
+    @Test fun mixedSourceContinuationRetainsPublishedPrefixAndStableShelfRole(){
+        val route="genre/example/tracks"
+        val first=AriaPagedCatalogPage((1..50).map{row(java.util.UUID(0,it.toLong()).toString(),"Index $it")},50,null)
+        val module=appendAriaPagedModule(null,route,"tracks",first)!!
+        val shared=ariaPagedShelfCard(module.rows.first())
+        fun native(n:Int)=HomeShelf("Native tracks",listOf(shared)+
+            (2..n).map{ShelfItem("Index 1","Artist",null,null,"apple_music_web:br:song:$it")},
+            catalogRole=CatalogShelfRole.GENRE_COMMUNITY_SONGS)
+        val base=ariaPagedGenreShelves(listOf(native(2)),emptyList()).single()
+        val initial=ariaPagedGenreShelves(listOf(native(2)),listOf(module)).single()
+        assertEquals(base.catalogRole,initial.catalogRole)
+        assertEquals(20,initial.items.size)
+        val prefix=ariaGenreVisiblePrefix(listOf(initial))
+        val expanded=ariaPagedGenreShelves(listOf(native(22)),listOf(module),mapOf("tracks" to 40),prefix).single()
+        assertEquals(initial.items.map{it.browseId},expanded.items.take(20).map{it.browseId})
+        assertEquals(40,expanded.items.size)
+        assertEquals(40,expanded.items.map{it.browseId}.distinct().size)
+        assertEquals(1,expanded.items.count{it.browseId==shared.browseId})
+        assertTrue(expanded.items.count{it.title=="Index 1"}>1)
+        // A new screen/generation gets a fresh weave and no old cursor order.
+        val fresh=ariaPagedGenreShelves(listOf(native(22)),listOf(module)).single()
+        assertNotEquals(initial.items.map{it.browseId},fresh.items.map{it.browseId})
+        // Removed native items are not kept by the prefix.
+        val removed=ariaPagedGenreShelves(emptyList(),listOf(module),visiblePrefix=prefix).single()
+        assertTrue(removed.items.none{it.browseId?.startsWith("apple_music_web:")==true})
+    }
+    @Test fun sparseSubgenreDoesNotInventLaunches(){
+        val m=appendAriaPagedModule(null,"genre/example/albums","albums",
+            AriaPagedCatalogPage(listOf(row("11111111-1111-1111-1111-111111111111","Known album")),1,null))!!
+        val relationships=HomeShelf("Subgêneros",listOf(ShelfItem("Child","",null,null,"child")),catalogRole=CatalogShelfRole.GENRE_RELATIONS)
+        val sparse=ariaPagedGenreShelves(listOf(relationships),listOf(m))
+        assertEquals(listOf("Álbuns","Subgêneros"),sparse.map{it.title})
+        val confirmed=HomeShelf("Novos",listOf(ShelfItem("Confirmed release","",null,null,"release:1")),catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        assertEquals(listOf("Lançamentos","Álbuns","Subgêneros"),ariaPagedGenreShelves(listOf(relationships,confirmed),listOf(m)).map{it.title})
+    }
 }

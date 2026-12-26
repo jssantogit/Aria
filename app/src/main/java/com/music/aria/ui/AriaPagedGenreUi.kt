@@ -180,11 +180,28 @@ private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:
 }
 private fun visibleLimit(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>)=
     maxOf(limits[g.key]?:ARIA_VISIBLE_PAGE_SIZE,groupModules(g,modules).maxOfOrNull{it.visibleLimit}?:ARIA_VISIBLE_PAGE_SIZE)
-internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int> = emptyMap()):List<HomeShelf>{
+/** Preserve only previously published visible identities that are still
+ * eligible. Late sources and continuation pages can fill the new suffix but
+ * cannot reshuffle already exposed cards. Always use current card objects,
+ * so refreshed artwork and revoked source rows are not retained. */
+internal fun ariaGenreVisiblePrefix(shelves:List<HomeShelf>):Map<String,List<String>> =
+    shelves.mapNotNull{ shelf ->
+        val marker=shelf.moreBrowseId?.takeIf{it.startsWith(ARIA_PAGED_MODULE_PREFIX+"group:")}?:return@mapNotNull null
+        marker to shelf.items.map(::cardKey)
+    }.toMap()
+private fun preserveVisiblePrefix(cards:List<ShelfItem>,prefix:List<String>):List<ShelfItem>{
+    if(prefix.isEmpty())return cards
+    val current=cards.associateBy(::cardKey)
+    val retained=prefix.mapNotNull(current::get)
+    val seen=retained.mapTo(HashSet(),::cardKey)
+    return retained+cards.filter{seen.add(cardKey(it))}
+}
+internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int> = emptyMap(),
+    visiblePrefix:Map<String,List<String>> = emptyMap()):List<HomeShelf>{
     val groups=if(isGlobal(modules))globalGroups else genreGroups
     val result=mutableListOf<HomeShelf>();val seen=HashSet<String>()
     for(g in groups){
-        val native=sourceShelves(g,base);val index=groupModules(g,modules)
+        val native=sourceShelves(g,base)
         val raw=combinedGroupCards(g,base,modules)
         val cards=if(g.key in setOf("discover","other"))raw.filter{cardKey(it) !in seen}else raw
         seen.addAll(cards.map(::cardKey))
@@ -194,9 +211,10 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
         // Keep one native continuation if no index exists; never retag its
         // actions as a different provider or synthesize a latest ranking.
         val destination=marker(g)
-        val role=if(index.isEmpty()&&native.size==1)old?.catalogRole?:g.role else g.role
+        // The grouped shelf keeps a stable expansion key even when the index
+        // arrives late. Original provider roles are restored for actions.
         val subtitle=if(g.subtitle.isNotBlank())g.subtitle else old?.subtitle?.let(::neutralShelfLabel).orEmpty()
-        result+=HomeShelf(g.title,cards.take(limit),subtitle,destination,old?.moreParams,role)
+        result+=HomeShelf(g.title,preserveVisiblePrefix(cards,visiblePrefix[destination].orEmpty()).take(limit),subtitle,destination,old?.moreParams,g.role)
     }
     // Unknown legacy editorial modules are retained (not silently discarded)
     // after known core sections, and navigation always remains last.
@@ -248,7 +266,14 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     private var modules by mutableStateOf<List<AriaPagedGenreModule>>(emptyList())
     private var limits by mutableStateOf<Map<String,Int>>(emptyMap())
     private val busy=mutableSetOf<String>()
-    fun close(){alive.set(false);session=null;modules=emptyList();limits=emptyMap();busy.clear();globalReady=false}
+    // Committed only after a successful composition, and never used to
+    // authorize rows: derive always intersects with currently admitted data.
+    private var visiblePrefix:Map<String,List<String>> = emptyMap()
+    fun commitVisible(display:CatalogGenreDisplay){
+        val data=(display.state as? UiState.Success)?.data?:return
+        if(alive.get())visiblePrefix=ariaGenreVisiblePrefix(data)
+    }
+    fun close(){alive.set(false);session=null;modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();busy.clear();globalReady=false}
     fun current()=alive.get()&&session?.isCurrent()==true
     suspend fun prepare(){
         if(!alive.get()||preparing)return
@@ -276,6 +301,11 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 }
             }?:return
             if(!permitted())return
+            // A replacement session may represent a different signed index
+            // generation. Never carry buffered rows, cursors or order across it.
+            if(session!=null&&session!==candidate){
+                modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap()
+            }
             session=candidate
             if(tag==null){
                 // Only advertise the complete catalogue after authenticating
@@ -304,15 +334,15 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     fun derive(base:CatalogGenreDisplay):CatalogGenreDisplay{
         if(tag==ARIA_GLOBAL_CATALOG_TAG){
             val state=when{
-                current()&&modules.isNotEmpty()->UiState.Success(ariaPagedGenreShelves(emptyList(),modules,limits))
+                current()&&modules.isNotEmpty()->UiState.Success(ariaPagedGenreShelves(emptyList(),modules,limits,visiblePrefix))
                 globalError->UiState.Error("Catálogo do índice indisponível.")
                 else->UiState.Loading
             }
             return CatalogGenreDisplay(state,null)
         }
         val shelves=(base.state as? UiState.Success)?.data
-        if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits)))else base
-        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty(),modules,limits)))
+        if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits,visiblePrefix)))else base
+        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty(),modules,limits,visiblePrefix)))
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
