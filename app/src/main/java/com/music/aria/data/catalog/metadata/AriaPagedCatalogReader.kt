@@ -1,0 +1,152 @@
+package com.music.aria.data.catalog.metadata
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.Signature
+import java.util.UUID
+import java.util.zip.GZIPInputStream
+import kotlinx.serialization.json.*
+
+/** Version-bound range reader for the new offline candidate projection.
+ * A signed root authenticates all subsequent descriptors and the compressed
+ * bytes they nominate. No provider playback or genre authority is granted. */
+internal fun interface AriaPagedRangeSource {
+    fun read(asset: String, offset: Long, length: Int, total: Long): ByteArray?
+}
+internal data class AriaPagedCursor(val generation: String,val route: String,val page: Int)
+internal data class AriaPagedCatalogPage(
+    val rows: List<JsonObject>, val total: Int, val next: AriaPagedCursor?,
+)
+
+private fun JsonObject.txt(name:String):String?=(get(name) as? JsonPrimitive)?.takeIf{it.isString}?.content
+private fun JsonObject.num(name:String):Long?=(get(name) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
+private fun JsonObject.obj(name:String)=get(name) as? JsonObject
+private fun JsonObject.arr(name:String)=get(name) as? JsonArray
+private fun hexSha(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){ "%02x".format(it.toInt() and 255) }
+private fun canonicalUuid(s:String)=try{UUID.fromString(s).toString()==s}catch(_:Exception){false}
+private fun routeBucket(route:String):String?{
+    val p=route.split(':')
+    if(p.size!=3||p[0] !in setOf("genre","artist")||!canonicalUuid(p[1])||
+        p[2] !in setOf("tracks","artists","albums","singles_eps","other_releases","group_recordings"))return null
+    return p[0]+"/"+p[1].take(2)
+}
+
+internal class AriaPagedCatalogReader private constructor(
+    val generation:String,private val assets:Map<String,Long>,
+    private val directory:JsonObject,private val source:AriaPagedRangeSource,
+    private val authorized:()->Boolean,
+){
+    private val cache=object:LinkedHashMap<String,JsonObject>(16,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JsonObject>?)=size>16
+    }
+    @Synchronized private fun read(ref:JsonObject):JsonObject?{
+        if(!authorized())return null
+        val name=ref.txt("asset")?:return null
+        val total=assets[name]?:return null
+        val offset=ref.num("offset")?:return null
+        val length=ref.num("length")?:return null
+        val raw=ref.num("raw_length")?:return null
+        val hash=ref.txt("sha256")?.takeIf{HASH.matches(it)}?:return null
+        if(offset<0||length !in 1..MAX_COMPRESSED.toLong()||raw !in 1..MAX_RAW.toLong()||offset>total-length)return null
+        val key="$name:$offset:$length:$raw:$hash"
+        cache[key]?.let{return it.takeIf{authorized()}}
+        val bytes=source.read(name,offset,length.toInt(),total)?:return null
+        if(!authorized()||bytes.size.toLong()!=length||hexSha(bytes)!=hash)return null
+        return try{
+            val out=ByteArrayOutputStream(minOf(raw.toInt(),8192))
+            GZIPInputStream(ByteArrayInputStream(bytes)).use{input->
+                val buffer=ByteArray(8192)
+                while(authorized()){
+                    val n=input.read(buffer)
+                    if(n<0)break
+                    if(n==0||n>raw-out.size())return null
+                    out.write(buffer,0,n)
+                }
+            }
+            if(!authorized()||out.size().toLong()!=raw)return null
+            (Json.parseToJsonElement(out.toString(Charsets.UTF_8.name())) as? JsonObject)?.also{cache[key]=it}
+                ?.takeIf{authorized()}
+        }catch(_:Exception){null}
+    }
+    /** Missing route is an empty page; malformed/unavailable data is null. */
+    fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage?=try{
+        if(!authorized())return null
+        val bucket=routeBucket(route)?:return null
+        if(cursor!=null&&(cursor.route!=route||cursor.generation!=generation||cursor.page<0))return null
+        val number=cursor?.page?:0
+        val spans=directory[bucket] as? JsonArray?:return if(number==0)AriaPagedCatalogPage(emptyList(),0,null) else null
+        val matches=spans.map{it as? JsonObject?:return null}.filter{
+            val first=it.txt("first")?:return null;val last=it.txt("last")?:return null
+            first<=route&&route<=last
+        }
+        if(matches.isEmpty())return if(number==0)AriaPagedCatalogPage(emptyList(),0,null) else null
+        if(matches.size!=1)return null
+        val dir=read(matches.single().obj("ref")?:return null)?:return null
+        if(dir.txt("generation")!=generation||dir.txt("bucket")!=bucket)return null
+        val routes=dir.arr("routes")?:return null
+        val entries=routes.map{it as? JsonObject?:return null}.filter{it.txt("route")==route}
+        if(entries.isEmpty())return if(number==0)AriaPagedCatalogPage(emptyList(),0,null) else null
+        if(entries.size!=1)return null
+        val entry=entries.single()
+        val total=entry.num("rows")?.takeIf{it in 1..Int.MAX_VALUE.toLong()}?.toInt()?:return null
+        val count=(total.toLong()+PAGE-1)/PAGE
+        if(entry.num("pages")!=count||number.toLong()>=count)return null
+        val header=read(entry.obj("ref")?:return null)?:return null
+        if(header.txt("generation")!=generation||header.txt("route")!=route||header.num("total")!=total.toLong()||
+            header.num("page_size")!=PAGE.toLong()||header.num("page_count")!=count)return null
+        val blocks=header.arr("blocks")?:return null
+        val blockMatches=blocks.map{it as? JsonObject?:return null}.filter{
+            val start=it.num("first_page")?:return null;val length=it.num("count")?:return null
+            start>=0&&length in 1..128&&start<=number.toLong()&&number.toLong()-start<length
+        }
+        if(blockMatches.size!=1)return null
+        val blockRef=blockMatches.single()
+        val first=blockRef.num("first_page")?:return null
+        val block=read(blockRef.obj("ref")?:return null)?:return null
+        val pageRefs=block.arr("pages")?:return null
+        if(block.txt("generation")!=generation||block.txt("route")!=route||block.num("first_page")!=first||
+            pageRefs.size.toLong()!=blockRef.num("count"))return null
+        val payload=read(pageRefs.getOrNull((number.toLong()-first).toInt()) as? JsonObject?:return null)?:return null
+        if(payload.txt("generation")!=generation||payload.txt("route")!=route||payload.num("page")!=number.toLong()||payload.num("schema")!=1L)return null
+        val rows=payload.arr("rows")?.map{it as? JsonObject?:return null}?:return null
+        val expected=minOf(PAGE.toLong(),total.toLong()-number.toLong()*PAGE).toInt()
+        if(rows.size!=expected)return null
+        val ids=rows.map{it.txt("id")?.takeIf(::canonicalUuid)?:return null}
+        if(ids.distinct().size!=ids.size||rows.any{it.txt("title").isNullOrBlank()||it.txt("evidence").isNullOrBlank()})return null
+        if(!authorized())return null
+        AriaPagedCatalogPage(rows,total,if(number+1L<count)AriaPagedCursor(generation,route,number+1)else null)
+    }catch(_:Exception){null}
+    companion object{
+        const val PAGE=50
+        const val MAX_ROOT=4*1024*1024
+        const val MAX_PACK=32*1024*1024
+        const val MAX_RAW=512*1024
+        const val MAX_COMPRESSED=1024*1024
+        val HASH=Regex("[a-f0-9]{64}")
+        val PACK=Regex("catalog-pack-[0-9]{5}\\.bin")
+        /** Development candidate must have an exact expected generation pinned
+         * by its caller; no implicit latest or rollback to a different root. */
+        fun open(root:ByteArray,signature:ByteArray,key:PublicKey,expectedGeneration:String,
+                 source:AriaPagedRangeSource,authorized:()->Boolean):AriaPagedCatalogReader?=try{
+            if(!authorized()||root.size !in 1..MAX_ROOT||signature.size !in 1..80||!HASH.matches(expectedGeneration))return null
+            val ok=Signature.getInstance("SHA256withECDSA").run{initVerify(key);update(root);verify(signature)}
+            if(!ok||!authorized())return null
+            val json=Json.parseToJsonElement(root.toString(Charsets.UTF_8)) as? JsonObject?:return null
+            if(json.num("schema")!=1L||json.txt("scope")!="paged_catalog_offline_candidate_not_production"||
+                json.txt("generation")!=expectedGeneration||json.num("page_size")!=PAGE.toLong())return null
+            val assetRows=json.obj("assets")?:return null
+            if(assetRows.size !in 1..997)return null
+            val assets=assetRows.mapValues{(name,element)->
+                val a=element as? JsonObject?:return null
+                val size=a.num("size")?:return null
+                if(!PACK.matches(name)||size !in 1..MAX_PACK.toLong()||a.txt("sha256")?.let(HASH::matches)!=true)return null
+                size
+            }
+            val dir=json.obj("directory")?:return null
+            if(dir.isEmpty()||dir.size>512)return null
+            AriaPagedCatalogReader(expectedGeneration,assets,dir,source,authorized).takeIf{authorized()}
+        }catch(_:Exception){null}
+    }
+}
