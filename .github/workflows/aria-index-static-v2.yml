@@ -1,0 +1,16 @@
+name: Aria Index — GitHub static catalog v2 hierarchy contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-static-v2.yml','scripts/aria_index_static_v2.py','scripts/test_aria_index_static_v2.py']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test range page hierarchy and corruption rejection
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_v2.py' -v
