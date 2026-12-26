@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 180
     env:
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
-      SNAPSHOT: 20261216-002810
+      SNAPSHOT: 20261226-002605
       ARIA_MB_BZIP2_DECODER: lbzip2
       ARIA_MB_BZIP2_THREADS: '2'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -37,7 +37,7 @@ jobs:
           echo "061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a  $root/mb.zip" | sha256sum --strict -c -
           unzip -q "$root/mb.zip" -d "$root/mb";rm "$root/mb.zip"
           (cd "$root/mb";sha256sum --strict -c SHA256SUMS)
-      - name: Authenticate matching official release edition metadata
+      - name: Authenticate independent current official release edition snapshot
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/official-editions"
           df -h .
-          python3 scripts/aria_index_official_editions.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --core "$root/mbdump.tar.bz2" --canonical-archive "$root/canonical.tar.zst" --canonical-sha "$(cat "$root/canonical.sha")" --canonical-snapshot 20261217-080003 --database "$root/output/official-editions.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/aria_index_official_editions.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --core "$root/mbdump.tar.bz2" --edition-snapshot "$SNAPSHOT" --core-sha "$(awk '{print $1}' "$root/core.sha256")" --canonical-archive "$root/canonical.tar.zst" --canonical-sha "$(cat "$root/canonical.sha")" --canonical-snapshot 20261217-080003 --database "$root/output/official-editions.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
           (cd "$root/output";sha256sum official-editions.sqlite manifest.json > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
