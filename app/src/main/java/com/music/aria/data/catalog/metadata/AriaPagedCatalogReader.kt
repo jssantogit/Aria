@@ -71,7 +71,8 @@ internal class AriaPagedCatalogReader private constructor(
         }catch(_:Exception){null}
     }
     /** Missing route is an empty page; malformed/unavailable data is null. */
-    fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage?=try{
+    fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage? {
+      return try{
         if(!authorized())return null
         val bucket=routeBucket(route)?:return null
         if(cursor!=null&&(cursor.route!=route||cursor.generation!=generation||cursor.page<0))return null
@@ -117,7 +118,8 @@ internal class AriaPagedCatalogReader private constructor(
         if(ids.distinct().size!=ids.size||rows.any{it.txt("title").isNullOrBlank()||it.txt("evidence").isNullOrBlank()})return null
         if(!authorized())return null
         AriaPagedCatalogPage(rows,total,if(number+1L<count)AriaPagedCursor(generation,route,number+1)else null)
-    }catch(_:Exception){null}
+      }catch(_:Exception){null}
+    }
     companion object{
         const val PAGE=50
         const val MAX_ROOT=4*1024*1024
@@ -129,7 +131,8 @@ internal class AriaPagedCatalogReader private constructor(
         /** Development candidate must have an exact expected generation pinned
          * by its caller; no implicit latest or rollback to a different root. */
         fun open(root:ByteArray,signature:ByteArray,key:PublicKey,expectedGeneration:String,
-                 source:AriaPagedRangeSource,authorized:()->Boolean):AriaPagedCatalogReader?=try{
+                 source:AriaPagedRangeSource,authorized:()->Boolean):AriaPagedCatalogReader? {
+          return try{
             if(!authorized()||root.size !in 1..MAX_ROOT||signature.size !in 1..80||!HASH.matches(expectedGeneration))return null
             val ok=Signature.getInstance("SHA256withECDSA").run{initVerify(key);update(root);verify(signature)}
             if(!ok||!authorized())return null
@@ -147,6 +150,7 @@ internal class AriaPagedCatalogReader private constructor(
             val dir=json.obj("directory")?:return null
             if(dir.isEmpty()||dir.size>512)return null
             AriaPagedCatalogReader(expectedGeneration,assets,dir,source,authorized).takeIf{authorized()}
-        }catch(_:Exception){null}
+          }catch(_:Exception){null}
+        }
     }
 }
