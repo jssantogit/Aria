@@ -9,10 +9,10 @@ permissions:
 jobs:
   free-tags:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
-      SNAPSHOT: 20261216-002810
+      SNAPSHOT: 20261226-002605
       ARIA_MB_BZIP2_DECODER: lbzip2
       ARIA_MB_BZIP2_THREADS: '2'
     steps:
@@ -36,14 +36,15 @@ jobs:
           gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
           gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
           grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
-          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
-          test "$(wc -l < snapshots.sha256)" -eq 1
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
           curl --retry 3 --retry-connrefused --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 5400 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c snapshots.sha256
       - name: Join exact free tags against existing verified global catalog
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/aria_index_metal_taxonomy_gaps.py snapshot --work "$RUNNER_TEMP/gap-work" --derived mbdump-derived.tar.bz2 --out "$RUNNER_TEMP/gap-output"
+        run: python3 scripts/aria_index_metal_taxonomy_gaps.py snapshot --work "$RUNNER_TEMP/gap-work" --derived mbdump-derived.tar.bz2 --core mbdump.tar.bz2 --source-snapshot "$SNAPSHOT" --out "$RUNNER_TEMP/gap-output"
       - uses: actions/upload-artifact@v4
         with:
           name: aria-metal-free-tag-evidence

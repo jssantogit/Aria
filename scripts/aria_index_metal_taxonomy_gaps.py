@@ -17,7 +17,7 @@ SEEDS=[
     dict(route="raw black metal",name="Black Cilice",metal_id="3540293449",source="https://www.metal-archives.com/bands/Black_Cilice/"),
 ]
 def norm(s):return " ".join(unicodedata.normalize("NFKC",s).casefold().split())
-def scan_tags(path,db):
+def scan_tags(path,core,db):
     tags={}
     for _,stream in tables(path,{"tag"}):
         for p in fields(stream,"tag"):
@@ -31,7 +31,22 @@ def scan_tags(path,db):
                 yield tags[tag],kind,ident(p[0]),tag,votes
     for name,stream in tables(path,{"artist_tag","recording_tag","release_group_tag"}):
         db.executemany("INSERT INTO gap_tag VALUES(?,?,?,?,?)",rows(name.removesuffix("_tag"),stream))
-    return tags
+    # Snapshot integer IDs are not portable. Resolve the signed newer core
+    # IDs to UUIDs first, then join the old base on exact UUID, never ID alone.
+    wanted={kind:{r[0] for r in db.execute("SELECT DISTINCT source_id FROM gap_tag WHERE kind=?",(kind,))}
+            for kind in ("artist","recording","release_group")}
+    db.execute("CREATE TEMP TABLE gap_uuid(kind TEXT,source_id INTEGER,mbid BLOB,PRIMARY KEY(kind,source_id)) WITHOUT ROWID")
+    for kind,stream in tables(core,set(wanted)):
+        db.executemany("INSERT INTO gap_uuid VALUES(?,?,?)",((kind,ident(p[0]),UUID(p[1].decode("ascii")).bytes)
+            for p in fields(stream,kind) if ident(p[0]) in wanted[kind]))
+    require(db.execute("SELECT COUNT(*) FROM gap_uuid").fetchone()[0]==sum(map(len,wanted.values())),"unresolved source IDs in same signed core")
+    db.execute("ALTER TABLE gap_tag RENAME TO gap_tag_raw")
+    db.execute("CREATE TEMP TABLE gap_tag(route TEXT,kind TEXT,source_id INTEGER,tag_id INTEGER,votes INTEGER,PRIMARY KEY(route,kind,source_id,tag_id)) WITHOUT ROWID")
+    mapped={}
+    for kind,table in (("artist","disc_artist"),("recording","disc_recording"),("release_group","disc_group")):
+        db.execute(f"INSERT INTO gap_tag SELECT g.route,g.kind,e.id,g.tag_id,g.votes FROM gap_tag_raw g JOIN gap_uuid u ON u.kind=g.kind AND u.source_id=g.source_id JOIN base.{table} e ON e.mbid=u.mbid WHERE g.kind=?",(kind,))
+        mapped[kind]=dict(snapshot_entities=len(wanted[kind]),base_entities=db.execute("SELECT COUNT(DISTINCT source_id) FROM gap_tag WHERE kind=?",(kind,)).fetchone()[0])
+    return tags,mapped
 def snapshot(a):
     here=Path(__file__).parent
     NEEDED["gap-study"]=("base","bank")
@@ -39,9 +54,9 @@ def snapshot(a):
         db,full,fsha=selected(Path(td),"gap-study",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
         try:
             global_meta=json.loads(db.execute("SELECT value FROM base.meta WHERE key='global_musicbrainz_manifest'").fetchone()[0])
-            require(global_meta["snapshot"]=="20261216-002810" and global_meta["inputs"]["mbdump-derived.tar.bz2"]==digest(a.derived),"derived snapshot mismatches consolidated base")
+            require(a.source_snapshot=="20261226-002605" and a.core is not None and a.derived is not None,"pinned source snapshot required")
             db.execute("PRAGMA query_only=OFF") # attached databases remain immutable + mode=ro
-            tags=scan_tags(a.derived,db)
+            tags,mapped=scan_tags(a.derived,a.core,db)
             db.executescript("""
             CREATE TEMP TABLE positive(route TEXT,kind TEXT,source_id INTEGER,PRIMARY KEY(route,kind,source_id)) WITHOUT ROWID;
             INSERT INTO positive SELECT route,kind,source_id FROM gap_tag GROUP BY route,kind,source_id HAVING MIN(votes)>0;
@@ -91,7 +106,7 @@ def snapshot(a):
                     evidence.append(dict(route=x["route"],kind=kind,mbid=str(UUID(bytes=x["mbid"])),tag_id=x["tag_id"],votes=x["votes"],source="musicbrainz_signed_community_tag"))
             a.out.mkdir(exist_ok=True)
             (a.out/"free-tag-evidence.json").write_text(json.dumps(evidence,ensure_ascii=False,sort_keys=True)+"\n")
-            report=dict(generation=full["generation"],full_proof_sha256=fsha,derived_sha256=digest(a.derived),tag_ids=tags,counts=stats,scope="candidate_exact_community_tags_not_promoted",attribution="MusicBrainz supplementary data CC BY-NC-SA 3.0; core CC0",evidence_sha256=digest(a.out/"free-tag-evidence.json"))
+            report=dict(generation=full["generation"],full_proof_sha256=fsha,source_snapshot=a.source_snapshot,base_snapshot=global_meta["snapshot"],derived_sha256=digest(a.derived),core_sha256=digest(a.core),mapped_entities=mapped,tag_ids=tags,counts=stats,scope="candidate_exact_community_tags_not_promoted",attribution="MusicBrainz supplementary data CC BY-NC-SA 3.0; core CC0",evidence_sha256=digest(a.out/"free-tag-evidence.json"))
             (a.out/"report.json").write_text(json.dumps(report,ensure_ascii=False,sort_keys=True)+"\n")
             print("ARIA_METAL_FREE_TAGS "+json.dumps(report,ensure_ascii=False,sort_keys=True),flush=True)
         finally:db.close()
@@ -142,12 +157,23 @@ def specialist(a):
             elif matches:item["reason"]="ambiguous_relationship"
         except Exception as e:item["reason"]=type(e).__name__+":"+str(e)[:160]
         seeds.append(item)
+    # If WS/2 is temporarily unavailable, exact P1952->P434 provides a
+    # public identity crosswalk independent of spelling. Retain the source
+    # fact and distinguish the WD identity path for later snapshot check.
+    try:
+        seed_query="""SELECT DISTINCT ?item ?metal ?mbid WHERE { VALUES ?metal { "106" "3540293449" } ?item wdt:P1952 ?metal; wdt:P434 ?mbid. } LIMIT 101"""
+        result=get("https://query.wikidata.org/sparql",{"query":seed_query,"format":"json"})["results"]["bindings"];require(len(result)<101,"seed crosswalk scope")
+        for item in seeds:
+            if item["verified_mbid"]:continue
+            mids={str(UUID(r["mbid"]["value"])) for r in result if r["metal"]["value"]==item["metal_id"]}
+            if len(mids)==1:item.update(verified_mbid=next(iter(mids)),reason="wikidata_exact_metallum_to_musicbrainz_crosswalk")
+    except Exception:pass
     out=dict(scope="specialist_artist_evidence_only_no_track_inheritance",wikidata_error=error,wikidata=rows,reviewed_metallum_seeds=seeds,query_sha256=hashlib.sha256(query.encode()).hexdigest())
     a.out.mkdir(exist_ok=True);(a.out/"specialist-evidence.json").write_text(json.dumps(out,ensure_ascii=False,sort_keys=True)+"\n")
     print("ARIA_METAL_SPECIALIST "+json.dumps(dict(wikidata_error=error,wd_genre_counts=dict(collections.Counter(r["route"] for r in rows)),wd_with_metallum=dict(collections.Counter(r["route"] for r in rows if r["metal_id"])),wd_with_metallum_reference=dict(collections.Counter(r["route"] for r in rows if r["metal_reference"])),seeds=seeds),ensure_ascii=False,sort_keys=True),flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["snapshot","specialist"]);p.add_argument("--work",type=Path);p.add_argument("--derived",type=Path);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["snapshot","specialist"]);p.add_argument("--work",type=Path);p.add_argument("--derived",type=Path);p.add_argument("--core",type=Path);p.add_argument("--source-snapshot");p.add_argument("--out",type=Path,required=True);a=p.parse_args()
     if a.mode=="snapshot":
         a.work.mkdir(parents=True,exist_ok=True);snapshot(a)
     else:specialist(a)
