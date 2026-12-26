@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
@@ -201,6 +202,11 @@ data class CanonicalPublicPlaylistSearchRow(
     val artworkUri: String?,
 )
 
+/** Signed index results complement the selected storefront; native IDs stay separate. */
+data class IndexedCatalogSearchSupplement(
+    val rows:List<CanonicalCatalogSearchRow>,val hasMore:Boolean,val loading:Boolean,val onLoadMore:()->Unit,
+)
+
 @Composable
 fun SearchScreen(
     query: String,
@@ -329,6 +335,7 @@ fun SearchScreen(
     /** Provider-neutral genre/subgenre navigation; it is not a fake catalog hit. */
     categorySearchResults: List<ShelfItem> = emptyList(),
     onCategoryOpen: (ShelfItem) -> Unit = {},
+    indexedCatalogSupplement: IndexedCatalogSearchSupplement? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -364,8 +371,8 @@ fun SearchScreen(
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
     // Compact General results first, and reveal already fetched Apple products
     // before spending a separate source-specific paging request.
-    var appleGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(18) } }
-    var discogsGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(18) } }
+    var appleGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(20) } }
+    var discogsGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(20) } }
     val pinnedMixedMore = searchingCanonical && searchCommitted &&
         filter == SearchFilter.ALL && canonicalDetail == null && query.isNotBlank()
     val discogsMixedMore = pinnedMixedMore && !catalogSearchMusicBrainzVisible &&
@@ -391,6 +398,22 @@ fun SearchScreen(
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
             if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+        }
+    }
+    // Index continuation (and the canonical native lane it supplements) is
+    // triggered only by user scrolling to the exact end of visible results.
+    val indexedMore=searchingCanonical&&searchCommitted&&canonicalDetail==null&&
+        (if(catalogSearchMusicBrainzVisible)canonicalSearchHasMore&&!canonicalSearchLoadingMore
+         else indexedCatalogSupplement?.let{it.hasMore&&!it.loading}==true)
+    val indexedCount=if(catalogSearchMusicBrainzVisible)(canonicalResults as? UiState.Success)?.data?.size?:0
+        else indexedCatalogSupplement?.rows?.size?:0
+    LaunchedEffect(listState,query,filter,indexedMore,indexedCount){
+        if(indexedMore){
+            snapshotFlow{
+                val layout=listState.layoutInfo
+                listState.isScrollInProgress&&layout.totalItemsCount>0&&(layout.visibleItemsInfo.lastOrNull()?.index?:-1)>=layout.totalItemsCount-1
+            }.first{it}
+            if(catalogSearchMusicBrainzVisible)onCanonicalSearchLoadMore()else indexedCatalogSupplement?.onLoadMore?.invoke()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -606,7 +629,7 @@ fun SearchScreen(
                                     NativeCatalogSearchLoadMore(
                                         label = stringResource(Res.string.canonical_more_results),
                                         onClick = {
-                                            if (discogsUnshown) discogsGeneralVisibleRows += 18
+                                            if (discogsUnshown) discogsGeneralVisibleRows += 20
                                             else when (discogsNext) {
                                                 DiscogsUnifiedSearchNext.ARTISTS -> onDiscogsLoadMore()
                                                 DiscogsUnifiedSearchNext.RELEASES -> onDiscogsReleaseLoadMore()
@@ -677,7 +700,7 @@ fun SearchScreen(
                             paging = applePaging,
                             onLoadMore = onAppleLoadMore,
                             visibleLimit = appleGeneralVisibleRows,
-                            onRevealMore = { appleGeneralVisibleRows += 18 },
+                            onRevealMore = { appleGeneralVisibleRows += 20 },
                             // The native footer is a real list item, never an overlay on results.
                             showInlineFooter = true,
                         )
@@ -887,6 +910,19 @@ fun SearchScreen(
                     }
                 }
             }
+            if(searchingCanonical&&searchCommitted&&!catalogSearchMusicBrainzVisible&&canonicalDetail==null&&query.isNotBlank()&&
+                filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.SONGS)){
+                indexedCatalogSupplement?.let { index ->
+                    item(key="aria-index-search-heading"){
+                        Text("Aria Index",style=MaterialTheme.typography.titleSmall,
+                            color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(start=PAGE_GUTTER,end=PAGE_GUTTER,top=16.dp,bottom=6.dp))
+                    }
+                    canonicalMusicBrainzResults(query,UiState.Success(index.rows),null,filter,
+                        onCanonicalOpen,onCanonicalLongPress,onCanonicalBack,onCanonicalLoadMore,canonicalLoadingMore,
+                        index.onLoadMore,index.hasMore,index.loading,onCanonicalPlay,onCanonicalAddToQueue,onCanonicalRecordingInfo,
+                        appleStyle=true,showInlineSearchMore=true)
+                }
+            }
             if (!appleResultTabs && !searchingLibrary && query.isNotBlank() &&
                 (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) &&
                 (!searchingCanonical || canonicalDetail == null) &&
@@ -938,7 +974,7 @@ fun SearchScreen(
                 label = stringResource(Res.string.canonical_more_results),
                 onClick = {
                     if (discogsMixedMore) {
-                        if (discogsUnshown) discogsGeneralVisibleRows += 18
+                        if (discogsUnshown) discogsGeneralVisibleRows += 20
                         else when (discogsNext) {
                             DiscogsUnifiedSearchNext.ARTISTS -> onDiscogsLoadMore()
                             DiscogsUnifiedSearchNext.RELEASES -> onDiscogsReleaseLoadMore()

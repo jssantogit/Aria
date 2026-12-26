@@ -10,6 +10,7 @@ import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
+import com.music.aria.ui.screens.IndexedCatalogSearchSupplement
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.util.UUID
@@ -113,7 +114,7 @@ internal class AriaStaticSearchState(private val query:String,private val kinds:
 }
 internal class AriaStaticSearchPresentation(
     val results:UiState<List<CanonicalCatalogSearchRow>>?,val hasMore:Boolean,val loading:Boolean,
-    val loadMore:()->Unit,
+    val loadMore:()->Unit,val supplement:IndexedCatalogSearchSupplement?=null,
 )
 /** Do not replace the active catalog provider, change its filter, or request during typing. */
 @Composable
@@ -124,7 +125,7 @@ internal fun rememberAriaStaticSearchPresentation(viewModel:MainViewModel,query:
     val native by viewModel.canonicalResults.collectAsStateWithLifecycle()
     val nativeMore by viewModel.canonicalSearchHasMore.collectAsStateWithLifecycle()
     val nativeLoading by viewModel.canonicalSearchLoadingMore.collectAsStateWithLifecycle()
-    val enabled=active&&admitted&&committed&&policy!=null
+    val enabled=active&&committed&&policy!=null
     val kinds=when(filter){
         SearchFilter.ALL->listOf("name","title")
         SearchFilter.ARTISTS->listOf("name")
@@ -136,14 +137,26 @@ internal fun rememberAriaStaticSearchPresentation(viewModel:MainViewModel,query:
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,enabled){if(enabled)state.prepare()}
     var limit by remember(state){mutableIntStateOf(ARIA_VISIBLE_PAGE_SIZE)}
-    val combined=ariaStaticMergeSearch(native,if(enabled)state.rows else emptyList())
+    val indexRows=if(enabled)state.rows else emptyList()
+    val combined=if(admitted)ariaStaticMergeSearch(native,indexRows)else native
     val rows=(combined as? UiState.Success)?.data
-    val buffered=enabled&&rows!=null&&rows.size>limit
-    val display=if(enabled&&rows!=null)UiState.Success(rows.take(limit))else combined
+    val buffered=enabled&&admitted&&rows!=null&&rows.size>limit
+    val display=if(enabled&&admitted&&rows!=null)UiState.Success(rows.take(limit))else combined
+    val moreIndexed=enabled&&(indexRows.size>limit||state.hasMore)
+    val supplement=if(enabled&&!admitted&&(indexRows.isNotEmpty()||state.hasMore))IndexedCatalogSearchSupplement(
+        rows=indexRows.take(limit),hasMore=moreIndexed,loading=state.loading,
+        onLoadMore={
+            if(!state.loading&&moreIndexed){
+                val next=ariaAdvanceVisibleLimit(limit)
+                if(indexRows.size<next)state.next()
+                limit=next
+            }
+        },
+    )else null
     return AriaStaticSearchPresentation(
-        display,buffered||nativeMore||(enabled&&state.hasMore),nativeLoading||(enabled&&state.loading),
+        display,buffered||nativeMore||(enabled&&admitted&&state.hasMore),nativeLoading||(enabled&&admitted&&state.loading),
         {
-            if(enabled){
+            if(enabled&&admitted){
                 val next=ariaAdvanceVisibleLimit(limit)
                 if(!nativeLoading&&!state.loading){
                     if((rows?.size?:0)<next){
@@ -154,5 +167,6 @@ internal fun rememberAriaStaticSearchPresentation(viewModel:MainViewModel,query:
                 }
             }else if(nativeMore&&!nativeLoading)viewModel.loadMoreCanonicalSearchResults()
         },
+        supplement,
     )
 }

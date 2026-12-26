@@ -6015,6 +6015,7 @@ private fun AriaApp(
                             searchingAddons = searchSource == SearchSource.ADDONS,
                             searchingCanonical = searchSource == SearchSource.CANONICAL,
                             canonicalResults = staticSearch.results,
+                            indexedCatalogSupplement = staticSearch.supplement,
                             catalogSearchMusicBrainzVisible =
                                 viewModel.catalogSearchMusicBrainzVisible.collectAsStateWithLifecycle().value,
                             appleResults = nativeAppleSearch.albums,
