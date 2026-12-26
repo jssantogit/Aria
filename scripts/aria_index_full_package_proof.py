@@ -4,13 +4,14 @@
 The previous nine-component receipt is retained and re-bound to the exact inner
 database/manifest hashes. No new media, provider calls or production deployment.
 """
-import argparse,hashlib,json
+import argparse,hashlib,json,collections
 from pathlib import Path
 from uuid import UUID
 from aria_source_index import digest,read,require
 from aria_index_query_bank import start,stable_json,COMPONENTS,ALL_COMPONENTS
 from aria_index_entity_query import page_entity,representative_edition,acoustic_evidence
 from aria_index_source_evidence_query import source_inventory,page_source_evidence,page_native_source_genre
+from aria_index_taxonomy_facets import FACETS,NONMUSIC,native_inventory,native_parent_claims,page_facet_recordings,facet_key
 
 def uid(blob):return str(UUID(bytes=blob))
 def raw(s):return UUID(s).bytes
@@ -120,6 +121,31 @@ def prove_specialists(db,m):
     return dict(counts=counts,inventory=inventory,specialist_control=dict(links,subject=sub),
       provider_control=dict(provider,subject=psub),native_control=dict(native,source="vocadb",tag=tag))
 
+def prove_facets(db,m):
+    catalog=native_inventory(db)
+    roles=dict(collections.Counter(x["role"] for x in catalog))
+    require(len(catalog)==1942 and roles.get("excluded_nonmusic")==2,"native vocabulary coverage")
+    checks=[]
+    for facet in FACETS:
+        genre,mid,label,kind=facet_key(db,facet)
+        n=scalar(db,"""SELECT COUNT(*) FROM base.global_direct_genre g JOIN base.disc_recording r ON r.id=g.entity_id
+          WHERE g.entity='recording' AND g.genre=? AND g.votes>0 AND r.is_video=0
+          AND NOT EXISTS(SELECT 1 FROM base.full_genre_quarantine q WHERE q.recording=r.id AND q.genre=g.genre)
+          AND NOT EXISTS(SELECT 1 FROM base.global_direct_genre ng JOIN base.full_genre f ON f.id=ng.genre
+              WHERE ng.entity='recording' AND ng.entity_id=r.id AND ng.votes>0 AND f.mbid IN (?,?))""",
+          (genre,*[raw(x) for x in NONMUSIC]))
+        require(n>0,"empty reviewed facet")
+        if facet=="symphony":
+            _,c=full_pages(lambda n,c:page_facet_recordings(db,m,facet,n,c),n,100)
+        else:
+            p=page_facet_recordings(db,m,facet,100)
+            q=page_facet_recordings(db,m,facet,100,p["next"]) if p["next"] else {"rows":[],"next":None}
+            rows=p["rows"]+q["rows"];ids={r["identity"]["id"] for r in rows}
+            require(len(rows)==len(ids) and len(rows)<=n and (q["next"] is not None or len(rows)==n),"facet page duplicate or truncation")
+            c=dict(rows=len(rows),pages=2 if p["next"] else 1,exhausted=q["next"] is None)
+        checks.append(dict(facet=facet,source_label=label,facet_kind=kind,total_eligible=n,check=c,parent_claims=native_parent_claims(db,mid)))
+    return dict(native_labels=len(catalog),roles=roles,facets=checks)
+
 def validate_anchored(db,m,report_path,anchors_path):
     report=read(report_path);anchors=read(anchors_path)
     require(report["scope"]=="bounded_anchored_upc_and_alias_evidence_not_production_identity" and
@@ -172,10 +198,11 @@ def main():
         edition=prove_editions(db,m);print("ARIA_FULL_EDITION",json.dumps(edition,ensure_ascii=False,sort_keys=True),flush=True)
         recording=prove_recording_evidence(db,m);print("ARIA_FULL_RECORDING_EVIDENCE",json.dumps(recording,sort_keys=True),flush=True)
         specialists=prove_specialists(db,m);print("ARIA_FULL_SPECIALIST_COUNTS",json.dumps(specialists["counts"],sort_keys=True),flush=True)
+        facets=prove_facets(db,m);print("ARIA_FULL_TAXONOMY_FACETS",json.dumps(facets,sort_keys=True),flush=True)
         anchor=validate_anchored(db,m,a.anchor_report,a.anchors)
         print("ARIA_FULL_AMS_ANCHORS",json.dumps(dict(accepted=len(anchor["accepted"]),quarantine=len(anchor["quarantine"])),sort_keys=True),flush=True)
         doc=dict(m,scope="ten_component_logical_source_package_proof_not_deployed",artifact_pins=pins,prior_proof_sha256=digest(a.prior_proof),
-          inherited_counts=prior["counts"],edition_counts=counts,checks=dict(artist=artist,edition=edition,recording=recording,specialists=specialists),
+          inherited_counts=prior["counts"],edition_counts=counts,checks=dict(artist=artist,edition=edition,recording=recording,specialists=specialists,taxonomy_facets=facets),
           anchored_ams_evidence=anchor,pending=["Production server and Android consumer","Unlicensed or unverified source studies not admitted"])
         a.report.write_text(json.dumps(doc,ensure_ascii=False,sort_keys=True)+"\n")
         print("ARIA_FULL_PACKAGE_PROOF",json.dumps(dict(generation=m["generation"],edition_counts=counts,source_counts=specialists["counts"],anchor_accepted=len(anchor["accepted"]),anchor_quarantine=len(anchor["quarantine"])),sort_keys=True),flush=True)

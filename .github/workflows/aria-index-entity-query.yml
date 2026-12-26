@@ -2,7 +2,7 @@ name: Aria Index — entity query contract
 on:
   push:
     branches: [catalog/aria-source-index-implementation-20261225]
-    paths: ['.github/workflows/aria-index-entity-query.yml','scripts/aria_index_entity_query.py','scripts/test_aria_index_entity_query.py','scripts/aria_index_source_evidence_query.py','scripts/test_aria_index_source_evidence_query.py']
+    paths: ['.github/workflows/aria-index-entity-query.yml','scripts/aria_index_entity_query.py','scripts/test_aria_index_entity_query.py','scripts/aria_index_source_evidence_query.py','scripts/test_aria_index_source_evidence_query.py','scripts/aria_index_taxonomy_facets.py','scripts/test_aria_index_taxonomy_facets.py']
 permissions:
   contents: read
 jobs:
@@ -19,3 +19,4 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_aria_index_entity_query.py -v
           python3 -m unittest discover -s scripts -p test_aria_index_source_evidence_query.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_taxonomy_facets.py -v
