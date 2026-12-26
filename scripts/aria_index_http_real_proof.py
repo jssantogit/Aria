@@ -11,8 +11,10 @@ import threading
 
 def check(root,output):
     here=Path(__file__).parent
+    request=read(here/"aria_index_http_real_proof_request.json")
     start=time.monotonic()
-    restored=restore_backup(root,read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
+    restored=restore_backup(root,read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"),expected_manifest_sha256=request["backup_manifest_sha256"])
+    require(restored["generation"]==request["generation"],"restore generation mismatch")
     restore_seconds=time.monotonic()-start
     token=secrets.token_urlsafe(32);key=secrets.token_bytes(32)
     start=time.monotonic();worker=Worker(lambda:load_engine(Path(restored["directory"]),key))

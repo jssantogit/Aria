@@ -109,12 +109,13 @@ def publish(pins,proof_pins,work,token):
     private(token);require(latest(token)==before,"latest release changed")
     print("ARIA_FULL_BACKUP "+json.dumps(dict(generation=GEN,tag=TAG,url=info["url"],assets=len(expected),bytes=sum(e["bytes"] for e in entries.values()),manifest_sha256=digest(p))),flush=True)
 
-def restore_backup(root,pins,proof_pins,tag=TAG):
+def restore_backup(root,pins,proof_pins,tag=TAG,expected_manifest_sha256=None):
     private()
     allpins=dict(pins,**proof_pins)
     require(set(allpins)==NAMES,"incorrect restore inventory")
     with tempfile.TemporaryDirectory() as td:
         p=Path(td)/"backup-manifest.json";get_asset(p.name,p,tag=tag)
+        if expected_manifest_sha256 is not None:require(digest(p)==expected_manifest_sha256,"backup manifest pin mismatch")
         m=read(p)
         require(m["scope"]=="private_full_generation_backup_readback_verified_not_deployed" and m["generation"]==GEN and set(m["entries"])==NAMES,"wrong backup manifest")
         by_id={}
