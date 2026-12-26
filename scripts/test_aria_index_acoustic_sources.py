@@ -7,6 +7,8 @@ class AcousticSourcesTest(unittest.TestCase):
         doc={"highlevel":{"genre_dortmund":{"value":"metal","probability":0.91,"all":{"metal":0.91,"rock":0.09}},"mood_happy":{"value":"happy","probability":0.4},"other":{"value":"junk","probability":1},"genre_invalid":{"value":"x","probability":1.5}},"metadata":{"version":{"extractor":"music 2.0"}}}
         path=f"highlevel/0b/3/{MBID}-0.json"
         row=ab_record(path,doc)
+        self.assertEqual(ab_record("acousticbrainz-highlevel-sample-20220623/"+path,doc),row)
+        with self.assertRaises(ValueError):ab_record("../"+path,doc)
         self.assertEqual(set(json.loads(row[2])),{"genre_dortmund","mood_happy"})
         stream=io.BytesIO()
         with tarfile.open(fileobj=stream,mode="w") as tar:

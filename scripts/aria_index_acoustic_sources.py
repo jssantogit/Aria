@@ -10,12 +10,12 @@ CREATE TABLE acoustid_mbid(track_id INTEGER NOT NULL,mbid BLOB NOT NULL,submissi
 def prob(x):
     return isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) and 0<=x<=1
 def ab_record(path,doc):
-    hit=re.fullmatch(r"(?:\./)?highlevel/[0-9a-f]{2}/[0-9a-f]/([0-9a-f-]{36})-([0-9]+)\.json",path)
-    if not hit:
-        # Accept official directory layout with any number of shard folders;
-        # only regular JSON files under highlevel and exact filename UUID.
-        hit=re.fullmatch(r"(?:\./)?highlevel/(?:[0-9a-f]+/)*([0-9a-f-]{36})-([0-9]+)\.json",path)
-    require(hit is not None and guid(hit[1]) is not None and len(hit[2])<10,"unexpected AcousticBrainz member")
+    # Verified tar archives can include an additional wrapping directory.
+    # Only the basename is the identity; never extract paths to the filesystem.
+    parts=path.removeprefix("./").split("/")
+    require(not path.startswith("/") and all(p not in ("",".","..") for p in parts),"unsafe AcousticBrainz member path")
+    hit=re.fullmatch(r"([0-9a-f-]{36})-([0-9]+)\.json",parts[-1])
+    require(hit is not None and guid(hit[1]) is not None and len(hit[2])<10,"unexpected AcousticBrainz member "+repr(path[:200]))
     models={}
     high=doc.get("highlevel",{})
     require(isinstance(high,dict),"highlevel schema")
@@ -37,6 +37,7 @@ def ab_scan(stream,db):
             if m.isdir():continue
             require(m.isfile() and m.name.endswith(".json") and 0<m.size<=2*1024*1024,"unexpected metadata archive member")
             f=tar.extractfile(m);require(f is not None,"missing metadata")
+            if not counts["submissions"]:print("ARIA_ACOUSTIC_ARCHIVE_FIRST_MEMBER",m.name,flush=True)
             row=ab_record(m.name,json.load(f))
             counts["submissions"]+=1
             data=json.loads(row[2]);counts["with_selected_models"]+=bool(data)
