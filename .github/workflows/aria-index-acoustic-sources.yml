@@ -1,0 +1,97 @@
+name: Aria Index — validate open acoustic metadata sources
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-acoustic-sources.yml','scripts/aria_index_acoustic_sources.py','scripts/test_aria_index_acoustic_sources.py']
+permissions:
+  contents: read
+jobs:
+  acousticbrainz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test descriptor and identity contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_acoustic_sources.py -v
+      - name: Obtain and validate official open high-level sample
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/acousticbrainz"
+          mkdir -p "$root/output"
+          cd "$root"
+          url=https://data.metabrainz.org/pub/musicbrainz/acousticbrainz/dumps/acousticbrainz-sample-json-20220623
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 1000000 "$url/sha256sums" -o sha256sums
+          file="$(awk '{print $2}' sha256sums | sed 's/^\*//' | grep -E '^acousticbrainz-highlevel-sample-json-20220623-[0-9]+\.tar\.zst$')"
+          test "$(printf '%s\n' "$file" | wc -l)" -eq 1
+          curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 250000000 "$url/$file" -o "$file"
+          awk -v file="$file" '$2==file || $2=="*"file' sha256sums | sha256sum --strict -c -
+          jq -n --arg url "$url/$file" --arg sha "$(sha256sum "$file" | cut -d' ' -f1)" --argjson bytes "$(stat -c %s "$file")" '{url:$url,sha256:$sha,bytes:$bytes,license:"CC0",scope:"official published 100000-submission highlevel sample"}' > receipt.json
+          zstd -dc -- "$file" | python3 "$GITHUB_WORKSPACE/scripts/aria_index_acoustic_sources.py" --kind acousticbrainz --database "$root/output/acousticbrainz.sqlite" --manifest "$root/output/manifest.json" --source-receipt "$root/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum acousticbrainz.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-acousticbrainz-open-sample
+          path: ${{ runner.temp }}/acousticbrainz/output
+          retention-days: 30
+  acoustid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Identify newest published day with track and MBID updates
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/acoustid"
+          mkdir -p "$root/output"
+          export ROOT="$root"
+          python3 - <<'PY'
+          import hashlib,json,os,re,urllib.request
+          from pathlib import Path
+          root=Path(os.environ["ROOT"]);home="https://data.acoustid.org/"
+          def read(url,limit):
+              with urllib.request.urlopen(url,timeout=120) as r:
+                  data=r.read(limit+1)
+                  if len(data)>limit:raise ValueError("public export exceeds bounded size")
+                  return data
+          def listing(path):
+              rows=json.loads(read(home+path+"index.json",20000000))
+              if not isinstance(rows,list):raise ValueError("unexpected archive listing schema")
+              return rows
+          years=sorted(r["name"] for r in listing("") if re.fullmatch(r"20[0-9]{2}/",r["name"]))
+          year=years[-1]
+          months=sorted(r["name"] for r in listing(year) if re.fullmatch(r"20[0-9]{2}-[0-9]{2}/",r["name"]))
+          path=None
+          for month in reversed(months[-3:]):
+              rows=listing(year+month)
+              names={r["name"]:r.get("size") for r in rows}
+              pairs=sorted(n[:10] for n in names if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-track_mbid-update\.jsonl\.gz",n) and n[:10]+"-track-update.jsonl.gz" in names)
+              if pairs:path=year+month;day=pairs[-1];break
+          if not path:raise ValueError("no published paired metadata update")
+          files=[]
+          for kind,suffix in (("track","track-update"),("mapping","track_mbid-update")):
+              name=day+"-"+suffix+".jsonl.gz";size=names[name]
+              if not isinstance(size,int) or not 0<size<=250000000:raise ValueError("unexpected file size")
+              url=home+path+name;data=read(url,size)
+              if len(data)!=size:raise ValueError("published byte count mismatch")
+              (root/(kind+".gz")).write_bytes(data)
+              files.append({"url":url,"bytes":size,"observed_sha256":hashlib.sha256(data).hexdigest()})
+          (root/"receipt.json").write_text(json.dumps({"scope":"single complete published daily metadata pair, not full history","day":day,"latest_listed_year":year,"files":files},sort_keys=True))
+          print("ARIA_ACOUSTID_RECEIPT",json.dumps(files))
+          PY
+          python3 scripts/aria_index_acoustic_sources.py --kind acoustid --database "$root/output/acoustid.sqlite" --manifest "$root/output/manifest.json" --source-receipt "$root/receipt.json" --track "$root/track.gz" --mapping "$root/mapping.gz" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum acoustid.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-acoustid-open-sample
+          path: ${{ runner.temp }}/acoustid/output
+          retention-days: 30
