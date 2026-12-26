@@ -2,7 +2,7 @@
 """Streaming census for independently published CC0 flattened Discogs CSV.
 Flattening loses track-level artist alignment when multiple artist IDs occur;
 only use conservative one-artist, aligned title/position rows for key estimates."""
-import argparse,collections,csv,hashlib,io,json,sys
+import argparse,collections,csv,hashlib,io,itertools,json,sys
 from pathlib import Path
 from stream_unzip import stream_unzip
 from aria_discogs_census import HLL,folded,duration_secs
@@ -29,7 +29,8 @@ def census(file):
     csv.field_size_limit(32*1024*1024)
     reader=csv.DictReader(file)
     header=reader.fieldnames or []
-    required={"release_id","tracklist_track_title","tracklist_track_position","artists_artist_id"}
+    required={"tracklist_track_title","tracklist_track_position","artists_artist_id"}
+    if not set(header)&{"release_id","releases_release_id"}:raise ValueError("missing release identity column")
     if not required.issubset(header):raise ValueError("missing track metadata columns: "+str(sorted(required-set(header)))+"; columns="+",".join(header)[:4000])
     print("DISCOGS_MIRROR_COLUMNS",json.dumps(sorted(header)),flush=True)
     counts=collections.Counter();keys=HLL();duration_keys=HLL()
@@ -76,7 +77,13 @@ def main():
         while data:=sys.stdin.buffer.read(1024*1024):
             digest.update(data);archive_bytes+=len(data);yield data
     files=0
-    for name,size,unzipped in stream_unzip(chunks()):
+    source=chunks();first=next(source,b"")
+    if not first:raise ValueError("empty download")
+    all_chunks=itertools.chain([first],source)
+    # Kaggle single-file endpoint may return raw CSV rather than ZIP.
+    zipped=first.startswith(b"PK\\x03\\x04")
+    members=stream_unzip(all_chunks) if zipped else [(b"discogs_20261201_releases.csv",a.expected_size,all_chunks)]
+    for name,size,unzipped in members:
         if name.decode("utf-8").split("/")[-1]!="discogs_20261201_releases.csv":raise ValueError("unexpected archive member")
         if files!=0 or size not in (None,a.expected_size):raise ValueError("unexpected archive member size")
         stream=ChunkStream(unzipped)
@@ -84,6 +91,6 @@ def main():
         if stream.bytes!=a.expected_size:raise ValueError(f"CSV byte count {stream.bytes} != public file metadata {a.expected_size}")
         digest_csv=stream.sha.hexdigest();files+=1
     if files!=1 or counts.get("releases",0)<10000000:raise ValueError("incomplete mirror census")
-    doc={"scope":"discogs_cc0_flattened_csv_census_not_unique_recordings","dataset":"ofurkancoban/discogs-data-dumps-december-2026","csv_bytes":a.expected_size,"csv_sha256":digest_csv,"archive_bytes":archive_bytes,"archive_sha256":digest.hexdigest(),"counts":counts,"estimates":estimates,"limitations":["Flattened CSV omits blank entries and combines track and release artist fields; titles and positions counted separately; only aligned one-artist rows used for conservative keys","Keys are not distinct recording identities; multiple versions and same titles can collide","No MusicBrainz de-duplication or playback authority; source mirror ZIP integrity checked and CSV exact size, not official XML checksum"]}
+    doc={"scope":"discogs_cc0_flattened_csv_census_not_unique_recordings","dataset":"ofurkancoban/discogs-data-dumps-december-2026","csv_bytes":a.expected_size,"csv_sha256":digest_csv,"download_encoding":"zip" if zipped else "csv","download_bytes":archive_bytes,"download_sha256":digest.hexdigest(),"counts":counts,"estimates":estimates,"limitations":["Flattened CSV omits blank entries and combines track and release artist fields; titles and positions counted separately; only aligned one-artist rows used for conservative keys","Keys are not distinct recording identities; multiple versions and same titles can collide","No MusicBrainz de-duplication or playback authority; source mirror exact CSV size and full download SHA recorded; ZIP CRC verified when applicable, not official XML checksum"]}
     a.output.write_text(json.dumps(doc,sort_keys=True)+"\n");print("ARIA_DISCOGS_MIRROR_CENSUS",json.dumps(doc,sort_keys=True))
 if __name__=="__main__":main()
