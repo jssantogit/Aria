@@ -93,6 +93,18 @@ internal class AriaIndexReleaseClient(
         } catch (_: Exception) { null }
     }
 
+    /** Stable private GitHub file, updated atomically by the index publisher. */
+    fun staticChannelEnvelope(): ByteArray? {
+        if (!active() || !isValidAriaIndexReaderToken(token)) return null
+        return get(URI.create("$API/contents/channels/catalog-v2.json"), "application/vnd.github.raw+json", AriaStaticChannel.MAX_ENVELOPE)
+    }
+
+    fun staticAsset(pin: AriaPagedAssetPin, cap: Int): ByteArray? {
+        if (!active() || !isValidAriaIndexReaderToken(token) || pin.id <= 0 || pin.size !in 1..cap.toLong()) return null
+        return get(URI.create("$API/releases/assets/${pin.id}"), "application/octet-stream", pin.size.toInt())
+            ?.takeIf { it.size.toLong() == pin.size }
+    }
+
     private fun get(initial: URI, accept: String, cap: Int): ByteArray? {
         var uri = initial
         for (hop in 0..3) {
@@ -154,6 +166,7 @@ internal fun isAllowedAriaIndexUri(uri: URI, initial: Boolean): Boolean {
         (uri.port != -1 && uri.port != 443)) return false
     return if (initial) uri.host == "api.github.com" && uri.rawQuery == null &&
         (uri.path == "/repos/jssantogit/Aria-Index/releases/latest" ||
+            uri.path == "/repos/jssantogit/Aria-Index/contents/channels/catalog-v2.json" ||
             Regex("/repos/jssantogit/Aria-Index/releases/assets/[1-9][0-9]*").matches(uri.path))
     else uri.host in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 }
