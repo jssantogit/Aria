@@ -1,0 +1,50 @@
+name: Aria Index — taxonomy expansion review priorities
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-taxonomy-review.yml','scripts/aria_index_taxonomy_review.py','scripts/test_aria_index_taxonomy_review.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test exact graph anchors and absence of automatic genre grants
+        run: python3 -m unittest discover -s scripts -p test_aria_index_taxonomy_review.py -v
+      - name: Authenticate taxonomy and inference artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/taxonomy-review";mkdir -p "$root/output"
+          get_artifact() {
+            name="$1"; run="$2"; head="$3"; artifact="$4"; checksum="$5"
+            mkdir -p "$root/$name"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$checksum" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$checksum  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          }
+          get_artifact graph 51894477232 347244631d0da106d012c85faf1da8a3dac85b67 17891880284 339dfe82a833cb11dacdb691372db2da44cf5f1685fc59bd066a7f6c95753024
+          get_artifact inference 51896974777 a0aef6da6ff235d40d8209ab8c05ea2ddded685c 17892067576 d7096e5830a839c6eccfc0b0df7256230dbe2bee9d16822b29b5805d00b997fb
+      - name: Rank native genre and source-context proposals, without new grants
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/taxonomy-review"
+          python3 scripts/aria_index_taxonomy_review.py --graph "$root/graph/taxonomy.sqlite" --graph-manifest "$root/graph/manifest.json" --inference "$root/inference/artist-inference.sqlite" --inference-manifest "$root/inference/manifest.json" --output "$root/output/review.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum review.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-taxonomy-expansion-review
+          path: ${{ runner.temp }}/taxonomy-review/output
+          retention-days: 30
