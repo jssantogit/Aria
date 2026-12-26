@@ -62,14 +62,24 @@ def configure_key(folder,with_private=False):
         require(derived==der.read_bytes(),"wrong signing key");return pem,key
     return pem,None
 
+def required_projection_job(pin,run):
+    family=pin["family"];tag=pin["tag"]
+    base="aria-static-v2-"+family+"-"
+    revision=family=="genre" and tag.endswith("-r-"+pin["root_sha256"][:16]) and tag.startswith(base)
+    if revision:
+        require(run["path"]==".github/workflows/aria-index-genre-revision-real.yml" and run["conclusion"]=="success","genre revision run origin")
+        return "project","aria-static-v2-genre-induction-revision-proof"
+    return "project ("+family+")","aria-static-v2-"+family+"-proof"
+
 def exact_zip(proof_pin):
     token=os.environ["ARIA_SOURCE_TOKEN"]
     run=api(f"repos/{SOURCE}/actions/runs/{proof_pin['run']}",token=token)
     require(run["head_sha"]==proof_pin["head"] and run["status"]=="completed","source run pin")
     jobs=api(f"repos/{SOURCE}/actions/runs/{proof_pin['run']}/jobs?per_page=100",token=token)["jobs"]
-    require(any(j["name"]=="project ("+proof_pin["family"]+")" and j["conclusion"]=="success" for j in jobs),"family run not green")
+    job_name,artifact_name=required_projection_job(proof_pin,run)
+    require(any(j["name"]==job_name and j["conclusion"]=="success" for j in jobs),"family run not green")
     a=api(f"repos/{SOURCE}/actions/artifacts/{proof_pin['artifact_id']}",token=token)
-    require(a["workflow_run"]["id"]==proof_pin["run"] and a["digest"]=="sha256:"+proof_pin["artifact_sha256"] and not a["expired"],"proof artifact pin")
+    require(a["name"]==artifact_name and a["workflow_run"]["id"]==proof_pin["run"] and a["digest"]=="sha256:"+proof_pin["artifact_sha256"] and not a["expired"],"proof artifact pin")
     z=gh("api",f"repos/{SOURCE}/actions/artifacts/{proof_pin['artifact_id']}/zip",token=token)
     require(len(z)<20*1024*1024 and sha(z)==proof_pin["artifact_sha256"],"artifact bytes")
     with zipfile.ZipFile(io.BytesIO(z)) as archive:

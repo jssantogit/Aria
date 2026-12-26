@@ -2,7 +2,7 @@ name: Aria Index — private genre revision proof and activation
 on:
   push:
     branches: [study/aria-genre-revision-20261226]
-    paths: ['scripts/aria_index_genre_revision_request.json']
+    paths: ['scripts/aria_index_genre_revision_request.json','.github/workflows/aria-index-genre-revision-publish.yml']
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify channel contracts
-        run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_genre_revision_publish.py' -v
       - name: Authenticate four complete receipts and stage private nonlatest prereleases
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
