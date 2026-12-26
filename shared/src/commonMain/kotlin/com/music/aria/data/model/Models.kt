@@ -536,6 +536,7 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_INDEX_ARTIST_CONTEXT("genre/index-artist-context"),
     GENRE_INDEX_DISCOGS_RELEASES("genre/index-discogs-releases"),
     GENRE_INDEX_DISCOGS_TITLES("genre/index-discogs-titles"),
+    GENRE_INDEX_VIDEOS("genre/index-videos"),
 }
 
 data class HomeShelf(

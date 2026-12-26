@@ -62,4 +62,17 @@ class AriaPagedGenreUiTest{
         assertEquals(CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,ariaPagedGenreShelves(emptyList(),listOf(nm)).single().catalogRole)
         assertNull(ariaNativeGenreItem("discogs_titles",source))
     }
+    @Test fun globalCatalogIsIndependentOfGenreTaxonomy(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val row=buildJsonObject{put("identity",buildJsonObject{put("namespace","musicbrainz_release");put("id",id)});put("title","Official edition");put("group_mbid",id)}
+        val m=appendAriaPagedModule(null,"catalog/official_editions","official_editions",AriaPagedCatalogPage(listOf(row),1,null))!!
+        assertEquals(com.music.aria.ui.screens.CanonicalSearchKind.RELEASE,m.rows.single().kind)
+        assertEquals(id,m.rows.single().coverGroupMbid)
+        assertEquals("Edições oficiais",ariaPagedGenreShelves(emptyList(),listOf(m)).single().title)
+        assertFalse(ariaGlobalCatalogGenre.rootEligible)
+        assertEquals(ARIA_GLOBAL_CATALOG_TILE,ariaGlobalCatalogCard.browseId)
+        val native=buildJsonObject{put("identity",buildJsonObject{put("namespace","discogs_artist");put("id","99")});put("title","Native artist");put("evidence","native_source_entity")}
+        val artist=ariaNativeGenreItem("discogs_artists",native)!!
+        assertEquals(99L,artist.artist!!.artistId);assertNull(artist.release);assertNull(artist.card.videoId)
+    }
 }

@@ -1195,13 +1195,14 @@ private fun AriaApp(
         onShowExplore = { selectedTab = TAB_EXPLORE },
         onReturnSearch = { selectedTab = TAB_SEARCH },
         loadMusicBrainz = { tag ->
-            if (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null &&
+            if (tag!=com.music.aria.ui.ARIA_GLOBAL_CATALOG_TAG && com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null &&
                 catalogEditorialOrder.firstOrNull() ==
                 com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
             ) viewModel.loadCanonicalGenre(tag)
         },
     )
     val activeCanonicalGenre = genreNavigation.current
+    val activeProviderGenre=activeCanonicalGenre?.takeUnless{it.tag==com.music.aria.ui.ARIA_GLOBAL_CATALOG_TAG}
     var catalogExpandedShelf by remember(selectedTab, activeCanonicalGenre?.tag, catalogEditorialOrder) {
         mutableStateOf<com.music.aria.ui.screens.CatalogShelfExpansionKey?>(null)
     }
@@ -1209,9 +1210,9 @@ private fun AriaApp(
         viewModel = viewModel,
         homeSelected = selectedTab == TAB_HOME,
         exploreSelected = selectedTab == TAB_EXPLORE,
-        genreTag = activeCanonicalGenre?.tag,
+        genreTag = activeProviderGenre?.tag,
         genreQuery = com.music.aria.ui.contextualPlaylistGenreQuery(
-            activeCanonicalGenre?.tag, discoveredGenres, catalogEditorialOrder,
+            activeProviderGenre?.tag, discoveredGenres, catalogEditorialOrder,
         ),
     )
     val canonicalPublicPlaylists = publicPlaylistUi.playlists
@@ -1509,7 +1510,7 @@ private fun AriaApp(
         discogsHomeReleases = discogsHomeReleases,
         discogsGenreReleases = discogsGenreReleases,
         amsEditorial = catalogRuntime.amsEditorial,
-        activeCanonicalGenre = activeCanonicalGenre,
+        activeCanonicalGenre = activeProviderGenre,
         canonicalGenreResults = canonicalGenreResults,
         appleGenreReleases = appleGenreReleases,
         genrePopularityAuthorized = genrePopularityAuthorized,
@@ -1656,14 +1657,14 @@ private fun AriaApp(
             else -> Unit
         }
     }
-    val activeGenrePlaylists = activeCanonicalGenre?.tag?.let { tag ->
+    val activeGenrePlaylists = activeProviderGenre?.tag?.let { tag ->
         canonicalPublicPlaylists[tag].orEmpty()
     }.orEmpty()
     val canonicalGenrePaging by viewModel.canonicalGenrePaging.collectAsStateWithLifecycle()
     val discogsGenrePaging by viewModel.discogsNativeCatalog.genrePaging
         .collectAsStateWithLifecycle()
     val appleGenreVisibleCounts by viewModel.appleGenreVisibleCounts.collectAsStateWithLifecycle()
-    val activeGenrePagingTag = activeCanonicalGenre?.tag
+    val activeGenrePagingTag = activeProviderGenre?.tag
     val appleGenreRevealed = activeGenrePagingTag?.let(appleGenreVisibleCounts::get) ?: 24
     val discoveryGenreLabel = com.music.aria.ui.contextualPlaylistGenreQuery(
         activeGenrePagingTag, discoveredGenres, catalogEditorialOrder,
@@ -1736,7 +1737,7 @@ private fun AriaApp(
         amsSupplement = amsSignedIndexSupplement,
     )
     val canonicalGenreBase = com.music.aria.ui.projectCanonicalGenreDisplay(
-        tag = activeCanonicalGenre?.tag,
+        tag = activeProviderGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
         playlistHeading = stringResource(R.string.playlists),
         appleByTag = appleGenreReleases,
@@ -1772,7 +1773,7 @@ private fun AriaApp(
         viewModel.appleMusicWebEditorialUi, activeGenrePagingTag, selectedTab == TAB_EXPLORE,
         catalogEditorialOrder, canonicalGenreBase, catalogRuntime.amsEditorial.sourceGenre,
     )
-    val pagedGenre = com.music.aria.ui.rememberAriaPagedGenreUiState(activeGenrePagingTag, selectedTab == TAB_EXPLORE)
+    val pagedGenre = com.music.aria.ui.rememberAriaPagedGenreUiState(activeCanonicalGenre?.tag, selectedTab == TAB_EXPLORE)
     val canonicalGenreDisplay = pagedGenre.derive(canonicalGenreSourceDisplay)
     val canonicalGenreState = canonicalGenreDisplay.state
     val genreMbOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogMb
@@ -1939,7 +1940,7 @@ private fun AriaApp(
     // Dynamic genre decoration uses AMS evidence independently of editorial ownership.
     val appleExploreGenreCovers = com.music.aria.ui.rememberDynamicCatalogGenreCovers(
         catalogEditorialOrder, catalogRuntime.amsEditorial, viewModel.appleMusicWebEditorialUi,
-        discoveredGenres, activeCanonicalGenre, selectedTab == TAB_EXPLORE && detail == null,
+        discoveredGenres, activeProviderGenre, selectedTab == TAB_EXPLORE && detail == null,
         query.takeIf { selectedTab == TAB_SEARCH && detail == null },
     )
 
@@ -1983,7 +1984,7 @@ private fun AriaApp(
     // Observe real scroll-to-end transitions, not recomposition or a timer.
     // The existing HomeScreen remains the sole genre detail renderer.
     com.music.aria.ui.CanonicalGenreGranularPagingEffect(
-        tag = activeCanonicalGenre?.tag,
+        tag = activeProviderGenre?.tag,
         enabled = selectedTab == TAB_EXPLORE && detail == null &&
             (genreMbOwnsReleases || genreDiscogsOwnsReleases ||
                 genreAppleOwnsReleases || genreAmsOwnsReleases),
@@ -3053,7 +3054,7 @@ private fun AriaApp(
     }
     val latestCatalogHome = androidx.compose.runtime.rememberUpdatedState(canonicalHomeState)
     val latestCatalogGenre = androidx.compose.runtime.rememberUpdatedState(canonicalGenreState)
-    val latestCatalogGenreTag = androidx.compose.runtime.rememberUpdatedState(activeGenrePagingTag)
+    val latestCatalogGenreTag = androidx.compose.runtime.rememberUpdatedState(activeCanonicalGenre?.tag)
     fun tryMusicBrainzShelfPlayback(
         row: CanonicalCatalogSearchRow,
         admitted: () -> Boolean,
@@ -5630,14 +5631,15 @@ private fun AriaApp(
                                 onCategoryClick = {},
                                 onRetry = {},
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE);pagedGenre.retry() },
                                 pullState = explorePull,
                                 contentPadding = listPadding,
-                                canonicalGenres = com.music.aria.ui
+                                canonicalGenres = (if(pagedGenre.globalReady)listOf(com.music.aria.ui.ariaGlobalCatalogCard)else emptyList())+com.music.aria.ui
                                     .canonicalExploreGenreShelf(
                                         canonicalGenresHeading, appleExploreGenreCovers, discoveredGenres,
                                     ).items,
-                                onCanonicalGenreClick = { item ->
+                                onCanonicalGenreClick = click@{ item ->
+                                    if(item.browseId==com.music.aria.ui.ARIA_GLOBAL_CATALOG_TILE){genreNavigation.open(com.music.aria.ui.ariaGlobalCatalogGenre,false);return@click}
                                     onCanonicalShelfClick(
                                         item, canonicalGenresHeading,
                                         canonicalEditorialPlaybackSource(explore = true), null,
@@ -5648,7 +5650,7 @@ private fun AriaApp(
                             state = canonicalGenreState,
                             amsArtwork = com.music.aria.ui.rememberAmsSupplementalShelfArtwork(
                                 viewModel.appleMusicWebNativeCatalog, pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
-                                    activeCanonicalGenre?.tag == visibleGenre.tag, canonicalGenreState, visibleGenre.tag),
+                                    activeCanonicalGenre?.tag == visibleGenre.tag && visibleGenre.tag!=com.music.aria.ui.ARIA_GLOBAL_CATALOG_TAG, canonicalGenreState, visibleGenre.tag),
                             catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
                                 active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
                                     activeCanonicalGenre?.tag == visibleGenre.tag,
@@ -5672,10 +5674,11 @@ private fun AriaApp(
                                 if (shelf.moreBrowseId.orEmpty().startsWith(com.music.aria.ui.ARIA_PAGED_MODULE_PREFIX)) {
                                     val nativeIndex = pagedGenre.native(item, visibleGenre.tag)
                                     if (nativeIndex != null && selectedTab==TAB_EXPLORE && latestCatalogGenreTag.value==visibleGenre.tag) {
-                                        nativeIndex.release?.let { release ->
-                                            detailActiveShelf=null
-                                            viewModel.discogsNativeCatalog.openReleaseFromSearch(release)
-                                        } ?: Toast.makeText(context,"Título catalogado, sem edição de referência.",Toast.LENGTH_SHORT).show()
+                                        val artist=nativeIndex.artist;val release=nativeIndex.release
+                                        detailActiveShelf=null
+                                        when{artist!=null->viewModel.discogsNativeCatalog.openArtist(artist)
+                                            release!=null->viewModel.discogsNativeCatalog.openReleaseFromSearch(release)
+                                            else->Toast.makeText(context,"Título catalogado, sem edição de referência.",Toast.LENGTH_SHORT).show()}
                                         return@pagedTap
                                     }
                                     if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_NATIVE_GENRE_PREFIX)) return@pagedTap
@@ -5685,7 +5688,7 @@ private fun AriaApp(
                                         fun admitted() = selectedTab == TAB_EXPLORE && latestCatalogGenreTag.value == tag &&
                                             pagedGenre.contains(row, tag) && viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
                                         if (row.kind == CanonicalSearchKind.RECORDING) {
-                                            if (!tryMusicBrainzShelfPlayback(row, ::admitted)) communityMetadataRecording = row
+                                            if(pagedGenre.isVideo(item,tag)||!tryMusicBrainzShelfPlayback(row, ::admitted)) communityMetadataRecording = row
                                         } else viewModel.openCanonicalNativeDetail(row)
                                         return@pagedTap
                                     }
@@ -5701,11 +5704,11 @@ private fun AriaApp(
                                     )
                                 }
                             },
-                            onRetry = { refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
+                            onRetry = { if(visibleGenre.tag==com.music.aria.ui.ARIA_GLOBAL_CATALOG_TAG)pagedGenre.retry() else refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
                             loadingMore = genrePagingIsLoading &&
                                 activeCanonicalGenre?.tag == visibleGenre.tag,
                             refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                            onRefresh = { refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
+                            onRefresh = { if(visibleGenre.tag==com.music.aria.ui.ARIA_GLOBAL_CATALOG_TAG)pagedGenre.retry() else refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
                             pullState = explorePull,
                             contentPadding = listPadding,
                             title = visibleGenre.title,
@@ -5715,7 +5718,7 @@ private fun AriaApp(
                             reserveFloatingBackSpace = true,
                             onItemLongPress = onShelfLongPress,
                             onShelfItemLongPress = pagedHold@{ item, shelf ->
-                                if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_NATIVE_GENRE_PREFIX)) {
+                                if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_NATIVE_GENRE_PREFIX)||pagedGenre.isVideo(item,visibleGenre.tag)) {
                                     LongPressOrigin.consume()?.releaseLift()
                                     return@pagedHold
                                 }
