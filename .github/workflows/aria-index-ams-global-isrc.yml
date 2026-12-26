@@ -1,0 +1,61 @@
+name: Aria Index — resolve globally unique ISRCs in bounded AMS batches
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-ams-global-isrc.yml','app/src/test/java/com/music/aria/AriaGlobalIsrcBridgeLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-ams-discography-depth
+  cancel-in-progress: false
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Authenticate complete global uniqueness plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-ams-global-isrc"
+          mkdir -p "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51870286759" | jq -e '.conclusion=="success" and .head_sha=="0d8bb3b4d84a4ee961e9273689aa0aef787f09c4"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17882518439" | jq -e '.workflow_run.id==51870286759 and .digest=="sha256:dd4a04c7e70b8e5c1b034eb6ced139418e6c51c876fe11eb0a16683a971501f7" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17882518439/zip" > "$root/plan.zip"
+          echo "dd4a04c7e70b8e5c1b034eb6ced139418e6c51c876fe11eb0a16683a971501f7  $root/plan.zip" | sha256sum --strict -c -
+          unzip -q "$root/plan.zip" -d "$root"
+          (cd "$root"; sha256sum --strict -c SHA256SUMS)
+          jq -e '.scope=="globally_unique_musicbrainz_isrc_query_plan_not_provider_verified" and .coverage.new_plan==652984' "$root/manifest.json" >/dev/null
+      - name: Resolve exact ISRC with title, credit, duration and optional native artist
+        env:
+          ARIA_GLOBAL_ISRC_LIVE: '1'
+          ARIA_GLOBAL_ISRC_START: '0'
+          ARIA_GLOBAL_ISRC_PLAN: ${{ runner.temp }}/aria-ams-global-isrc/plan.jsonl
+          ARIA_GLOBAL_ISRC_MANIFEST: ${{ runner.temp }}/aria-ams-global-isrc/manifest.json
+          ARIA_GLOBAL_ISRC_OUTPUT: ${{ runner.temp }}/aria-ams-global-isrc/resolution.json
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaGlobalIsrcBridgeLiveTest'
+          jq -e '.scope=="globally_unique_isrc_metadata_identity_evidence_no_playback" and .summary.calls<=600 and .summary.recordings_observed==(.rows|length) and (.summary.next_index-.summary.start_index)==(.rows|length)' "$ARIA_GLOBAL_ISRC_OUTPUT" >/dev/null
+          echo "ARIA_GLOBAL_ISRC_BRIDGE $(jq -c '.summary' "$ARIA_GLOBAL_ISRC_OUTPUT")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-global-isrc-ams-resolution
+          path: ${{ runner.temp }}/aria-ams-global-isrc/resolution.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-ams-global-isrc"
