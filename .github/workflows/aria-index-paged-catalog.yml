@@ -1,0 +1,51 @@
+name: Aria Index — prove full paged catalog projection
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-paged-catalog.yml','scripts/aria_index_paged_catalog.py','scripts/test_aria_index_paged_catalog.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify page and cursor contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_paged_catalog.py -v
+      - name: Authenticate catalog and inference inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-page-proof"
+          mkdir -p "$root"
+          for spec in 'base 51860346102 e1d7f86717f1fb55e1589e2389e097efd990312e 17879292816 cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0' 'infer 51867811555 11e7ac4a6456a2282f34206fb8d9eaf3e317265f 17879289455 ebda0ad9ec590ed97bcff6141b817deca795cd4fc906ecad117f6f7c44735397'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name"; sha256sum --strict -c SHA256SUMS)
+            rm "$root/$name.zip"
+          done
+      - name: Export every eligible genre page; validate all ranges, checksums and row counts
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-page-proof"
+          python3 scripts/aria_index_paged_catalog.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" \
+            --inference "$root/infer/artist-genre.sqlite" --inference-manifest "$root/infer/manifest.json" --output "$root/pages" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/pages"; sha256sum catalog-root.json catalog-pack-*.bin > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-paged-genre-proof
+          path: ${{ runner.temp }}/aria-page-proof/pages
+          retention-days: 15
+          compression-level: 0
+      - name: Clean scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-page-proof"
