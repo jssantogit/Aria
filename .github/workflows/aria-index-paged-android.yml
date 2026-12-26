@@ -2,7 +2,7 @@ name: Aria Index — Android signed range reader contracts
 on:
   push:
     branches: [catalog/aria-source-index-implementation-20261225]
-    paths: ['.github/workflows/aria-index-paged-android.yml','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedCatalogReader.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedAssetTransport.kt','app/src/test/java/com/music/aria/AriaPagedCatalogReaderTest.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedCandidateRelease.kt','app/src/main/java/com/music/aria/data/catalog/metadata/MusicBrainzIndexAndroidRuntime.kt','app/src/test/java/com/music/aria/AriaPagedCandidatePinTest.kt']
+    paths: ['.github/workflows/aria-index-paged-android.yml','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedCatalogReader.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedAssetTransport.kt','app/src/test/java/com/music/aria/AriaPagedCatalogReaderTest.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaPagedCandidateRelease.kt','app/src/main/java/com/music/aria/data/catalog/metadata/MusicBrainzIndexAndroidRuntime.kt','app/src/test/java/com/music/aria/AriaPagedCandidatePinTest.kt','app/src/main/java/com/music/aria/ui/AriaPagedGenreUi.kt','app/src/test/java/com/music/aria/AriaPagedGenreUiTest.kt','app/src/main/java/com/music/aria/MainActivity.kt','sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/HomeScreen.kt']
 permissions:
   contents: read
 jobs:
@@ -23,4 +23,4 @@ jobs:
           set -euo pipefail
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaPagedCandidatePinTest' --tests '*AriaPagedCatalogReaderTest' --tests '*AriaIndexReleaseTransportTest' --tests '*AriaIndexReleaseClientTest'
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaPagedGenreUiTest' --tests '*AriaPagedCandidatePinTest' --tests '*AriaPagedCatalogReaderTest' --tests '*AriaIndexReleaseTransportTest' --tests '*AriaIndexReleaseClientTest'

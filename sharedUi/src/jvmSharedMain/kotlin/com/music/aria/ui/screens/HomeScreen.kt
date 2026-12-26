@@ -384,6 +384,8 @@ fun HomeScreen(
     amsArtwork: @Composable (ShelfItem) -> String? = { null },
     expandedShelf: CatalogShelfExpansionKey? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
+    indexedPagingKeys: Set<String> = emptySet(),
+    onIndexedPage: ((String) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -456,6 +458,7 @@ fun HomeScreen(
                     }
                 } else null,
                 onLoadMore = when {
+                    shelf.moreBrowseId in indexedPagingKeys && onIndexedPage != null -> ({ onIndexedPage(requireNotNull(shelf.moreBrowseId)) })
                     role != null && role in safePaging && onModuleRowEnd != null -> ({ onModuleRowEnd(role) })
                     shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                     else -> null
@@ -574,6 +577,7 @@ fun HomeScreen(
                         onModuleRowEnd = onModuleRowEnd,
                         shelfIdentityScope = shelfIdentityScope,
                         onExpandedShelfChange = onExpandedShelfChange,
+                        indexedPagingKeys = indexedPagingKeys,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
                                 if (recentsViewType == LibraryViewType.LIST) {
@@ -678,6 +682,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
     catalogArtwork: @Composable (String?, String?) -> String? = { _, _ -> null },
     amsArtwork: @Composable (ShelfItem) -> String? = { null },
+    indexedPagingKeys: Set<String> = emptySet(),
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
@@ -694,19 +699,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 CONTINUE_LISTENING_BROWSE_ID
             ) null else onItemLongPress?.let { hold -> { item: ShelfItem -> hold(item, shelf) } }
             val moduleRole = shelf.catalogRole
+            val indexed = shelf.moreBrowseId.orEmpty().startsWith("aria-paged:")
+            val previewShelf = if (indexed) shelf.copy(items = shelf.items.take(10)) else shelf
             val onRowEndReached: (() -> Unit)? = when {
+                indexed -> null
                 moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
                     ({ onModuleRowEnd(moduleRole) })
                 shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                 else -> null
             }
-            val expansion = catalogShelfExpansionKey(shelves, shelf, canContinue = onRowEndReached != null)
+            val expansion = catalogShelfExpansionKey(shelves, shelf, canContinue = onRowEndReached != null || shelf.moreBrowseId in indexedPagingKeys)
             val onExpand = if (expansion != null && onExpandedShelfChange != null)
                 ({ onExpandedShelfChange(expansion) }) else null
             val presentation = homeShelfPresentation(shelf.title, if (index == heroIndex) 0 else 1, heroIndex != null)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
@@ -718,7 +726,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
                 shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) || catalogChartTile(it.browseId) != null }) {
                 HeroShelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
@@ -728,7 +736,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 )
             } else {
                 Shelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
