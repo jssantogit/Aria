@@ -1,0 +1,60 @@
+name: Aria Index — exact artist and title lookup sidecar
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-title-lookup.yml','scripts/aria_index_title_lookup.py','scripts/test_aria_index_title_lookup.py','scripts/aria_index_title_lookup_proof.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test exact normalization, alias/prefix hypotheses and ambiguous candidates
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_title_lookup.py' -v
+      - name: Authenticate full package receipt, base and aliases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/title-lookup";mkdir -p "$root"
+          fetch() {
+            local name="$1" run="$2" head="$3" id="$4" sha="$5"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          }
+          fetch receipt 51925110471 22e7dd780cef04fdd0f565ade53bb6c8a65cc9b8 17905406435 a6f7ae715b19e351a066ecccb259832bc17b91ae2228e3f6fb109994ec777c7c
+          while IFS=$'\t' read -r name run head id sha; do
+            fetch "$name" "$run" "$head" "$id" "$sha"
+          done < <(jq -r 'to_entries[] | select(.key=="base" or .key=="aliases") | [.key,.value.run,.value.head,.value.artifact_id,.value.zip_sha256] | @tsv' scripts/aria_index_full_package_pins.json)
+      - name: Build full normalized title and artist lookup
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/title-lookup";mkdir "$root/output"
+          python3 scripts/aria_index_title_lookup.py --root "$root" --receipt "$root/receipt/full-proof.json" --database "$root/output/title-lookup.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h "$root"
+      - name: Verify actual exact artist and title queries
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/title-lookup"
+          python3 scripts/aria_index_title_lookup_proof.py --root "$root" --receipt "$root/receipt/full-proof.json" --database "$root/output/title-lookup.sqlite" --manifest "$root/output/manifest.json" --report "$root/output/proof.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum title-lookup.sqlite manifest.json proof.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-full-title-identity-lookup
+          path: ${{ runner.temp }}/title-lookup/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/title-lookup"
