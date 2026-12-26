@@ -1,0 +1,320 @@
+{
+  "scope": "aria_database_taxonomy_review_wave_1",
+  "review_run": 51900030744,
+  "new_style_routes": [
+    {
+      "route": "new wave",
+      "mb_genre": "56407f9d-3398-4bf3-bbbd-ea372fa5adeb",
+      "wikidata_anchor": "Q187760",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "acoustic rock",
+      "mb_genre": "00055e8b-b951-46e2-af1e-58b5624e7952",
+      "wikidata_anchor": "Q65936391",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "contemporary jazz",
+      "mb_genre": "e2b06d21-13df-4a48-aa81-6ddd99344dc7",
+      "wikidata_anchor": "Q5928480",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "jazz"
+      ]
+    },
+    {
+      "route": "schlager",
+      "mb_genre": "7edde935-8094-409e-ba33-34779b4668f8",
+      "wikidata_anchor": "Q959583",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "pop"
+      ]
+    },
+    {
+      "route": "leftfield",
+      "mb_genre": "32bea60c-e201-4241-8ed4-228636d34a97",
+      "wikidata_anchor": "Q65937906",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "electronic"
+      ]
+    },
+    {
+      "route": "noise",
+      "mb_genre": "89c7c9b3-215e-482f-bce3-3219ffd0a222",
+      "wikidata_anchor": "Q726239",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "experimental"
+      ]
+    },
+    {
+      "route": "europop",
+      "mb_genre": "50e3ff0e-1abb-4577-9bf3-95d5c539ce2d",
+      "wikidata_anchor": "Q517415",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "pop"
+      ]
+    },
+    {
+      "route": "punk rock",
+      "mb_genre": "bd7e1d40-43b1-4ba5-97b3-05b891466962",
+      "wikidata_anchor": "Q3071",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "punk"
+      ]
+    },
+    {
+      "route": "pop rap",
+      "mb_genre": "da2fc3b4-b97d-491a-ac0f-8a731bee7237",
+      "wikidata_anchor": "Q2572585",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "hip-hop"
+      ]
+    },
+    {
+      "route": "euro house",
+      "mb_genre": "8f8cbcde-3948-4be5-8bf0-8073f13e4b60",
+      "wikidata_anchor": "Q30917612",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "house"
+      ]
+    },
+    {
+      "route": "electronica",
+      "mb_genre": "53a3cea3-17af-4421-a07a-5824b540aeb5",
+      "wikidata_anchor": "Q817138",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "electronic"
+      ]
+    },
+    {
+      "route": "contemporary country",
+      "mb_genre": "31c0b6ff-a356-4c73-91d7-203c80e6646b",
+      "wikidata_anchor": "Q65937954",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "country"
+      ]
+    },
+    {
+      "route": "grindcore",
+      "mb_genre": "093149ea-d1bc-4f93-bd5a-8fdcd055ea2f",
+      "wikidata_anchor": "Q188534",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "hardcore punk"
+      ]
+    },
+    {
+      "route": "symphonic rock",
+      "mb_genre": "f729e6f8-30dc-4b81-9ff4-f4e7de82225d",
+      "wikidata_anchor": "Q719927",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "emo",
+      "mb_genre": "ef0c2769-9c8f-49fc-b66e-27b8242b004a",
+      "wikidata_anchor": "Q10926",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "alternative rock",
+        "punk"
+      ]
+    },
+    {
+      "route": "stoner rock",
+      "mb_genre": "aa5f0254-403e-496a-a388-c01abf62f39a",
+      "wikidata_anchor": "Q617240",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "hard rock",
+        "heavy metal",
+        "psychedelic rock"
+      ]
+    },
+    {
+      "route": "space rock",
+      "mb_genre": "532dcf83-5641-446d-b007-51292b401650",
+      "wikidata_anchor": "Q236913",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "psychedelic rock"
+      ]
+    },
+    {
+      "route": "doo-wop",
+      "mb_genre": "1696f12e-9f01-4309-be9d-116e31ac65b7",
+      "wikidata_anchor": "Q546359",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rnb"
+      ]
+    },
+    {
+      "route": "arena rock",
+      "mb_genre": "26af3760-750a-4b5e-a699-78c87697585a",
+      "wikidata_anchor": "Q379033",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "traditional country",
+      "mb_genre": "037150a6-d83b-4307-908a-84201867186d",
+      "wikidata_anchor": "Q65943778",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "country"
+      ]
+    },
+    {
+      "route": "underground hip hop",
+      "mb_genre": "03a8749c-93e6-4b71-8204-b33de116d8fd",
+      "wikidata_anchor": "Q965635",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "hip-hop"
+      ]
+    },
+    {
+      "route": "post-bop",
+      "mb_genre": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+      "wikidata_anchor": "Q1092837",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "bebop",
+        "jazz"
+      ]
+    },
+    {
+      "route": "post-grunge",
+      "mb_genre": "bbb1310c-24cb-4fc9-97c4-f93e4549f1e2",
+      "wikidata_anchor": "Q379671",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "alternative rock"
+      ]
+    },
+    {
+      "route": "alternative pop",
+      "mb_genre": "d3ebe947-7c03-43f5-b333-09379881b0f6",
+      "wikidata_anchor": "Q95469495",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "pop"
+      ]
+    },
+    {
+      "route": "instrumental rock",
+      "mb_genre": "6b3903aa-8abe-4645-b363-558483b1586f",
+      "wikidata_anchor": "Q1650296",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "industrial rock",
+      "mb_genre": "ffbc9907-c9be-4ace-876b-b7fd5b9d51f9",
+      "wikidata_anchor": "Q968730",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "ethereal wave",
+      "mb_genre": "348a3ac2-4cad-4c93-8b3d-ec595ba60f80",
+      "wikidata_anchor": "Q284543",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "dark wave",
+        "post-punk"
+      ]
+    },
+    {
+      "route": "big beat",
+      "mb_genre": "aac07ae0-8acf-4249-b5c0-2762b53947a2",
+      "wikidata_anchor": "Q858579",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "breakbeat"
+      ]
+    },
+    {
+      "route": "glam rock",
+      "mb_genre": "54d89e62-5bfb-42bc-a321-9230e6fdcd75",
+      "wikidata_anchor": "Q76092",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rock"
+      ]
+    },
+    {
+      "route": "neo-rockabilly",
+      "mb_genre": "66366e89-590e-424f-b13d-0d0564eb4f27",
+      "wikidata_anchor": "Q65943390",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rockabilly"
+      ]
+    },
+    {
+      "route": "psychobilly",
+      "mb_genre": "8a14f570-7297-438d-996d-8797f9b8cfcc",
+      "wikidata_anchor": "Q13627677",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "rockabilly"
+      ]
+    },
+    {
+      "route": "nu jazz",
+      "mb_genre": "848ecccf-e7fa-4439-a8ab-9dd3c31b4cf6",
+      "wikidata_anchor": "Q1136331",
+      "kind": "genre_or_style",
+      "reviewed_parents": [
+        "jazz"
+      ]
+    }
+  ],
+  "existing_route_repairs": [
+    {
+      "route": "banda",
+      "mb_genre": "f04fc239-2da9-4bf2-82d6-f54137bd80bd",
+      "wikidata_anchor": "Q2812726",
+      "reason": "Banda music is the Mexican Banda style; preserve current route and its editorial parent."
+    }
+  ],
+  "deferred_examples": {
+    "música caipira": "Two different Wikidata entities nominate this route; no broad sertanejo equivalence.",
+    "p-pop": "Pinoy pop has no exact MB anchor; Iranian pop lexical collision is not equivalent.",
+    "classic rock": "Historical/style facet requires separate navigation decision.",
+    "instrumental": "Cross-cutting instrumentation facet.",
+    "non-music": "Exclude from music genre navigation; retain source metadata.",
+    "spoken word": "Non-music/form facet.",
+    "concerto": "Composition form rather than generic genre.",
+    "symphony": "Composition form rather than generic genre.",
+    "big band": "Ensemble/style ambiguity; keep separate review.",
+    "edm": "Broad umbrella overlap; review against electronic and dance.",
+    "avant-garde": "Art music parent maps to classical in existing graph; review the equivalence."
+  }
+}

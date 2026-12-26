@@ -1,0 +1,54 @@
+name: Aria Index — full paged genre membership candidate
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-route-bank.yml','scripts/aria_index_route_bank.py','scripts/test_aria_index_route_bank.py','scripts/aria_index_taxonomy_wave1.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test source scope and negative evidence
+        run: python3 -m unittest discover -s scripts -p test_aria_index_route_bank.py -v
+      - name: Authenticate source snapshot, inference and taxonomy review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/route-bank";mkdir -p "$root/output"
+          get_artifact() {
+            name="$1"; run="$2"; head="$3"; artifact="$4"; checksum="$5"
+            mkdir -p "$root/$name"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$checksum" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$checksum  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          }
+          get_artifact review 51900030744 6c412cc165faa176c18ea4e3bb3d909dc22303cc 17893411692 9658d16ccf9f0ee1956779a98e6f7a00e14079329684731c39044ec512666cdd
+          get_artifact inference 51896974777 a0aef6da6ff235d40d8209ab8c05ea2ddded685c 17892067576 d7096e5830a839c6eccfc0b0df7256230dbe2bee9d16822b29b5805d00b997fb
+          get_artifact mb 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a
+      - name: Materialize fully queryable genre route membership
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/route-bank"
+          python3 scripts/aria_index_route_bank.py --base "$root/mb/aria-index.sqlite" --base-manifest "$root/mb/manifest.json" --inference "$root/inference/artist-inference.sqlite" --inference-manifest "$root/inference/manifest.json" --review "$root/review/review.json" --wave scripts/aria_index_taxonomy_wave1.json --database "$root/output/route-bank.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum route-bank.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-global-genre-route-bank-candidate
+          path: ${{ runner.temp }}/route-bank/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/route-bank"
