@@ -47,6 +47,19 @@ internal object MusicBrainzIndexAndroidRuntime {
         private val credentials by lazy { AriaIndexCredentialVault(app) }
         private val updates by lazy { MusicBrainzIndexUpdateCoordinator(store, pinnedKey) }
 
+        /** Optional pinned development candidate; a normal APK has no pin. */
+        fun preparePagedCandidate(isAuthorized: () -> Boolean): AriaPagedCandidateSession? {
+            if (!isAuthorized()) return null
+            val source = MusicBrainzIndexPackageSource { name -> app.assets.open("aria-paged-candidate/$name") }
+            val pin = readMusicBrainzIndexFile(source, "pin.json", AriaPagedCandidatePin.MAX_PIN)
+                ?.let(AriaPagedCandidatePin::parse) ?: return null
+            val credential = credentials.read() ?: return null
+            fun permitted() = isAuthorized() && credentials.current(credential) &&
+                MusicBrainzIndexAndroidRuntime.current() === this
+            if (!permitted()) return null
+            return AriaPagedCandidateRelease(credential.token, ::permitted).open(pin, pinnedKey)
+        }
+
         /** Local first, then a bounded optional private release check under the same lease. */
         fun prepareManifest(now: Long, maxAge: Long, isAuthorized: () -> Boolean): MusicBrainzVerifiedManifest? {
             fun observe(reason: String, fields: Map<String, String> = emptyMap()) =
