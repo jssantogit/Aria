@@ -1,0 +1,62 @@
+name: Aria Index — Fairygaze Apple Music research
+on:
+  push:
+    branches: [study/fairygaze-applemusic-identity-20261226]
+    paths:
+      - '.github/workflows/aria-fairygaze-apple-audit.yml'
+      - 'scripts/aria_fairygaze_apple_audit.py'
+      - 'scripts/test_aria_fairygaze_apple_audit.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fairygaze-apple-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline schema and identity contract tests
+        run: python3 -m unittest discover -s scripts -p test_aria_fairygaze_apple_audit.py -v
+      - name: Install bounded metadata reader
+        run: python3 -m pip install 'huggingface_hub==0.34.4' 'pyarrow==20.0.0'
+      - name: Authenticate existing MusicBrainz provider evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fairygaze-audit"
+          mkdir -p "$root/input" "$root/output" "$root/cache"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51793589792" | jq -e '.conclusion=="success" and .head_sha=="bcf17005e94785524dcb0fff413d7bc32d9b7ab4"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17852883061" | jq -e '.workflow_run.id==51793589792 and .digest=="sha256:a29e00777e430ba7287fdfa44c773f91c6e44619fc856fa95f71ed81629b8cb4" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17852883061/zip" > "$root/input/hints.zip"
+          echo "a29e00777e430ba7287fdfa44c773f91c6e44619fc856fa95f71ed81629b8cb4  $root/input/hints.zip" | sha256sum --strict -c -
+          unzip -q "$root/input/hints.zip" -d "$root/input"
+      - name: Audit immutable public Apple metadata sample
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fairygaze-audit"
+          python3 scripts/aria_fairygaze_apple_audit.py --baseline "$root/input/provider-hints.json" --cache "$root/cache" --output "$root/output/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="bounded_research_only_not_admitted" and .source_manifest.rows==103788427 and (.sample_parts|length)==8 and .summary.valid>0' "$root/output/report.json" >/dev/null
+          (cd "$root/output"; sha256sum report.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fairygaze-apple-research-report
+          path: ${{ runner.temp }}/fairygaze-audit/output
+          retention-days: 14
+          if-no-files-found: error
+      - name: Clean research scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/fairygaze-audit"
