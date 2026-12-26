@@ -20,4 +20,20 @@ class AriaPagedGenreUiTest{
         assertEquals(2,appendAriaPagedModule(module,route,"tracks",second)!!.rows.size)
         assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
     }
+    @Test fun twentyVisibleItemsWhileTransportRetainsFifty(){
+        val route="genre:11111111-1111-1111-1111-111111111111:tracks"
+        val first=AriaPagedCatalogPage((1..50).map{row(java.util.UUID(0,it.toLong()).toString(),"Index $it")},55,AriaPagedCursor("v",route,1))
+        val m=appendAriaPagedModule(null,route,"tracks",first)!!
+        assertEquals(50,m.rows.size)
+        assertEquals(20,ariaPagedGenreShelves(emptyList(),listOf(m)).single().items.size)
+        val second=m.copy(visibleLimit=ariaAdvanceVisibleLimit(m.visibleLimit))
+        assertEquals(40,ariaPagedGenreShelves(emptyList(),listOf(second)).single().items.size)
+        val tail=AriaPagedCatalogPage((51..55).map{row(java.util.UUID(0,it.toLong()).toString(),"Index $it")},55,null)
+        val end=appendAriaPagedModule(second,route,"tracks",tail)!!.copy(visibleLimit=ariaAdvanceVisibleLimit(second.visibleLimit))
+        assertEquals(55,ariaPagedGenreShelves(emptyList(),listOf(end)).single().items.size)
+        assertFalse(ariaPagedGenreHasMore(emptyList(),end))
+        val native=HomeShelf("Músicas do estilo",(1..80).map{ShelfItem("Native $it","Artist",null,null,"apple_music_web:br:song:$it")},catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)
+        assertTrue(ariaPagedGenreHasMore(listOf(native),end))
+        assertEquals(60,ariaPagedGenreShelves(listOf(native),listOf(end)).single().items.size)
+    }
 }

@@ -135,9 +135,24 @@ internal fun rememberAriaStaticSearchPresentation(viewModel:MainViewModel,query:
     val state=remember(viewModel,query,filter,enabled,policy){AriaStaticSearchState(query,kinds,scope)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,enabled){if(enabled)state.prepare()}
+    var limit by remember(state){mutableIntStateOf(ARIA_VISIBLE_PAGE_SIZE)}
+    val combined=ariaStaticMergeSearch(native,if(enabled)state.rows else emptyList())
+    val rows=(combined as? UiState.Success)?.data
+    val buffered=enabled&&rows!=null&&rows.size>limit
+    val display=if(enabled&&rows!=null)UiState.Success(rows.take(limit))else combined
     return AriaStaticSearchPresentation(
-        ariaStaticMergeSearch(native,if(enabled)state.rows else emptyList()),
-        nativeMore||(enabled&&state.hasMore),nativeLoading||(enabled&&state.loading),
-        {if(nativeMore&&!nativeLoading)viewModel.loadMoreCanonicalSearchResults();if(enabled)state.next()},
+        display,buffered||nativeMore||(enabled&&state.hasMore),nativeLoading||(enabled&&state.loading),
+        {
+            if(enabled){
+                val next=ariaAdvanceVisibleLimit(limit)
+                if(!nativeLoading&&!state.loading){
+                    if((rows?.size?:0)<next){
+                        if(nativeMore)viewModel.loadMoreCanonicalSearchResults()
+                        state.next()
+                    }
+                    limit=next
+                }
+            }else if(nativeMore&&!nativeLoading)viewModel.loadMoreCanonicalSearchResults()
+        },
     )
 }

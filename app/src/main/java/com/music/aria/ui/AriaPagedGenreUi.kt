@@ -19,6 +19,7 @@ import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ARIA_PAGED_MODULE_PREFIX="aria-paged:"
+internal const val ARIA_VISIBLE_PAGE_SIZE=20
 private data class PagedGenreKind(val kind:String,val role:CatalogShelfRole,val title:String,val aliases:Set<CatalogShelfRole>)
 private val pagedKinds=listOf(
     PagedGenreKind("tracks",CatalogShelfRole.GENRE_STYLE_SONGS,"Músicas do estilo",setOf(CatalogShelfRole.GENRE_STYLE_SONGS)),
@@ -56,7 +57,8 @@ internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,
 )
 internal data class AriaPagedGenreModule(
-    val route:String,val kind:String,val rows:List<CanonicalCatalogSearchRow>,val next:AriaPagedCursor?,val total:Int
+    val route:String,val kind:String,val rows:List<CanonicalCatalogSearchRow>,val next:AriaPagedCursor?,val total:Int,
+    val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE
 )
 internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,kind:String,page:AriaPagedCatalogPage):AriaPagedGenreModule?{
     if(existing!=null&&(existing.route!=route||existing.total!=page.total))return null
@@ -64,9 +66,16 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
     val merged=existing?.rows.orEmpty()+rows
     if(merged.distinctBy{it.musicBrainzId}.size!=merged.size||merged.size>page.total)return null
     if(page.next==null&&merged.size!=page.total)return null
-    return AriaPagedGenreModule(route,kind,merged,page.next,page.total)
+    return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE)
 }
-/** App pages augment the current editorial provider, not replace authorization or playback. */
+/** The signed block remains 50 items; a visible continuation releases 20.
+ * Native provider cards are retained in the same combined buffer. */
+private fun ariaMergedGenreCards(old:HomeShelf?,module:AriaPagedGenreModule):List<ShelfItem>{
+    val indexCards=module.rows.map(::ariaPagedShelfCard)
+    val native=old?.items.orEmpty()
+    return (native.take(5)+indexCards.take(5)+native.drop(5)+indexCards.drop(5))
+        .distinctBy{it.browseId?:it.videoId?:it.title+"\u0000"+it.subtitle}
+}
 internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<HomeShelf>{
     val result=base.toMutableList()
     for(module in modules){
@@ -74,22 +83,19 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
         val spec=pagedKinds.singleOrNull{it.kind==module.kind}?:continue
         val existing=result.indexOfFirst{it.catalogRole in spec.aliases}
         val marker=ARIA_PAGED_MODULE_PREFIX+module.route
-        val indexCards=module.rows.map(::ariaPagedShelfCard)
-        if(existing<0){
-            result+=HomeShelf(spec.title,indexCards,moreBrowseId=marker,catalogRole=spec.role)
-        }else{
-            val old=result[existing]
-            // Keep native current material and put precomputed results in the
-            // same shelf, with a small balanced preview. Remaining native rows
-            // are preserved; only exact browse IDs are deduplicated.
-            val seed=old.items.take(5)
-            val combined=(seed+indexCards.take(5)+old.items.drop(5)+indexCards.drop(5))
-                .distinctBy{it.browseId?:it.videoId?:it.title+"\u0000"+it.subtitle}
-            result[existing]=old.copy(items=combined,moreBrowseId=marker)
-        }
+        val old=result.getOrNull(existing)
+        val visible=ariaMergedGenreCards(old,module).take(module.visibleLimit)
+        if(old==null)result+=HomeShelf(spec.title,visible,moreBrowseId=marker,catalogRole=spec.role)
+        else result[existing]=old.copy(items=visible,moreBrowseId=marker)
     }
     return result
 }
+internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreModule):Boolean{
+    val spec=pagedKinds.singleOrNull{it.kind==module.kind}?:return false
+    val old=base.firstOrNull{it.catalogRole in spec.aliases}
+    return module.next!=null||ariaMergedGenreCards(old,module).size>module.visibleLimit
+}
+internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
     private var session:AriaGenrePageSession?=null
@@ -122,7 +128,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val shelves=(base.state as? UiState.Success)?.data.orEmpty()
         return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,modules)))
     }
-    val pagingKeys:Set<String> get()=if(current())modules.filter{it.next!=null}.mapTo(mutableSetOf()){ARIA_PAGED_MODULE_PREFIX+it.route}else emptySet()
+    fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(current())modules.filter{ariaPagedGenreHasMore((base.state as? UiState.Success)?.data.orEmpty(),it)}.mapTo(mutableSetOf()){ARIA_PAGED_MODULE_PREFIX+it.route}else emptySet()
     fun row(card:ShelfItem,visibleTag:String):CanonicalCatalogSearchRow? {
         if(visibleTag!=tag||!current())return null
         return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
@@ -133,7 +139,12 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         if(!current()||!marker.startsWith(ARIA_PAGED_MODULE_PREFIX))return
         val route=marker.removePrefix(ARIA_PAGED_MODULE_PREFIX)
         val old=modules.firstOrNull{it.route==route}?:return
-        val next=old.next?:return
+        val limit=ariaAdvanceVisibleLimit(old.visibleLimit)
+        val next=old.next
+        if(next==null||old.rows.size>=limit){
+            modules=modules.map{if(it.route==route)old.copy(visibleLimit=limit)else it}
+            return
+        }
         if(!busy.add(route))return
         val owner=session?:run{busy.remove(route);return}
         scope.launch{
@@ -141,7 +152,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 val page=withContext(Dispatchers.IO){owner.page(route,next)}?:return@launch
                 if(!current()||session!==owner||modules.firstOrNull{it.route==route}!=old)return@launch
                 val m=appendAriaPagedModule(old,route,old.kind,page)?:return@launch
-                modules=modules.map{if(it.route==route)m else it}
+                modules=modules.map{if(it.route==route)m.copy(visibleLimit=limit) else it}
             }finally{busy.remove(route)}
         }
     }

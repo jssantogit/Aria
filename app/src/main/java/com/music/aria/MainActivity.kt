@@ -5775,7 +5775,7 @@ private fun AriaApp(
                                 genrePagingHasMore && activeCanonicalGenre?.tag == visibleGenre.tag
                             ) ({ loadNextVerifiedGenrePage(visibleGenre.tag) })
                             else null,
-                            indexedPagingKeys = pagedGenre.pagingKeys,
+                            indexedPagingKeys = pagedGenre.pagingKeys(canonicalGenreSourceDisplay),
                             onIndexedPage = pagedGenre::loadNext,
                             modulePagingRoles = if (genreAmsOwnsReleases &&
                                 activeCanonicalGenre?.tag == visibleGenre.tag)

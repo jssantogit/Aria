@@ -77,6 +77,8 @@ internal fun catalogExpansionUsesList(role: CatalogShelfRole?, size: Int): Boole
         else -> false
     }
 
+internal fun catalogIndexedShelfAtEnd(total:Int,last:Int,scrolling:Boolean):Boolean = scrolling&&total>0&&last>=total-1
+
 @Composable
 internal fun CatalogExpandedShelfPage(
     shelf: HomeShelf,
@@ -89,6 +91,7 @@ internal fun CatalogExpandedShelfPage(
     onLoadMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val indexed = shelf.moreBrowseId?.startsWith("aria-paged:")==true
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
     CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
@@ -99,7 +102,8 @@ internal fun CatalogExpandedShelfPage(
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo
-                    catalogShelfNearEnd(info.totalItemsCount,
+                    if(indexed) catalogIndexedShelfAtEnd(info.totalItemsCount,info.visibleItemsInfo.lastOrNull()?.index?:-1,state.isScrollInProgress)
+                    else catalogShelfNearEnd(info.totalItemsCount,
                         info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
                 }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
             }
@@ -130,7 +134,8 @@ internal fun CatalogExpandedShelfPage(
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo
-                    catalogShelfNearEnd(info.totalItemsCount,
+                    if(indexed) catalogIndexedShelfAtEnd(info.totalItemsCount,info.visibleItemsInfo.lastOrNull()?.index?:-1,state.isScrollInProgress)
+                    else catalogShelfNearEnd(info.totalItemsCount,
                         info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
                 }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
             }
