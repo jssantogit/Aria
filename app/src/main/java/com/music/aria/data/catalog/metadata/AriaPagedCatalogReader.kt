@@ -72,6 +72,10 @@ internal class AriaPagedCatalogReader private constructor(
                 ?.takeIf{authorized()}
         }catch(_:Exception){null}
     }
+    /** Random access is bound to this verified root, never a caller-provided generation. */
+    fun pageAt(route:String,number:Int):AriaPagedCatalogPage? =
+        if(schema!=2||number<0)null else if(number==0)page(route) else page(route,AriaPagedCursor(cursorGeneration,route,number))
+    fun cursorBinding():String=cursorGeneration
     /** Missing route is an empty page; malformed/unavailable data is null. */
     fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage? {
       return try{
@@ -174,7 +178,14 @@ internal class AriaPagedCatalogReader private constructor(
         val rows=payload.arr("rows")?.map{it as? JsonObject?:return null}?:return null
         if(rows.size!=minOf(PAGE.toLong(),total.toLong()-n.toLong()*PAGE).toInt())return null
         val identities=rows.map{it.obj("identity")?:return null}
-        if(identities.any{it.txt("namespace").isNullOrBlank()}||identities.distinct().size!=rows.size||!authorized())return null
+        if(identities.any{it.txt("namespace").isNullOrBlank()}||!authorized())return null
+        if(route.startsWith("lookup/")){
+            // One source identity may appear under multiple normalized titles.
+            // Duplicates within the same normalized key remain invalid.
+            val keys=rows.map{it.txt("key")?.takeIf{v->v.isNotEmpty()}?:return null}
+            if(keys.zipWithNext().any{(a,b)->ariaCompareUtf8(a,b)>0}||
+                keys.zip(identities).distinct().size!=rows.size)return null
+        }else if(identities.distinct().size!=rows.size)return null
         return AriaPagedCatalogPage(rows,total,if(n+1L<count)AriaPagedCursor(cursorGeneration,route,n+1)else null)
     }
 

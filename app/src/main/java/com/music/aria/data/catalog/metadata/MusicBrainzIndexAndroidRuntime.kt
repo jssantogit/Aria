@@ -52,7 +52,8 @@ internal object MusicBrainzIndexAndroidRuntime {
             override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Pair<ByteArray,ByteArray>>?)=size>8
         }
         /** Refresh on entry after daily cooldown. Old signed generation remains authoritative on failure. */
-        fun prepareStaticGenre(isAuthorized:()->Boolean):AriaGenrePageSession? {
+        private data class StaticPrepared(val channel:AriaStaticChannel,val open:(String)->AriaPagedCatalogReader?,val permitted:()->Boolean)
+        private fun prepareStatic(isAuthorized:()->Boolean):StaticPrepared? {
             val credential=credentials.read()?:return null
             fun permitted()=isAuthorized()&&credentials.current(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
             if(!permitted())return null
@@ -74,7 +75,18 @@ internal object MusicBrainzIndexAndroidRuntime {
             val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),credential.revision,::permitted,
                 discover={AriaIndexReleaseClient(credential.token,::permitted).staticChannelEnvelope()},
                 preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}})?:return null
-            val reader=open(channel,"genre")?:return null
+            return StaticPrepared(channel,{family->open(channel,family)},::permitted)
+        }
+        fun prepareStaticMetadata(isAuthorized:()->Boolean):AriaStaticMetadataSession? {
+            val p=prepareStatic(isAuthorized)?:return null
+            return AriaStaticMetadataSession(p.channel.generation,p.open("catalog")?.access()?:return null,
+                p.open("entities")?.access()?:return null,p.open("lookup")?.access()?:return null,p.permitted).takeIf{it.isCurrent()}
+        }
+        fun prepareStaticGenre(isAuthorized:()->Boolean):AriaGenrePageSession? {
+            val p=prepareStatic(isAuthorized)?:return null
+            val channel=p.channel
+            val reader=p.open("genre")?:return null
+            val permitted=p.permitted
             return object:AriaGenrePageSession{
                 override fun isCurrent()=permitted()
                 override fun route(nativeId:String?,exactLabel:String?,kind:String):String?{
