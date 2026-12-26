@@ -5790,7 +5790,9 @@ private fun AriaApp(
                             isPlaying = player.isPlaying,
                         )
                         }
-                        TAB_SEARCH -> SearchScreen(
+                        TAB_SEARCH -> {
+                          val staticSearch = com.music.aria.ui.rememberAriaStaticSearchPresentation(viewModel,query,filter,detail==null && searchSource==SearchSource.CANONICAL)
+                          SearchScreen(
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
                             filter = filter,
@@ -5983,7 +5985,7 @@ private fun AriaApp(
                             libraryResults = libraryResults,
                             searchingAddons = searchSource == SearchSource.ADDONS,
                             searchingCanonical = searchSource == SearchSource.CANONICAL,
-                            canonicalResults = viewModel.canonicalResults.collectAsStateWithLifecycle().value,
+                            canonicalResults = staticSearch.results,
                             catalogSearchMusicBrainzVisible =
                                 viewModel.catalogSearchMusicBrainzVisible.collectAsStateWithLifecycle().value,
                             appleResults = nativeAppleSearch.albums,
@@ -6098,9 +6100,9 @@ private fun AriaApp(
                             onCanonicalBack = viewModel::backCanonicalCatalogEntry,
                             onCanonicalLoadMore = viewModel::loadMoreCanonicalDetail,
                             canonicalLoadingMore = viewModel.canonicalLoadingMore.collectAsStateWithLifecycle().value,
-                            onCanonicalSearchLoadMore = viewModel::loadMoreCanonicalSearchResults,
-                            canonicalSearchHasMore = viewModel.canonicalSearchHasMore.collectAsStateWithLifecycle().value,
-                            canonicalSearchLoadingMore = viewModel.canonicalSearchLoadingMore.collectAsStateWithLifecycle().value,
+                            onCanonicalSearchLoadMore = staticSearch.loadMore,
+                            canonicalSearchHasMore = staticSearch.hasMore,
+                            canonicalSearchLoadingMore = staticSearch.loading,
                             onCanonicalPlay = { mbid ->
                                 if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.PLAY_NOW))
                                     Toast.makeText(context, "Faixa indisponível ou resultado desatualizado.",
@@ -6168,6 +6170,7 @@ private fun AriaApp(
                                 )
                             },
                         )
+                        }
                         else -> LibraryScreen(
                             signedIn = signedIn,
                             state = libraryState,
