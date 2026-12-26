@@ -1,0 +1,9 @@
+# Fairygaze Apple Music — isolated evidence study
+
+This branch is based on c42c931558814be58f6f54ceddbd66ef8bf04a5a, the current source-index implementation at the start of the study. It does not change application, signed catalog, provider privileges or publication.
+
+**Source:** https://huggingface.co/datasets/fairygaze/music/tree/06856d4d785dce8b029551bcca4839ee1e4d0ccc/applemusic. Public manifest declares exactly 103,788,427 rows across 208 parts; listing is about 6.52 GB. Source card does not establish provenance or reuse rights; this is a bounded metadata-only feasibility audit, not ingestion authorization.
+
+CI pins the source revision, enumerates Parquet files and size, authenticates existing MusicBrainz review-candidate provider-hints artifact (51793589792, 17852883061). Reads 8 evenly-spaced parts (512 MiB cap), every 20th row, validates declared lengths and LFS hashes when exposed, compares track/album URL IDs and storefront, missing metadata, duplicates/conflicts, actual artist key namespace and numeric ID claims. Compares exact song IDs with existing MB direct links and exact normalized credit/title/duration (2 seconds) with previously unlinked candidates. Sample-only uniqueness is not global proof; name-keyed artist is NOT an Apple artist ID. No AMS calls, no source music/audio, no source records or candidate crosswalk in artifact. Only aggregate report and per-file receipts. No output used in production until source license and canonical identity are verified. No assumption of ISRC or UPC in Fairygaze schema.
+
+A Green run means the bounded research audit completed, not that the catalog is admitted. A potential second stage, conditional on rights and evidence, would use independently verified exact AMS song IDs, ISRC and official edition evidence to disambiguate candidate mappings and compare coverage of the full corpus.
