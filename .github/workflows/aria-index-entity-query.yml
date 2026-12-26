@@ -1,0 +1,19 @@
+name: Aria Index — entity query contract
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-entity-query.yml','scripts/aria_index_entity_query.py','scripts/test_aria_index_entity_query.py']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test full artist discography pages, native edition positions and exact UUID linkage
+        run: python3 -m unittest discover -s scripts -p test_aria_index_entity_query.py -v
