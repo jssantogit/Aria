@@ -37,8 +37,8 @@ jobs:
           GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
-          run=51888014243
-          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e '.head_sha=="6b330fe6a5754db11d5893ad55eb647256c38378" and .status=="completed"' >/dev/null
+          run=51893242883
+          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e '.head_sha=="959c7da6d455172a224eccb4c3267176b555edcf" and .status=="completed"' >/dev/null
           count=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" | jq --arg name "aria-ab-rollup-$GROUP" '[.artifacts[]|select(.name==$name and .expired==false)]|length')
           test "$count" -le 1
           echo "found=$count" >> "$GITHUB_OUTPUT"
@@ -46,7 +46,7 @@ jobs:
         if: steps.reuse.outputs.found == '1'
         with:
           name: aria-ab-rollup-${{ matrix.group }}
-          run-id: 51888014243
+          run-id: 51893242883
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/ab-full/output
       - name: Roll up five official archives, retain measured disagreement

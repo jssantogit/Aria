@@ -36,7 +36,7 @@ AB_DUP_SCHEMA="""CREATE TABLE ab_duplicate_variant(mbid BLOB NOT NULL,ordinal IN
 def ab_scan(stream,db,audit_duplicates=False):
     db.executescript(AB_SCHEMA)
     if audit_duplicates:db.executescript(AB_DUP_SCHEMA)
-    counts=collections.Counter();batch=[];notices=collections.Counter()
+    counts=collections.Counter(duplicate_submission_keys=0);batch=[];notices=collections.Counter()
     def note(reason,member):
         counts[reason]+=1
         if notices[reason]<5:print("ARIA_ACOUSTIC_ARCHIVE_MEMBER",reason,repr(member.name[:200]),member.size,repr(member.type),flush=True)

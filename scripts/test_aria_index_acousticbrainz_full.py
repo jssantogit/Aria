@@ -39,3 +39,16 @@ class FullRollupTest(unittest.TestCase):
         self.assertEqual(json.loads(merged[1]),[0,1]);self.assertEqual(merged[2],0)
         self.assertEqual(counts["crosspart_duplicate_occurrences"],2)
         self.assertEqual(out.execute("SELECT COUNT(*) FROM ab_crosspart_quarantine").fetchone()[0],2)
+
+    def test_no_duplicates_produces_explicit_zero_accounting(self):
+        stream=io.BytesIO()
+        with tarfile.open(fileobj=stream,mode="w") as tar:
+            raw=b'{}'
+            member=tarfile.TarInfo("highlevel/0b3a44d4-0ccd-49dc-a9a9-cc97a2eeb1bc-0.json");member.size=len(raw)
+            tar.addfile(member,io.BytesIO(raw))
+        stream.seek(0)
+        raw=sqlite3.connect(":memory:")
+        counts=ab_scan(stream,raw,audit_duplicates=True)
+        self.assertEqual(counts["duplicate_submission_keys"],0)
+        self.assertEqual(counts["duplicate_conflicting_keys"],0)
+        self.assertEqual(counts["stored_submission_keys"],1)

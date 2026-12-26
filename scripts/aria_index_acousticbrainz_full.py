@@ -92,9 +92,9 @@ def part(a):
             counts=collections.Counter()
             for row in iterrows(out):stats_row(counts,row)
             require(counts["submissions"]==raw_counts["stored_submission_keys"] and counts["distinct_recording_mbids"]==raw_counts["distinct_recording_mbids"] and counts["with_selected_models"]==raw.execute("SELECT COUNT(*) FROM ab_model_evidence WHERE models!='{}'").fetchone()[0],"part accounting")
-            require(counts["submissions"]+raw_counts["duplicate_submission_keys"]==raw_counts["submissions"],"part raw accounting")
+            require(counts["submissions"]+raw_counts.get("duplicate_submission_keys",0)==raw_counts["submissions"],"part raw accounting")
             counts["raw_submission_occurrences"]=raw_counts["submissions"]
-            counts["within_part_duplicate_occurrences"]=raw_counts["duplicate_submission_keys"]
+            counts["within_part_duplicate_occurrences"]=raw_counts.get("duplicate_submission_keys",0)
             counts["within_part_conflicting_keys"]=raw_counts["duplicate_conflicting_keys"]
             require(out.execute("PRAGMA quick_check").fetchone()==("ok",),"part integrity")
     a.scratch.unlink()
@@ -117,7 +117,7 @@ def combine(a):
                 if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ab_archive_duplicate'").fetchone():
                     out.executemany("INSERT INTO ab_archive_duplicate VALUES(?,?,?,?,?,?)",d.execute("SELECT part,mbid,ordinal,models,version,occurrences FROM ab_archive_duplicate"))
                 else:
-                    require(parts[i]["raw_counts"]["duplicate_submission_keys"]==0,"legacy duplicate provenance missing")
+                    require(parts[i]["raw_counts"].get("duplicate_submission_keys",0)==0,"legacy duplicate provenance missing")
             def indexed(i,d):
                 for row in iterrows(d):yield i,row
             rows=heapq.merge(*(indexed(i,d) for i,d in enumerate(dbs)),key=lambda r:r[1][0])
@@ -128,7 +128,7 @@ def combine(a):
                 if counts["distinct_recording_mbids"]%500000==0:out.commit();print("ARIA_ACOUSTICBRAINZ_MERGE_PROGRESS",counts["distinct_recording_mbids"],flush=True)
             out.executemany("INSERT INTO ab_model_rollup VALUES(?,?,?,?,?,?)",batch);out.commit()
             counts["raw_submission_occurrences"]=sum(p["raw_counts"]["submissions"] for p in parts)
-            counts["within_part_duplicate_occurrences"]=sum(p["raw_counts"]["duplicate_submission_keys"] for p in parts)
+            counts["within_part_duplicate_occurrences"]=sum(p["raw_counts"].get("duplicate_submission_keys",0) for p in parts)
             counts["within_part_conflicting_keys"]=sum(p["raw_counts"].get("duplicate_conflicting_keys",0) for p in parts)
             require(counts["raw_submission_occurrences"]==29460584,"published raw submission accounting")
             require(counts["submissions"]+counts["crosspart_duplicate_occurrences"]==sum(p["counts"]["submissions"] for p in parts),"cross-part unique accounting")
