@@ -7,9 +7,11 @@ import java.io.File
 /** Small signed channel receipt stored independently of APK assets and credentials. */
 internal class AriaStaticChannelAndroidStore(context:Context):AriaStaticChannelStore {
     private val directory=File(context.applicationContext.noBackupFilesDir,"aria-static-channel")
-    private val file=AtomicFile(File(directory,"channel.json"))
+    private val base=File(directory,"channel.json")
+    private val file=AtomicFile(base)
     override fun read():ByteArray? {
-        if(!file.exists())return null
+        // AtomicFile has no exists() in our Android SDK. A recovery backup must still be read.
+        if(!base.exists()&&!File(base.path+".bak").exists()&&!File(base.path+".new").exists())return null
         return file.openRead().use{input->
             val out=java.io.ByteArrayOutputStream()
             val buffer=ByteArray(8192)
