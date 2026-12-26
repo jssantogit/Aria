@@ -1,0 +1,53 @@
+name: Aria Index — inherited specialist and taxonomy corpus proof
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-source-facet-pilot.yml','scripts/aria_index_source_facet_pilot.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate entity and taxonomy contracts
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_index_entity_query.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_source_evidence_query.py -v
+          python3 -m unittest discover -s scripts -p test_aria_index_taxonomy_facets.py -v
+      - name: Authenticate original MusicBrainz layer, route bank, taxonomy graph and nine-component proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-facet-pilot";mkdir -p "$root/output"
+          for spec in 'base 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a' 'bank 51900355690 33b9328668908b93ece2f254e5481efe5e79cd14 17893976369 60e26c52799d060647dfc592cce393e5c5c1243f466e28f95a4f8c2d6b78989a' 'graph 51894477232 347244631d0da106d012c85faf1da8a3dac85b67 17891880284 339dfe82a833cb11dacdb691372db2da44cf5f1685fc59bd066a7f6c95753024' 'prior 51909735050 9cf700905ea3177959d8cfa21c43e95f6466b01d 17898402221 a749b158a14cd91b7033dd150b6956a48454790b892f57e0f55426e7298dc3a4'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Query retained source inventory, artist discography and taxonomy facets
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-facet-pilot"
+          python3 scripts/aria_index_source_facet_pilot.py --root "$root" --prior-proof "$root/prior/query-proof.json" --report "$root/output/pilot.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum pilot.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-and-taxonomy-corpus-pilot
+          path: ${{ runner.temp }}/source-facet-pilot/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/source-facet-pilot"

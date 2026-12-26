@@ -33,17 +33,18 @@ def full_pages(fetch,expected,n=10):
     return rows,{"rows":len(rows),"pages":pages,"exhausted":True}
 
 def prove_artist(db,m):
-    a=db.execute("""SELECT a.mbid,a.name FROM bank.route_artist x JOIN base.disc_artist a ON a.id=x.artist
+    candidates=db.execute("""SELECT a.mbid,a.name FROM bank.route_artist x JOIN base.disc_artist a ON a.id=x.artist
       WHERE x.route='progressive metal' AND lower(a.name) IN ('haken','opeth','dream theater')
-      ORDER BY CASE lower(a.name) WHEN 'haken' THEN 0 WHEN 'opeth' THEN 1 ELSE 2 END,x.direct_votes DESC,a.id LIMIT 1""").fetchone()
-    require(a is not None,"artist control absent")
-    sub=subject("musicbrainz_artist",a["mbid"]);params=(a["mbid"],)
+      ORDER BY CASE lower(a.name) WHEN 'haken' THEN 0 WHEN 'opeth' THEN 1 ELSE 2 END,x.direct_votes DESC,a.id""").fetchall()
     q={
       "artist_recordings":"""SELECT COUNT(DISTINCT r.id) FROM base.disc_artist a JOIN base.disc_credit_artist ca ON ca.artist=a.id
         JOIN base.disc_recording r ON r.credit_id=ca.credit WHERE a.mbid=? AND r.is_video=0""",
       "artist_release_groups":"""SELECT COUNT(DISTINCT g.id) FROM base.disc_artist a JOIN base.disc_credit_artist ca ON ca.artist=a.id
         JOIN base.disc_group g ON g.credit_id=ca.credit WHERE a.mbid=?""",
     }
+    a=next((x for x in candidates if all(scalar(db,sql,(x["mbid"],))>10 for sql in q.values())),None)
+    require(a is not None,"no real artist control with multiple pages")
+    sub=subject("musicbrainz_artist",a["mbid"]);params=(a["mbid"],)
     counts={}
     for section,sql in q.items():
         n=scalar(db,sql,params);require(n>10,"insufficient artist control")
