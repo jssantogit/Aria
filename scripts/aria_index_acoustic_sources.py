@@ -34,23 +34,58 @@ def ab_record(path,doc):
     return guid(hit[1]),int(hit[2]),json.dumps(models,sort_keys=True,separators=(",",":")),json.dumps(version,sort_keys=True,separators=(",",":"))
 def ab_scan(stream,db):
     db.executescript(AB_SCHEMA)
-    counts=collections.Counter();batch=[]
+    counts=collections.Counter();batch=[];notices=collections.Counter()
+    def note(reason,member):
+        counts[reason]+=1
+        if notices[reason]<5:print("ARIA_ACOUSTIC_ARCHIVE_MEMBER",reason,repr(member.name[:200]),member.size,repr(member.type),flush=True)
+        notices[reason]+=1
+    def flush():
+        if not batch:return
+        before=db.total_changes
+        db.executemany("INSERT OR IGNORE INTO ab_model_evidence VALUES(?,?,?,?)",batch)
+        counts["duplicate_submission_keys"]+=len(batch)-(db.total_changes-before)
+        batch.clear();db.commit()
     with tarfile.open(fileobj=stream,mode="r|") as tar:
         for m in tar:
             if m.isdir():continue
-            require(m.isfile() and m.name.endswith(".json") and 0<m.size<=2*1024*1024,"unexpected metadata archive member")
-            f=tar.extractfile(m);require(f is not None,"missing metadata")
+            counts["non_directory_members"]+=1
+            # Some published archives include ancillary files or empty analysis
+            # records. Identify only canonical recording+ordinal basenames.
+            basename=m.name.rsplit("/",1)[-1]
+            hit=re.fullmatch(r"([0-9a-f-]{36})-([0-9]+)\.json",basename)
+            if hit is None or guid(hit[1]) is None or len(hit[2])>=10:
+                note("ancillary_or_unrecognized_members",m);continue
             if not counts["submissions"]:print("ARIA_ACOUSTIC_ARCHIVE_FIRST_MEMBER",m.name,flush=True)
-            row=ab_record(m.name,json.load(f))
+            if not m.isfile():
+                note("non_regular_submission_members",m);doc=None
+            elif m.size==0:
+                note("empty_submission_members",m);doc=None
+            elif m.size>16*1024*1024:
+                note("oversized_submission_members",m);doc=None
+            else:
+                f=tar.extractfile(m);require(f is not None,"missing metadata")
+                try:doc=json.load(f)
+                except (ValueError,UnicodeError):
+                    note("invalid_json_submission_members",m);doc=None
+                if doc is not None and not isinstance(doc,dict):
+                    note("invalid_document_submission_members",m);doc=None
+                if isinstance(doc,dict) and doc.get("highlevel") is not None and not isinstance(doc["highlevel"],dict):
+                    note("invalid_highlevel_submission_members",m);doc=dict(doc,highlevel=None)
+            # Keep the identity and ordinal even if the analysis is absent;
+            # these rows provide no model evidence, and are counted explicitly.
+            row=ab_record(m.name,doc)
             counts["submissions"]+=1
             data=json.loads(row[2]);counts["with_selected_models"]+=bool(data)
             counts["without_selected_models"]+=not bool(data)
             counts["without_version_metadata"]+=not bool(json.loads(row[3]))
             for key in data:counts["model:"+key]+=1
             batch.append(row)
-            if len(batch)>=5000:db.executemany("INSERT INTO ab_model_evidence VALUES(?,?,?,?)",batch);batch.clear();db.commit()
-    db.executemany("INSERT INTO ab_model_evidence VALUES(?,?,?,?)",batch);db.commit()
+            if len(batch)>=5000:flush()
+    flush()
+    counts["stored_submission_keys"]=db.execute("SELECT COUNT(*) FROM ab_model_evidence").fetchone()[0]
     counts["distinct_recording_mbids"]=db.execute("SELECT COUNT(DISTINCT mbid) FROM ab_model_evidence").fetchone()[0]
+    require(counts["stored_submission_keys"]+counts["duplicate_submission_keys"]==counts["submissions"],"submission accounting")
+    print("ARIA_ACOUSTIC_ARCHIVE_ACCOUNTING",json.dumps(dict(counts),sort_keys=True),flush=True)
     return dict(counts)
 def pos(v):
     return v if isinstance(v,int) and not isinstance(v,bool) and 0<v<=2**63-1 else None

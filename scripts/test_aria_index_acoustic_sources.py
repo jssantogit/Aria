@@ -20,9 +20,15 @@ class AcousticSourcesTest(unittest.TestCase):
             for ordinal in (0,1):
                 body=json.dumps(doc).encode();member=tarfile.TarInfo(f"highlevel/0b/3/{MBID}-{ordinal}.json");member.size=len(body)
                 tar.addfile(member,io.BytesIO(body))
+            readme=tarfile.TarInfo("README.txt");readme.size=3;tar.addfile(readme,io.BytesIO(b"abc"))
+            empty=tarfile.TarInfo(f"highlevel/0b/3/{MBID}-2.json");empty.size=0;tar.addfile(empty,io.BytesIO(b""))
         stream.seek(0);db=sqlite3.connect(":memory:")
-        self.assertEqual(ab_scan(stream,db)["distinct_recording_mbids"],1)
-        self.assertEqual(db.execute("SELECT COUNT(*) FROM ab_model_evidence").fetchone(),(2,))
+        stats=ab_scan(stream,db)
+        self.assertEqual(stats["distinct_recording_mbids"],1)
+        self.assertEqual(stats["empty_submission_members"],1)
+        self.assertEqual(stats["ancillary_or_unrecognized_members"],1)
+        self.assertEqual(stats["without_selected_models"],1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ab_model_evidence").fetchone(),(3,))
     def test_disabled_and_duplicates_retained(self):
         with tempfile.TemporaryDirectory() as tmp:
             file=Path(tmp)/"mapping.gz";db=sqlite3.connect(":memory:");db.executescript(AC_SCHEMA)
