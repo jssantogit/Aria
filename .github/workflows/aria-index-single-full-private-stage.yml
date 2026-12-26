@@ -1,0 +1,63 @@
+name: Aria Index — preserve complete unified discography DB in private split assets
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-single-full-private-stage.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-single-full-db-private-stage
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Authenticate completed database step and exact immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-single-full-stage"
+          mkdir -p "$root/parts"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51873350711" | jq -e '.head_sha=="693dc7063518f66bb4acda0f25a98111ad89f64d"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51873350711/attempts/1/jobs" | jq -e '[.jobs[].steps[]|select(.name=="Materialize one database with artist inference" and .conclusion=="success")]|length==1' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17882493429" | jq -e '.workflow_run.id==51873350711 and .name=="aria-index-single-full-discographies-candidate" and .digest=="sha256:6f5a6acf0e3cf4498def2020a488733769c63fb5530016e63ce382da882637b7" and .size_in_bytes==3032875772 and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17882493429/zip" > "$root/unified.zip"
+          echo "6f5a6acf0e3cf4498def2020a488733769c63fb5530016e63ce382da882637b7  $root/unified.zip" | sha256sum --strict -c -
+          unzip -p "$root/unified.zip" manifest.json > "$root/parts/manifest.json"
+          jq -e '.scope=="expanded_unified_discographies_offline_candidate_not_production" and .counts.distinct_recordings_combined==20669012 and .counts.distinct_release_groups_combined==1937012 and .inference.counts.artists_with_inferred_genres==46687 and .counts.recording_genre_pairs_unchanged==3496992' "$root/parts/manifest.json" >/dev/null
+          expected="$(jq -r .database_sha256 "$root/parts/manifest.json")"
+          actual="$(unzip -p "$root/unified.zip" aria-index.sqlite | sha256sum | cut -d' ' -f1)"
+          test "$expected" = "$actual"
+          split -b 1500000000 -d -a 3 "$root/unified.zip" "$root/parts/unified.zip.part-"
+          (cat "$root/parts"/unified.zip.part-* | sha256sum | cut -d' ' -f1) | grep -Fx '6f5a6acf0e3cf4498def2020a488733769c63fb5530016e63ce382da882637b7'
+          rm "$root/unified.zip"
+          printf '%s\n' '{"schema":1,"source_run":51873350711,"source_artifact":17882493429,"source_head":"693dc7063518f66bb4acda0f25a98111ad89f64d","zip_sha256":"6f5a6acf0e3cf4498def2020a488733769c63fb5530016e63ce382da882637b7","zip_bytes":3032875772,"part_size":1500000000}' > "$root/parts/provenance.json"
+          (cd "$root/parts"; sha256sum unified.zip.part-* manifest.json provenance.json > SHA256SUMS)
+      - name: Stage split archive privately and verify readback without changing latest
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo=jssantogit/Aria-Index
+          root="$RUNNER_TEMP/aria-single-full-stage"
+          tag=aria-single-full-discographies-20261225-6f5a6acf0e3c
+          gh api "repos/$repo" | jq -e '.private==true and .full_name=="jssantogit/Aria-Index"' >/dev/null
+          before="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          [[ "$before" =~ ^musicbrainz-[0-9]+$ ]]
+          gh release list --repo "$repo" --limit 100 --json tagName | jq -e --arg tag "$tag" 'all(.[]; .tagName!=$tag)' >/dev/null
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes 'Private unified full discographies with artist inference. Not production or latest. Concatenate unified.zip.part-* in numeric order; verify SHA256SUMS and provenance. Metadata only; no media or playback guarantee. MusicBrainz CC0 core, CC BY-NC-SA 3.0 derived, Wikidata CC0, source attribution in manifest.'
+          gh release upload "$tag" --repo "$repo" "$root/parts"/unified.zip.part-* "$root/parts/manifest.json" "$root/parts/provenance.json" "$root/parts/SHA256SUMS"
+          gh release view "$tag" --repo "$repo" --json isDraft,tagName,url,assets | tee "$root/draft.json" | jq -e --arg tag "$tag" '.isDraft==true and .tagName==$tag and (.assets|length)==6' >/dev/null
+          mkdir "$root/readback"
+          gh release download "$tag" --repo "$repo" --dir "$root/readback"
+          cmp "$root/parts/SHA256SUMS" "$root/readback/SHA256SUMS"
+          (cd "$root/readback"; sha256sum --strict -c SHA256SUMS)
+          (cat "$root/readback"/unified.zip.part-* | sha256sum | cut -d' ' -f1) | grep -Fx '6f5a6acf0e3cf4498def2020a488733769c63fb5530016e63ce382da882637b7'
+          test "$before" = "$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          echo "ARIA_FULL_DB_PRIVATE_DRAFT $(jq -c '{tagName,isDraft,url}' "$root/draft.json")"
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-single-full-stage"
