@@ -54,7 +54,7 @@ class AriaAmsIdentityFiltersLiveTest {
             val out=(result as? ProviderCallResult.Success)?.value?.outcome
             if(out is AppleMusicWebOutcome.Complete){consecutive=0;return out.value}
             val cause=(result as? ProviderCallResult.Failed)?.cause
-            val status=generateSequence(cause){it.cause}.filterIsInstance<AppleMusicWebHttpException>().firstOrNull()?.status
+            val status=generateSequence<Throwable>(cause){it.cause}.take(8).filterIsInstance<AppleMusicWebHttpException>().firstOrNull()?.status
             // Only static protocol and argument error messages from our own code.
             // Never print URLs, response bodies, tokens or provider metadata.
             val known=cause?.message?.takeIf { msg -> msg in setOf(
