@@ -36,4 +36,30 @@ class AriaPagedGenreUiTest{
         assertTrue(ariaPagedGenreHasMore(listOf(native),end))
         assertEquals(60,ariaPagedGenreShelves(listOf(native),listOf(end)).single().items.size)
     }
+    @Test fun contextualAndNativeTitleCandidatesAreNotDirectMembership(){
+        val route="genre/example/related_releases"
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val source=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","musicbrainz_recording");put("id",id)})
+            put("title","Context");put("credit","Artist");put("evidence","official_tagged_release_context")
+        }
+        val m=appendAriaPagedModule(null,route,"related_releases",AriaPagedCatalogPage(listOf(source),1,null))!!
+        val shelf=ariaPagedGenreShelves(emptyList(),listOf(m)).single()
+        assertEquals(CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT,shelf.catalogRole)
+        assertTrue(shelf.subtitle.contains("não necessariamente"))
+        assertNull(ariaPagedCatalogRow("related_artists",source))
+        val native=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","discogs_artist_title_key");put("artist_id","42");put("title_key","same title")})
+            put("title","Same title");put("credit","Artist");put("representative_release",100L)
+            put("evidence","native_title_key_context_not_recording_identity");put("possible_mb_recording",id)
+        }
+        val nm=appendAriaPagedModule(null,"genre/example/discogs_titles","discogs_titles",AriaPagedCatalogPage(listOf(native),1,null))!!
+        assertTrue(nm.rows.isEmpty())
+        val item=nm.nativeRows.single()
+        assertEquals(100L,item.release!!.releaseId)
+        assertTrue(item.card.browseId!!.startsWith(ARIA_NATIVE_GENRE_PREFIX))
+        assertNull(item.card.videoId)
+        assertEquals(CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,ariaPagedGenreShelves(emptyList(),listOf(nm)).single().catalogRole)
+        assertNull(ariaNativeGenreItem("discogs_titles",source))
+    }
 }

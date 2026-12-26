@@ -14,28 +14,36 @@ import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
+import com.music.aria.ui.screens.DiscogsNativeReleaseSearchRow
+import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ARIA_PAGED_MODULE_PREFIX="aria-paged:"
 internal const val ARIA_VISIBLE_PAGE_SIZE=20
-private data class PagedGenreKind(val kind:String,val role:CatalogShelfRole,val title:String,val aliases:Set<CatalogShelfRole>)
+private data class PagedGenreKind(val kind:String,val role:CatalogShelfRole,val title:String,val aliases:Set<CatalogShelfRole>,val subtitle:String="")
 private val pagedKinds=listOf(
     PagedGenreKind("tracks",CatalogShelfRole.GENRE_STYLE_SONGS,"Músicas do estilo",setOf(CatalogShelfRole.GENRE_STYLE_SONGS)),
     PagedGenreKind("artists",CatalogShelfRole.GENRE_FEATURED_ARTISTS,"Artistas do gênero",setOf(CatalogShelfRole.GENRE_FEATURED_ARTISTS,CatalogShelfRole.GENRE_STYLE_ARTISTS)),
     PagedGenreKind("albums",CatalogShelfRole.GENRE_ALBUMS,"Álbuns",setOf(CatalogShelfRole.GENRE_ALBUMS,CatalogShelfRole.GENRE_STYLE_ALBUMS)),
     PagedGenreKind("singles_eps",CatalogShelfRole.GENRE_SINGLES_EPS,"Singles e EPs",setOf(CatalogShelfRole.GENRE_SINGLES_EPS)),
     PagedGenreKind("other_releases",CatalogShelfRole.GENRE_OTHER_RELEASES,"Outros lançamentos",setOf(CatalogShelfRole.GENRE_OTHER_RELEASES)),
+    PagedGenreKind("related_releases",CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT,"Faixas de álbuns relacionados",emptySet(),"Gênero indicado no lançamento, não necessariamente na faixa."),
+    PagedGenreKind("related_artists",CatalogShelfRole.GENRE_INDEX_ARTIST_CONTEXT,"Faixas de artistas relacionados",emptySet(),"Discografia de artistas ligados ao estilo, sem classificação individual."),
+    PagedGenreKind("discogs_releases",CatalogShelfRole.GENRE_INDEX_DISCOGS_RELEASES,"Lançamentos no Discogs",emptySet(),"Estilos e gêneros informados no catálogo Discogs."),
+    PagedGenreKind("discogs_titles",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,"Faixas catalogadas no Discogs",emptySet(),"Títulos associados a edições; não são identificações de gravação."),
 )
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
 private fun JsonObject.long(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
 internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogSearchRow? {
     val identity=value["identity"] as? JsonObject
     val id=identity?.text("id")?:value.text("id")?:return null
-    val title=value.text("title")?.takeIf{it.isNotBlank()}?:return null
+    val title=value.text("title")?.ifBlank{"Sem título"}?:return null
     val type=when(kind){
         "tracks"->CanonicalSearchKind.RECORDING
+        "related_releases"->if(value.text("evidence")=="official_tagged_release_context")CanonicalSearchKind.RECORDING else return null
+        "related_artists"->if(value.text("evidence")=="solo_artist_discography_context")CanonicalSearchKind.RECORDING else return null
         "artists"->CanonicalSearchKind.ARTIST
         "albums","singles_eps","other_releases"->CanonicalSearchKind.RELEASE_GROUP
         else->return null
@@ -56,12 +64,52 @@ internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     title=row.title,subtitle=row.subtitle.orEmpty(),thumbnailUrl=null,videoId=null,
     browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,
 )
+internal const val ARIA_NATIVE_GENRE_PREFIX="aria-index-discogs:"
+internal data class AriaNativeGenreItem(val identity:String,val card:ShelfItem,val release:DiscogsNativeReleaseSearchRow?)
+internal fun ariaNativeGenreItem(kind:String,value:JsonObject):AriaNativeGenreItem?{
+    val id=value["identity"] as? JsonObject?:return null
+    val title=value.text("title")?.ifBlank{"Sem título"}?:return null
+    val credit=value.text("credit").orEmpty()
+    fun positive(raw:String?)=raw?.toLongOrNull()?.takeIf{it in 1..999_999_999_999L}
+    val identity:String
+    val release:DiscogsNativeReleaseSearchRow?
+    val subtitle:String
+    when(kind){
+        "discogs_releases"->{
+            if(id.text("namespace")!="discogs_release"||value.text("evidence")!="native_release_context")return null
+            val rid=positive(id.text("id"))?:return null
+            identity="release:$rid";release=DiscogsNativeReleaseSearchRow(rid,title)
+            subtitle=value.text("released")?.takeIf{it.isNotBlank()}?.let{"Discogs · $it"}?:"Discogs"
+        }
+        "discogs_titles"->{
+            if(id.text("namespace")!="discogs_artist_title_key"||value.text("evidence")!="native_title_key_context_not_recording_identity")return null
+            val aid=positive(id.text("artist_id"))?:return null
+            val titleKey=id.text("title_key")?.takeIf{it.isNotBlank()}?:return null
+            // This is a native title candidate; even possible_mb_recording is only evidence.
+            // Its exact representative release may open, not a fabricated recording.
+            identity="title:$aid:$titleKey"
+            release=value.long("representative_release")?.takeIf{it in 1..999_999_999_999L}?.let{DiscogsNativeReleaseSearchRow(it,title)}
+            subtitle=listOfNotNull(credit.takeIf{it.isNotBlank()},if(release!=null)"Edição de referência" else "Título catalogado").joinToString(" · ")
+        }
+        else->return null
+    }
+    val hash=MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
+    return AriaNativeGenreItem(identity,ShelfItem(title,subtitle,null,null,ARIA_NATIVE_GENRE_PREFIX+hash),release)
+}
 internal data class AriaPagedGenreModule(
     val route:String,val kind:String,val rows:List<CanonicalCatalogSearchRow>,val next:AriaPagedCursor?,val total:Int,
-    val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE
-)
+    val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList()
+){
+    val bufferedCount get()=rows.size+nativeRows.size
+}
 internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,kind:String,page:AriaPagedCatalogPage):AriaPagedGenreModule?{
     if(existing!=null&&(existing.route!=route||existing.total!=page.total))return null
+    if(kind.startsWith("discogs_")){
+        val rows=page.rows.map{ariaNativeGenreItem(kind,it)?:return null}
+        val merged=existing?.nativeRows.orEmpty()+rows
+        if(merged.distinctBy{it.identity}.size!=merged.size||merged.size>page.total||page.next==null&&merged.size!=page.total)return null
+        return AriaPagedGenreModule(route,kind,emptyList(),page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,merged)
+    }
     val rows=page.rows.map{ariaPagedCatalogRow(kind,it)?:return null}
     val merged=existing?.rows.orEmpty()+rows
     if(merged.distinctBy{it.musicBrainzId}.size!=merged.size||merged.size>page.total)return null
@@ -71,7 +119,7 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
 /** The signed block remains 50 items; a visible continuation releases 20.
  * Native provider cards are retained in the same combined buffer. */
 private fun ariaMergedGenreCards(old:HomeShelf?,module:AriaPagedGenreModule):List<ShelfItem>{
-    val indexCards=module.rows.map(::ariaPagedShelfCard)
+    val indexCards=module.rows.map(::ariaPagedShelfCard)+module.nativeRows.map{it.card}
     val native=old?.items.orEmpty()
     return (native.take(5)+indexCards.take(5)+native.drop(5)+indexCards.drop(5))
         .distinctBy{it.browseId?:it.videoId?:it.title+"\u0000"+it.subtitle}
@@ -79,13 +127,13 @@ private fun ariaMergedGenreCards(old:HomeShelf?,module:AriaPagedGenreModule):Lis
 internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<HomeShelf>{
     val result=base.toMutableList()
     for(module in modules){
-        if(module.rows.isEmpty())continue
+        if(module.bufferedCount==0)continue
         val spec=pagedKinds.singleOrNull{it.kind==module.kind}?:continue
         val existing=result.indexOfFirst{it.catalogRole in spec.aliases}
         val marker=ARIA_PAGED_MODULE_PREFIX+module.route
         val old=result.getOrNull(existing)
         val visible=ariaMergedGenreCards(old,module).take(module.visibleLimit)
-        if(old==null)result+=HomeShelf(spec.title,visible,moreBrowseId=marker,catalogRole=spec.role)
+        if(old==null)result+=HomeShelf(spec.title,visible,subtitle=spec.subtitle,moreBrowseId=marker,catalogRole=spec.role)
         else result[existing]=old.copy(items=visible,moreBrowseId=marker)
     }
     return result
@@ -120,7 +168,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             val page=withContext(Dispatchers.IO){candidate.page(route)}?:continue
             if(!current())return
             val m=appendAriaPagedModule(null,route,spec.kind,page)?:continue
-            if(m.rows.isNotEmpty())modules=modules+m
+            if(m.bufferedCount>0)modules=modules+m
         }
     }
     fun derive(base:CatalogGenreDisplay):CatalogGenreDisplay{
@@ -133,6 +181,10 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         if(visibleTag!=tag||!current())return null
         return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
     }
+    fun native(card:ShelfItem,visibleTag:String):AriaNativeGenreItem? {
+        if(visibleTag!=tag||!current())return null
+        return modules.asSequence().flatMap{it.nativeRows.asSequence()}.firstOrNull{it.card==card}
+    }
     fun contains(row:CanonicalCatalogSearchRow,visibleTag:String):Boolean=
         visibleTag==tag&&current()&&modules.any{row in it.rows}
     fun loadNext(marker:String){
@@ -141,7 +193,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val old=modules.firstOrNull{it.route==route}?:return
         val limit=ariaAdvanceVisibleLimit(old.visibleLimit)
         val next=old.next
-        if(next==null||old.rows.size>=limit){
+        if(next==null||old.bufferedCount>=limit){
             modules=modules.map{if(it.route==route)old.copy(visibleLimit=limit)else it}
             return
         }

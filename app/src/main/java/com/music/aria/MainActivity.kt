@@ -5670,6 +5670,15 @@ private fun AriaApp(
                             },
                             onShelfItemClick = pagedTap@{ item, shelf ->
                                 if (shelf.moreBrowseId.orEmpty().startsWith(com.music.aria.ui.ARIA_PAGED_MODULE_PREFIX)) {
+                                    val nativeIndex = pagedGenre.native(item, visibleGenre.tag)
+                                    if (nativeIndex != null && selectedTab==TAB_EXPLORE && latestCatalogGenreTag.value==visibleGenre.tag) {
+                                        nativeIndex.release?.let { release ->
+                                            detailActiveShelf=null
+                                            viewModel.discogsNativeCatalog.openReleaseFromSearch(release)
+                                        } ?: Toast.makeText(context,"Título catalogado, sem edição de referência.",Toast.LENGTH_SHORT).show()
+                                        return@pagedTap
+                                    }
+                                    if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_NATIVE_GENRE_PREFIX)) return@pagedTap
                                     val row = pagedGenre.row(item, visibleGenre.tag)
                                     if (row != null) {
                                         val tag = visibleGenre.tag
@@ -5706,6 +5715,10 @@ private fun AriaApp(
                             reserveFloatingBackSpace = true,
                             onItemLongPress = onShelfLongPress,
                             onShelfItemLongPress = pagedHold@{ item, shelf ->
+                                if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_NATIVE_GENRE_PREFIX)) {
+                                    LongPressOrigin.consume()?.releaseLift()
+                                    return@pagedHold
+                                }
                                 if (shelf.moreBrowseId.orEmpty().startsWith(com.music.aria.ui.ARIA_PAGED_MODULE_PREFIX)) {
                                     val row = pagedGenre.row(item, visibleGenre.tag)
                                     if (row != null) {
