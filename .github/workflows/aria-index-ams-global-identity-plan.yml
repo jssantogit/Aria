@@ -1,0 +1,76 @@
+name: Aria Index — full MusicBrainz UPC and unique ISRC plan
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-ams-global-identity-plan.yml','scripts/aria_index_ams_global_identity_plan.py','scripts/test_aria_index_ams_global_identity_plan.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test GTIN checksum and global ISRC ambiguity
+        run: python3 -m unittest discover -s scripts -p test_aria_index_ams_global_identity_plan.py -v
+      - name: Validate full MusicBrainz artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ams-global-plan";mkdir -p "$root/mb" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51876653390" | jq -e '.conclusion=="success" and .head_sha=="8d211637a034f65b454c27b3f4f2ce43368ee970"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17885439966" | jq -e '.workflow_run.id==51876653390 and .digest=="sha256:061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17885439966/zip" > "$root/mb.zip"
+          echo "061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a  $root/mb.zip" | sha256sum --strict -c -
+          unzip -q "$root/mb.zip" -d "$root/mb";rm "$root/mb.zip"
+          (cd "$root/mb";sha256sum --strict -c SHA256SUMS)
+      - name: Authenticate matching official release edition metadata
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+          root="$RUNNER_TEMP/ams-global-plan";cd "$root"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          url="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --show-error --silent --location --proto '=https' --max-time 60 "$url/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --show-error --silent --location --proto '=https' --max-time 60 "$url/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2" {print}' SHA256SUMS > core.sha256
+          test "$(wc -l < core.sha256)" -eq 1
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 5400 --max-filesize 10737418240 "$url/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c core.sha256
+      - name: Materialize release editions and globally unique recording codes
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ams-global-plan"
+          df -h .
+          python3 scripts/aria_index_ams_global_identity_plan.py --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --core "$root/mbdump.tar.bz2" --database "$root/output/ams-source-plan.sqlite" --manifest "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output";sha256sum ams-source-plan.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-ams-global-edition-isrc-plan
+          path: ${{ runner.temp }}/ams-global-plan/output
+          retention-days: 30
+          compression-level: 3
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ams-global-plan"
