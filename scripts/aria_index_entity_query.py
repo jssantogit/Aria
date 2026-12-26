@@ -95,6 +95,24 @@ def edition_snapshot(m):
     require(isinstance(s,str) and bool(s),"missing edition snapshot provenance")
     return s
 
+def encode_entity_row(m,uid,section,r):
+    types=SECTIONS[section][2]
+    x=dict(r);k=[x.pop("_k"+str(i)) for i in range(1,len(types)+1)]
+    if "mbid" in x:
+        ns={"artist_recordings":"musicbrainz_recording","artist_release_groups":"musicbrainz_release_group","group_editions":"musicbrainz_release"}[section]
+        identity={"namespace":ns,"id":str(UUID(bytes=x.pop("mbid")))}
+    elif section=="edition_tracks":
+        identity={"namespace":"musicbrainz_edition_track_occurrence","edition_id":uid,"source_snapshot":edition_snapshot(m),"track_id":str(k[-1])}
+        x["recording_mbid"]=str(UUID(bytes=x["recording_mbid"]))
+        x["base_recording_mbid"]=str(UUID(bytes=x["base_recording_mbid"])) if x["base_recording_mbid"] else None
+    elif section=="recording_aliases":
+        identity={"namespace":"musicbrainz_recording_explicit_alias","recording_id":uid,"alias_id":str(k[0])}
+    elif section=="recording_edition_titles":
+        identity={"namespace":"musicbrainz_recording_edition_title","recording_id":uid,"title":k[0],"track_credit_id":str(k[1])}
+    else:
+        identity={"namespace":"musicbrainz_recording_isrc_assertion","recording_id":uid,"isrc":k[0]}
+    x.update(identity=identity,evidence=EVIDENCE[section]);return x
+
 def page_entity(db,m,subject,section,limit=50,cursor=None):
     require(section in SECTIONS,"unknown entity section")
     kind,component,types,initial,sql=SECTIONS[section]
@@ -112,23 +130,7 @@ def page_entity(db,m,subject,section,limit=50,cursor=None):
         require(isinstance(key,list) and len(key)==len(types) and all(type(v)==t for v,t in zip(key,types)),"invalid cursor key")
         require(tuple(key)>=initial,"invalid cursor range")
     fetched=db.execute(sql,(raw,*key,limit+1)).fetchall()
-    rows=[]
-    for r in fetched[:limit]:
-        x=dict(r);k=[x.pop("_k"+str(i)) for i in range(1,len(types)+1)]
-        if "mbid" in x:
-            ns={"artist_recordings":"musicbrainz_recording","artist_release_groups":"musicbrainz_release_group","group_editions":"musicbrainz_release"}[section]
-            identity={"namespace":ns,"id":str(UUID(bytes=x.pop("mbid")))}
-        elif section=="edition_tracks":
-            identity={"namespace":"musicbrainz_edition_track_occurrence","edition_id":uid,"source_snapshot":edition_snapshot(m),"track_id":str(k[-1])}
-            x["recording_mbid"]=str(UUID(bytes=x["recording_mbid"]))
-            x["base_recording_mbid"]=str(UUID(bytes=x["base_recording_mbid"])) if x["base_recording_mbid"] else None
-        elif section=="recording_aliases":
-            identity={"namespace":"musicbrainz_recording_explicit_alias","recording_id":uid,"alias_id":str(k[0])}
-        elif section=="recording_edition_titles":
-            identity={"namespace":"musicbrainz_recording_edition_title","recording_id":uid,"title":k[0],"track_credit_id":str(k[1])}
-        else:
-            identity={"namespace":"musicbrainz_recording_isrc_assertion","recording_id":uid,"isrc":k[0]}
-        x.update(identity=identity,evidence=EVIDENCE[section]);rows.append(x)
+    rows=[encode_entity_row(m,uid,section,r) for r in fetched[:limit]]
     nxt=None
     if len(fetched)>limit:
         last=fetched[limit-1];nxt=dict(bound,key=[last["_k"+str(i)] for i in range(1,len(types)+1)])
