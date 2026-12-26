@@ -60,6 +60,50 @@ class AriaPagedCatalogReaderTest {
         assertNull(AriaPagedCatalogReader.open(root.copyOf().also{it[0]=0},signature,pair.public,generation,fetch){true})
     }
 
+
+    @Test fun schemaTwoTypedRowsAndDeepTreeCursor(){
+        val routeV2="genre/cHJvZ3Jlc3NpdmUgbWV0YWw/tracks"
+        val bytes=ByteArrayOutputStream()
+        fun putBlock(json:JsonObject):JsonObject {
+            val raw=json.toString().toByteArray()
+            val compressed=ByteArrayOutputStream().also{out->GZIPOutputStream(out).use{it.write(raw)}}.toByteArray()
+            val offset=bytes.size();bytes.write(compressed)
+            return buildJsonObject{put("asset",asset);put("offset",offset);put("length",compressed.size);put("raw_length",raw.size);put("sha256",hash(compressed))}
+        }
+        fun span(k:JsonPrimitive,ref:JsonObject)=buildJsonObject{put("first",k);put("last",k);put("ref",ref)}
+        fun page(n:Int,count:Int)=span(JsonPrimitive(n),putBlock(buildJsonObject{
+            put("kind","page");put("generation",generation);put("route",routeV2);put("page",n)
+            put("rows",JsonArray((0 until count).map{i->buildJsonObject{
+                put("identity",buildJsonObject{put("namespace","musicbrainz_recording");put("id","11111111-1111-1111-1111-"+(n*50+i+1).toString().padStart(12,'0'))})
+                put("title","Track $n/$i");put("evidence","direct_recording_membership")
+            }}))
+        }))
+        val pages=listOf(page(0,50),page(1,1))
+        val node=putBlock(buildJsonObject{put("kind","index");put("tree","pages");put("generation",generation);put("children",JsonArray(pages))})
+        val header=putBlock(buildJsonObject{put("kind","route");put("generation",generation);put("route",routeV2);put("rows",51);put("page_size",50);put("page_count",2);put("pages",buildJsonObject{put("first",0);put("last",1);put("ref",node)})})
+        val packed=bytes.toByteArray()
+        val root=buildJsonObject{
+            put("schema",2);put("scope","github_static_typed_catalog_candidate_not_production");put("generation",generation);put("page_size",50)
+            put("assets",buildJsonObject{put(asset,buildJsonObject{put("size",packed.size);put("sha256",hash(packed))})})
+            put("directory",span(JsonPrimitive(routeV2),header))
+            put("provenance",buildJsonObject{put("family","genre")})
+        }.toString().toByteArray()
+        val pair=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
+        val sig=Signature.getInstance("SHA256withECDSA").run{initSign(pair.private);update(root);sign()}
+        val pin=AriaStaticFamilyPin(AriaPagedAssetPin(1,root.size.toLong()),hash(root),AriaPagedAssetPin(2,sig.size.toLong()),mapOf(asset to AriaPagedAssetPin(3,packed.size.toLong())))
+        var calls=0;var allowed=true
+        val transport=AriaPagedRangeSource{_,offset,length,_->calls++;packed.copyOfRange(offset.toInt(),offset.toInt()+length)}
+        val reader=AriaPagedCatalogReader.openV2(root,sig,pair.public,generation,"genre",pin,transport){allowed}!!
+        assertTrue(reader.probeV2())
+        val first=reader.page(routeV2)!!;assertEquals(50,first.rows.size);assertEquals(51,first.total)
+        val second=reader.page(routeV2,first.next)!!;assertEquals(1,second.rows.size);assertNull(second.next)
+        assertNull(reader.page(routeV2,AriaPagedCursor(generation,routeV2,1)))
+        assertNull(reader.page(routeV2,first.next!!.copy(route="catalog/recordings")))
+        assertTrue(reader.page("genre/unknown/tracks")!!.rows.isEmpty())
+        assertNull(AriaPagedCatalogReader.openV2(root,sig,pair.public,generation,"catalog",pin,transport){true})
+        allowed=false;val before=calls;assertNull(reader.page(routeV2));assertEquals(before,calls)
+    }
+
     private class Connection(url:URL,val code:Int,val bytes:ByteArray,val headersIn:Map<String,String>):HttpURLConnection(url){
         val headersOut=mutableMapOf<String,String>()
         override fun setRequestProperty(key:String,value:String){headersOut[key]=value}
