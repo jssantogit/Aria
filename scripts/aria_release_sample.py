@@ -38,6 +38,23 @@ def visible(rows, day, distinct_credit=False):
         seen.add(fingerprint)
     return main + later
 
+def tied(rows):
+    # Reorder only a contiguous run sharing the same complete date.
+    from itertools import groupby
+    def stamp(row):
+        return tuple(row['first_'+k] for k in ('year','month','day'))
+    output = []
+    for _, group in groupby(rows, stamp):
+        seen, tail = set(), []
+        for row in group:
+            credit = norm(row.get("credit"))
+            (tail if credit and credit in seen else output).append(row)
+            seen.add(credit)
+        output.extend(tail)
+    assert list(map(stamp,output)) == list(map(stamp,rows))
+    assert Counter(map(key,output)) == Counter(map(key,rows))
+    return output
+
 def measure(data):
     assert data["sequence"] == 3 and data["scope"] == "editorial_preview_study_not_production"
     day = date.fromisoformat(data["as_of"])
@@ -66,7 +83,7 @@ def measure(data):
         summary = dict(old=len(legacy), current=len(ids), shared=len(legacy & ids),
                        added=len(ids-legacy), displaced=len(legacy-ids), credits=credits(rows),
                        possible_pairs=sum(len(v)*(len(v)-1)//2 for v in seen.values()),
-                       first5=credits(rows[:5]), deferred5=credits(alternate[:5]))
+                       first5=credits(rows[:5]), deferred5=credits(alternate[:5]), tied5=credits(tied(rows)[:5]), moves=sum(key(a)!=key(b) for a,b in zip(rows,tied(rows))))
         total.update(summary)
         print("ARIA_REPLAY",genre.replace(" ","_"),json.dumps(summary,sort_keys=True))
     print("ARIA_REPLAY total",json.dumps(dict(total,global_distinct=len(all_ids),
@@ -81,6 +98,9 @@ def controls():
     a,b,c = sample(1),sample(2),sample(3,-180)
     assert visible([a,a,b,c,sample(4,-181),sample(5,1),dict(a,first_day=None)], day) == [a,b,c]
     assert visible([a,a,b,c],day,True) == [a,c,b]
+    d = dict(sample(4), credit="Another")
+    assert tied([a,b,d,c]) == [a,d,b,c]
+    assert tied([a,b,c]) == [a,b,c]
     assert visible([],day) == []
     assert not recent(dict(a,first_month=2,first_day=31),day)
     assert not recent(dict(a,first_month=None),day)
