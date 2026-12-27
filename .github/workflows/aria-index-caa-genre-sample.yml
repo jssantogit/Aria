@@ -1,0 +1,60 @@
+name: Aria — CAA signed candidate coverage and live approval
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['scripts/aria_index_caa_genre_sample_pins.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: selected
+        run: echo "app_head=$(jq -er .app_head scripts/aria_index_caa_genre_sample_pins.json)" >> "$GITHUB_OUTPUT"
+      - name: Authenticate source snapshots and measure additional candidates
+        run: |
+          python3 scripts/aria_index_caa_genre_sample.py --work "$RUNNER_TEMP/caa-genre-work" --output "$RUNNER_TEMP/caa-genre-sample.json" --pins scripts/aria_index_caa_genre_sample_pins.json
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.selected.outputs.app_head }}
+          path: android-source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify live CAA Front metadata on the new candidate path
+        working-directory: android-source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ steps.selected.outputs.app_head }}"
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ARIA_CAA_DIAG_SAMPLE="$RUNNER_TEMP/caa-genre-sample.json" ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaCaaMetadataDiagnosticTest'
+      - name: Extract quantitative results
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("android-source/app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaCaaMetadataDiagnosticTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter('system-out'):
+              for line in (n.text or '').splitlines():
+                  if line.startswith("ARIA_CAA_DIAG "):print(line)
+          assert int(r.attrib["tests"])==1 and int(r.attrib["skipped"])==0 and int(r.attrib["failures"])==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-caa-genre-exact-candidate-sample
+          path: ${{ runner.temp }}/caa-genre-sample.json
+          if-no-files-found: ignore
+          retention-days: 14

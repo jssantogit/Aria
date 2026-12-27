@@ -1,0 +1,34 @@
+{
+  "app_head": "30fb88a6ee77b3096af9936003b318952604178d",
+  "caa_front_hints": {
+    "artifact": {
+      "run": 52132622657,
+      "head": "19c11ec055718efe5270ac479559f3f491d4213a",
+      "artifact_id": 17985592672,
+      "zip_sha256": "9ae072d98edf57af99e3dd36ac5c80364c8fe2646633e5830afe48dc86880d5c"
+    },
+    "database_sha256": "dc4724bdcfa93022713aed717afeceb4ec7427a037df66425d5d0d6c2500fe0d",
+    "manifest_sha256": "4fa522d6926a98cdea94562488f4d0ea501db13970abea9e47a3bf79cbb83838",
+    "caa_dump_sha256": "ada4934bb8e57ca0496803518f708cb69379ca41d4f6e7e26d61bf7f127e296c"
+  },
+  "artwork_hints": {
+    "artifact": {
+      "run": 52120390379,
+      "head": "6544c595937f6d330b2f080575e6ba470405e5b2",
+      "artifact_id": 17980367349,
+      "zip_sha256": "26cd085f24d2570e8a1259dc4b08eab055e61f01c4cf77989c28d6055a31fc1a"
+    },
+    "database_sha256": "421f857026c73f9161565f7c508b1b3e82bfbeee4819614e7b4184dfa8623940",
+    "manifest_sha256": "e52fe07ea81eca71bd54142a524bc8ea8e043bae15ff262b4209bc8d9596fae0"
+  },
+  "recording_album_hints": {
+    "artifact": {
+      "run": 52124251020,
+      "head": "813c76c6926e573ca5e6f7edf254c07fc851fc87",
+      "artifact_id": 17982600113,
+      "zip_sha256": "a85f09bc74992aa6736eb7eb447f6a29aa96563fdf6cc0e5418a5f70fc9f0b3a"
+    },
+    "database_sha256": "dbb9a8efb4b996e754d11bf1c87b2d9f4419d65bb115375f6f9fa7c4014d4e60",
+    "manifest_sha256": "ec78a54b6d95702455602699cb416ef0edb80b8bdd7b63b84af13d5c696b359a"
+  }
+}
