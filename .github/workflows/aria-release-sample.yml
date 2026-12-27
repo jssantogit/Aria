@@ -1,0 +1,23 @@
+name: Aria release sample replay
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_release_sample.py', '.github/workflows/aria-release-sample.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-independent-editorial-study
+          github-token: ${{ github.token }}
+          run-id: 52107793790
+          path: ${{ runner.temp }}/sample
+      - run: python3 scripts/aria_release_sample.py "$RUNNER_TEMP/sample/aria-editorial-study.json"
