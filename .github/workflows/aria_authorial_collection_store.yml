@@ -1,0 +1,33 @@
+name: Aria — authorial collection persistence and page contracts
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_authorial_collection_store.py','.github/workflows/aria_authorial_collection_store.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Build research-only additive routes and verify membership pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+        run: python3 -u scripts/aria_authorial_collection_store.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-authorial-collection-store-study
+          path: ${{ runner.temp }}/aria-collection-store/
+          retention-days: 7
+          if-no-files-found: error
