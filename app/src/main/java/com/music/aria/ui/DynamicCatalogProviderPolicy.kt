@@ -206,10 +206,13 @@ internal fun rememberAmsSupplementalShelfArtwork(
             val embedded=if(!terminal&&signedAuthorization.value())candidates.mapNotNull{
                 readAriaEmbeddedArtworkEvidence(it)?.let{proof->it to proof}
             }.toMap()else emptyMap()
-            if(!terminal&&candidates.any{it !in embedded})openIndex()
+            val recordingAlbums=if(!terminal&&signedAuthorization.value())candidates.mapNotNull{card->
+                readAriaEmbeddedRecordingAlbumEvidence(card)?.let{card to it}
+            }.toMap()else emptyMap()
+            if(!terminal&&candidates.any{it !in embedded&&it !in recordingAlbums})openIndex()
             val idx=signedIndex.value?.takeIf{it.isCurrent()}
             val extra=if(!terminal&&idx!=null)kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                candidates.filter{it !in embedded}.mapNotNull{card->readAriaSignedArtworkEvidence(card,idx)?.let{card to it}}.toMap()
+                candidates.filter{it !in embedded&&it !in recordingAlbums}.mapNotNull{card->readAriaSignedArtworkEvidence(card,idx)?.let{card to it}}.toMap()
             }else emptyMap()
             val evidence=embedded+extra
             fun proofCurrent()=signedAuthorization.value()&&(idx==null||idx.isCurrent())
@@ -223,20 +226,27 @@ internal fun rememberAmsSupplementalShelfArtwork(
                 result==com.music.aria.data.providers.ProviderCallResult.Stale||
                 (result is com.music.aria.data.providers.ProviderCallResult.Failed&&
                     (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+            val songImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            // Album art is solely an inherited visual from an exact official
+            // occurrence, and can never overwrite direct recording artwork.
+            val albumEvidence=evidence.filterValues{it.barcodes.isNotEmpty()}+
+                recordingAlbums.filterKeys{it !in songImages}
             val albumResult:com.music.aria.data.providers.ProviderCallResult<Map<com.music.aria.data.model.ShelfItem,String>> =
-                if(!terminalResult(batchResult)&&proofCurrent()&&evidence.values.any{it.barcodes.isNotEmpty()})
-                    session.signedAlbumArtworkBatch(evidence,::proofCurrent)
+                if(!terminalResult(batchResult)&&proofCurrent()&&albumEvidence.isNotEmpty())
+                    session.signedAlbumArtworkBatch(albumEvidence,::proofCurrent)
                 else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
             if(!current())break
             val batchTerminal=terminalResult(batchResult)||terminalResult(albumResult)
             if(batchTerminal)blocked.value=true
-            val signedImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()+
-                (albumResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
-            signedImages.forEach{(card,url)->resolved[card]=SourceArtworkResolution(url,false,evidence[card])}
+            val albumImages=(albumResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            val signedImages=albumImages+songImages
+            fun usedProof(card:com.music.aria.data.model.ShelfItem)=
+                if(card in songImages)evidence[card] else if(card in albumImages)albumEvidence[card] else evidence[card]
+            signedImages.forEach{(card,url)->resolved[card]=SourceArtworkResolution(url,false,usedProof(card))}
             // Only unresolved hinted rows need the deeper alias/edition fallback.
-            if(!terminal&&!batchTerminal&&embedded.keys.any{it !in signedImages})openIndex()
+            if(!terminal&&!batchTerminal&&(embedded.keys+recordingAlbums.keys).any{it !in signedImages})openIndex()
             if(!current())break
-            cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card]?:signedImages[card],!terminal&&!batchTerminal,evidence[card])}
+            cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card]?:signedImages[card],!terminal&&!batchTerminal,usedProof(card))}
         }
     }
     return { card ->
@@ -411,7 +421,7 @@ internal fun readAriaEmbeddedArtworkEvidence(card:com.music.aria.data.model.Shel
     }
     val group=parts[1]=="RELEASE_GROUP"&&h.namespace=="musicbrainz_release_group"
     val edition=parts[1]=="RELEASE"&&h.namespace=="musicbrainz_release"
-    if(!(group||edition)||h.isrcs.isNotEmpty()||h.editions.size !in 1..3)return null
+    if(!(group||edition)||h.isrcs.isNotEmpty()||h.editions.size !in 1..3||h.recordingAlbum!=null)return null
     val valid=h.editions.filter{e->
         (group||e.editionId==h.id)&&ariaSignedGtin(e.gtin)==e.gtin&&
         artworkText(e.credit)==artworkText(card.subtitle)&&e.title.isNotBlank()
@@ -421,6 +431,19 @@ internal fun readAriaEmbeddedArtworkEvidence(card:com.music.aria.data.model.Shel
     val titles=valid.map{it.title}.toSet()
     return AmsMbArtworkEvidence(card.title,card.subtitle,emptySet(),null,titles.map(::artworkText).toSet(),codes,
         titleAliases=titles,signedStrong=true)
+}
+
+/** A recording may inherit only an explicitly witnessed official edition sleeve.
+ * This proof is separate from the song identity and must never drive song search. */
+internal fun readAriaEmbeddedRecordingAlbumEvidence(card:com.music.aria.data.model.ShelfItem):AmsMbArtworkEvidence? {
+    val h=card.catalogArtworkIdentityHint?:return null
+    val album=h.recordingAlbum?:return null
+    fun validUuid(id:String)=runCatching{java.util.UUID.fromString(id).toString()==id}.getOrDefault(false)
+    if(card.videoId!=null||h.namespace!="musicbrainz_recording"||card.browseId!="catalog:RECORDING:"+h.id||
+        !validUuid(h.id)||!validUuid(album.editionId)||h.editions.isNotEmpty()||card.subtitle.isBlank()||
+        artworkText(card.subtitle)!=artworkText(album.credit)||album.title.isBlank()||
+        ariaSignedGtin(album.gtin)!=album.gtin)return null
+    return AmsMbArtworkEvidence(album.title,album.credit,emptySet(),null,setOf(artworkText(album.title)),setOf(album.gtin),signedStrong=true)
 }
 
 internal fun readAriaSignedArtworkEvidence(card:com.music.aria.data.model.ShelfItem,

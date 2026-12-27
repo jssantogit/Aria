@@ -86,15 +86,24 @@ internal fun ariaArtworkIdentityHint(value:JsonObject,namespace:String,id:String
     fun validUuid(raw:String?)=raw?.takeIf{runCatching{java.util.UUID.fromString(it).toString()==it}.getOrDefault(false)}
     if(validUuid(id)==null)return null
     if(namespace=="musicbrainz_recording"){
-        val raw=hint["isrcs"] as? JsonArray?:return null
-        if(raw.isEmpty()||raw.size>4||hint.containsKey("editions"))return null
-        val codes=raw.map{(it as? JsonPrimitive)?.takeIf{p->p.isString}?.content?.takeIf{code->com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(code)==code}?:return null}
-        if(codes.distinct().size!=codes.size)return null
-        return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,isrcs=codes)
+        if(hint.containsKey("editions"))return null
+        val raw=hint["isrcs"] as? JsonArray
+        val codes=raw?.takeIf{it.size in 1..4}?.mapNotNull{(it as? JsonPrimitive)?.takeIf{p->p.isString}?.content?.takeIf{code->com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(code)==code}}
+            ?.takeIf{it.size==raw?.size&&it.distinct().size==it.size}.orEmpty()
+        val album=(hint["recording_album"] as? JsonObject)?.let{r->
+            if(r.text("recording_id")!=id||r.text("evidence")!="official_track_in_unique_gtin_edition_same_credit")return@let null
+            val edition=validUuid(r.text("edition_id"))?:return@let null
+            val gtin=r.text("gtin")?.takeIf{com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebGtin(it)==it}?:return@let null
+            val title=r.text("title")?.takeIf{it.isNotBlank()&&it.length<=512&&it.none(Char::isISOControl)}?:return@let null
+            val credit=r.text("credit")?.takeIf{it.isNotBlank()&&it.length<=512&&it.none(Char::isISOControl)}?:return@let null
+            com.music.aria.data.model.CatalogArtworkEditionHint(edition,gtin,title,credit)
+        }
+        if(codes.isEmpty()&&album==null)return null
+        return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,isrcs=codes,recordingAlbum=album)
     }
     if(namespace !in setOf("musicbrainz_release","musicbrainz_release_group"))return null
     val raw=hint["editions"] as? JsonArray?:return null
-    if(raw.isEmpty()||raw.size>3||hint.containsKey("isrcs"))return null
+    if(raw.isEmpty()||raw.size>3||hint.containsKey("isrcs")||hint.containsKey("recording_album"))return null
     val editions=raw.map{
         val row=it as? JsonObject?:return null
         val edition=validUuid(row.text("edition_id"))?:return null
@@ -140,11 +149,12 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
     return CanonicalCatalogSearchRow(id,type,title,credit,releaseDate=fullDate?:year,
         releaseKind=value.text("primary_type"),durationMs=value.long("duration_ms")?.takeIf{it>0},
         artistScopeMbid=value.text("lead_artist"),coverGroupMbid=value.text("group_mbid"),
-        artworkIdentityHint=identity?.text("namespace")?.let{ariaArtworkIdentityHint(value,it,id)})
+        artworkIdentityHint=if(kind=="videos")null else identity?.text("namespace")?.let{ariaArtworkIdentityHint(value,it,id)})
 }
 internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     title=row.title,subtitle=row.subtitle.orEmpty(),thumbnailUrl=null,videoId=null,
     browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,catalogReleaseDate=row.releaseDate,catalogArtworkIdentityHint=row.artworkIdentityHint,
+    recordingArtworkReleaseMbid=row.artworkIdentityHint?.recordingAlbum?.takeIf{row.kind==CanonicalSearchKind.RECORDING&&amsIndexedArtworkName(it.credit)==amsIndexedArtworkName(row.subtitle)}?.editionId,
 )
 internal const val ARIA_NATIVE_GENRE_PREFIX="aria-index-discogs:"
 internal data class AriaNativeGenreItem(val identity:String,val card:ShelfItem,val release:DiscogsNativeReleaseSearchRow?,val artist:DiscogsNativeArtistSearchRow?=null)

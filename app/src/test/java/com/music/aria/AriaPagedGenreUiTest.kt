@@ -278,4 +278,40 @@ class AriaPagedGenreUiTest{
         val other=native.copy(browseId="apple_music_web:br:song:124",appleStoreUrl="https://music.apple.com/br/album/album/456?i=124")
         assertEquals(3,ariaDeduplicateProvenRecordings(listOf(mb,native,other)).size)
     }
+    @Test fun recordingAlbumArtworkNeedsExactSignedOccurrenceAndNeverChangesAction(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val edition="49204a7a-ed85-407a-828f-6fd46f1d8127"
+        fun track(subject:String,credit:String,proof:String,withIsrc:Boolean=false)=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","musicbrainz_recording");put("id",id)})
+            put("title","Track");put("credit","Artist")
+            put("artwork_identity_hint",buildJsonObject{
+                put("scope","source_identity_hint_v1");put("namespace","musicbrainz_recording");put("id",id)
+                if(withIsrc)put("isrcs",JsonArray(listOf(JsonPrimitive("USABC2612345"))))
+                put("recording_album",buildJsonObject{
+                    put("recording_id",subject);put("evidence",proof)
+                    put("edition_id",edition);put("gtin","00036000291452");put("title","Exact Album");put("credit",credit)
+                })
+            })
+        }
+        val positive="official_track_in_unique_gtin_edition_same_credit"
+        fun card(subject:String,credit:String,proof:String,withIsrc:Boolean=false)=
+            ariaPagedShelfCard(ariaPagedCatalogRow("tracks",track(subject,credit,proof,withIsrc))!!)
+        val admitted=card(id,"Artist",positive)
+        assertEquals("catalog:RECORDING:$id",admitted.browseId)
+        assertEquals(edition,admitted.recordingArtworkReleaseMbid)
+        assertNull(readAriaEmbeddedArtworkEvidence(admitted))
+        val album=readAriaEmbeddedRecordingAlbumEvidence(admitted)!!
+        assertEquals("Exact Album",album.title)
+        assertEquals(setOf("00036000291452"),album.barcodes)
+        assertEquals(emptySet<String>(),album.isrcs)
+        assertTrue(album.signedStrong)
+        assertNull(readAriaEmbeddedRecordingAlbumEvidence(card(edition,"Artist",positive)))
+        assertNull(readAriaEmbeddedRecordingAlbumEvidence(card(id,"Other Artist",positive)))
+        assertNull(card(id,"Other Artist",positive).recordingArtworkReleaseMbid)
+        assertNull(readAriaEmbeddedRecordingAlbumEvidence(card(id,"Artist","inferred")))
+        val validIsrc=card(edition,"Artist",positive,true)
+        assertNotNull(readAriaEmbeddedArtworkEvidence(validIsrc))
+        assertNull(validIsrc.recordingArtworkReleaseMbid)
+        assertNull(ariaPagedCatalogRow("videos",track(id,"Artist",positive))!!.artworkIdentityHint)
+    }
 }
