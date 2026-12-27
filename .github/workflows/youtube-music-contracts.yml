@@ -10,6 +10,12 @@ on:
       - 'app/src/main/java/com/music/aria/ui/screens/ProviderGroupedPresentation.kt'
       - 'app/src/test/java/com/music/aria/YouTubeMusicCatalogProviderTest.kt'
       - '.github/workflows/youtube-music-contracts.yml'
+  push:
+    branches: [fix/ytm-catalog-contracts-20261227]
+    paths:
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/youtubemusic/**'
+      - 'app/src/test/java/com/music/aria/YouTubeMusic*Test.kt'
+      - '.github/workflows/youtube-music-contracts.yml'
   workflow_dispatch:
 
 concurrency:
@@ -37,6 +43,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.YouTubeMusicMarketColdStartTest' \
             --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' \
             --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' \
             --tests 'com.music.aria.ProviderGroupedPresentationTest' \

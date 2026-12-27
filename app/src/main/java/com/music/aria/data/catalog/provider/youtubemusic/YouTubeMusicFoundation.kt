@@ -85,9 +85,10 @@ internal data class YouTubeMusicMarket(
     }
 
     companion object {
-        val BRAZIL = YouTubeMusicMarket(country = "BR", language = "pt-BR")
+        // The default instance validates against these fields during static initialization.
         private val COUNTRY_REGEX = Regex("[A-Z]{2}")
         private val LANGUAGE_REGEX = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}")
+        val BRAZIL = YouTubeMusicMarket(country = "BR", language = "pt-BR")
     }
 }
 
