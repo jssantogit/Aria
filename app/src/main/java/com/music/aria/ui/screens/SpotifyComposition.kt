@@ -9,6 +9,14 @@ import kotlin.math.abs
 
 internal const val SPOTIFY_VISIBLE_PAGE = 20
 
+internal data class SpotifyPageReveal(val limit: Int,val fetch: Boolean)
+internal fun spotifyRevealNext(limit:Int,buffered:Int,hasCursor:Boolean):SpotifyPageReveal? {
+    if(buffered<=limit && !hasCursor)return null
+    val next=(limit+SPOTIFY_VISIBLE_PAGE).coerceAtMost(1_000_020)
+    if(next<=limit)return null
+    return SpotifyPageReveal(next,buffered<next && hasCursor)
+}
+
 internal enum class SpotifySlot(val label: String) {
     HOME("Início"), EXPLORE("Explorar"),
     GENRE("Gêneros e subgêneros"), SEARCH("Busca confirmada"),

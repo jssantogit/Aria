@@ -13,6 +13,19 @@ class SpotifyCompositionTest {
     private fun entry(kind:Kind,n:Int,title:String="Item $n",credit:String?=null,duration:Long?=null) =
         Entry(key(kind,n),title,credit=credit,durationMs=duration)
     private val on = SpotifyOptions(true,emptySet())
+    @Test fun nativeGestureAndBufferedPagingAdvanceOnlyOneWindow(){
+        val gesture=SupplementalPagingGesture()
+        assertFalse(gesture.admit(true,false,true))
+        assertTrue(gesture.admit(true,true,true))
+        assertFalse(gesture.admit(true,true,false))
+        assertFalse(gesture.admit(true,true,true))
+        assertFalse(gesture.admit(false,true,true))
+        assertTrue(gesture.admit(true,true,true))
+        assertEquals(SpotifyPageReveal(40,false),spotifyRevealNext(20,50,true))
+        assertEquals(SpotifyPageReveal(60,true),spotifyRevealNext(40,50,true))
+        assertEquals(SpotifyPageReveal(60,false),spotifyRevealNext(40,55,false))
+        assertNull(spotifyRevealNext(60,55,false))
+    }
     @Test fun masterAndAreaOffDoNotDispatch() = runBlocking {
         for (option in listOf(SpotifyOptions(false,emptySet()),SpotifyOptions(true,setOf("HOME")))) {
             assertTrue(spotifyRooms(option,CatalogArea.HOME,"","",0,false){error("source must stay untouched")}.isEmpty())

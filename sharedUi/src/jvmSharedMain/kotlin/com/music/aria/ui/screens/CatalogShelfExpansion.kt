@@ -93,6 +93,7 @@ internal fun CatalogExpandedShelfPage(
     showLoadMoreButton: Boolean = true,
     listState: LazyListState? = null,
     gridState: LazyGridState? = null,
+    singleGesturePaging: Boolean = false,
 ) {
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
@@ -100,7 +101,18 @@ internal fun CatalogExpandedShelfPage(
         if (catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
             val essential = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
             val state = listState ?: rememberLazyListState()
-            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
+            if(singleGesturePaging) LaunchedEffect(state) {
+                val gesture = SupplementalPagingGesture()
+                snapshotFlow {
+                    val info=state.layoutInfo
+                    val scrolling=state.isScrollInProgress
+                    scrolling to catalogShelfNearEnd(info.totalItemsCount,
+                        info.visibleItemsInfo.lastOrNull()?.index ?: -1,scrolling)
+                }.distinctUntilChanged().collect { (scrolling,nearEnd) ->
+                    val load=latestLoad
+                    if(gesture.admit(scrolling,nearEnd,load!=null))load?.invoke()
+                }
+            } else LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo
@@ -131,7 +143,18 @@ internal fun CatalogExpandedShelfPage(
             }
         } else {
             val state = gridState ?: rememberLazyGridState()
-            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
+            if(singleGesturePaging) LaunchedEffect(state) {
+                val gesture = SupplementalPagingGesture()
+                snapshotFlow {
+                    val info=state.layoutInfo
+                    val scrolling=state.isScrollInProgress
+                    scrolling to catalogShelfNearEnd(info.totalItemsCount,
+                        info.visibleItemsInfo.lastOrNull()?.index ?: -1,scrolling)
+                }.distinctUntilChanged().collect { (scrolling,nearEnd) ->
+                    val load=latestLoad
+                    if(gesture.admit(scrolling,nearEnd,load!=null))load?.invoke()
+                }
+            } else LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo

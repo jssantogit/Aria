@@ -25,5 +25,17 @@ fun SupplementalExpandedShelf(shelf: HomeShelf, open: (ShelfItem) -> Unit,
     next: (() -> Unit)?, modifier: Modifier = Modifier,
     listState: LazyListState? = null, gridState: LazyGridState? = null) {
     CatalogExpandedShelfPage(shelf, PaddingValues(0.dp), emptyMap(), null, false,
-        open, null, next, modifier, showLoadMoreButton = false,listState = listState,gridState = gridState)
+        open, null, next, modifier, showLoadMoreButton = false,listState = listState,gridState = gridState,singleGesturePaging = true)
+}
+
+/** One admitted continuation per scroll gesture, regardless of a source append,
+ * recomposition, request completion or temporary disabled continuation. */
+class SupplementalPagingGesture {
+    private var consumed = false
+    fun admit(scrolling: Boolean, nearEnd: Boolean, enabled: Boolean): Boolean {
+        if (!scrolling) { consumed = false; return false }
+        if (!nearEnd || !enabled || consumed) return false
+        consumed = true
+        return true
+    }
 }

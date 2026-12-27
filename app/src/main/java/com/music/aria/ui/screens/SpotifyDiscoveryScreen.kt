@@ -141,10 +141,10 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
         }
         val count = options.entries(section,current).size
         val next = current.next?.takeIf(::authorized)
-        if (count <= screen.visibleLimit && next == null) return
-        screen.visibleLimit += SPOTIFY_VISIBLE_PAGE
+        val reveal=spotifyRevealNext(screen.visibleLimit,count,next!=null) ?: return
+        screen.visibleLimit=reveal.limit
         screen.fillBudget = 3
-        if (count < screen.visibleLimit && next != null) {
+        if (reveal.fetch && next != null) {
             screen.fillBudget--
             screen.pending = next
         }
