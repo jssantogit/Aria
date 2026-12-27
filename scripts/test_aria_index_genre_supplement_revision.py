@@ -1,10 +1,19 @@
 import unittest
 from uuid import UUID
 import test_aria_index_genre_revision as fixtures
-from aria_index_genre_supplement_revision import prepare,merged_rows,merged_expected
+from aria_index_genre_supplement_revision import prepare,merged_rows,merged_expected,capture_track_probes
 from aria_index_static_v2 import route_segment
 
 class SupplementRevisionTest(fixtures.RevisionTest):
+    def test_capture_exact_pages_not_tail_heuristic(self):
+        rows=[{"identity":{"id":str(i)},"evidence":"direct_recording_membership"} for i in range(103)]
+        rows[5]["evidence"]="musicbrainz_signed_community_tag"
+        rows[51]["evidence"]="inferred_from_signed_artist_tag"
+        probes={};route="genre/test/tracks"
+        self.assertEqual(list(capture_track_probes(iter(rows),route,"raw black metal",probes)),rows)
+        self.assertEqual((probes[route]["signed"]["page"],probes[route]["signed"]["row"]),(0,5))
+        self.assertEqual((probes[route]["inferred"]["page"],probes[route]["inferred"]["row"]),(1,1))
+        self.assertEqual(probes[route]["inferred"]["identity"],rows[51]["identity"])
     def test_reconcile_exact_identity_and_provenance(self):
         self.db.execute("ATTACH DATABASE ':memory:' AS supp")
         self.db.executescript("""

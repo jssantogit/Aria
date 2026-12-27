@@ -104,6 +104,18 @@ def validate_revision_transition(prior,generation,families,revision):
     require(all(prior["families"][k]==families[k] for k in FAMILIES if k!="genre"),"genre revision changed another family")
     require(prior["families"]["genre"]["root_sha256"]!=families["genre"]["root_sha256"],"revision identical to active genre root")
 
+def validate_supplement_evidence(probes,route,label,total,page):
+    required={"inferred","signed"} if label in ("progressive death metal","raw black metal") else {"inferred"}
+    require(set(probes[route])==required,"missing supplemental evidence "+route)
+    for category,probe in probes[route].items():
+        n,i=probe["page"],probe["row"]
+        require(type(n) is int and type(i) is int and n>=0 and 0<=i<50 and 50*n+i<total,"evidence position")
+        evidence=probe["evidence"]
+        require((category=="inferred" and evidence.startswith("inferred_from_")) or
+                (category=="signed" and evidence=="musicbrainz_signed_community_tag"),"evidence class")
+        actual=page("genre",route,n)["rows"][i]
+        require(actual["identity"]==probe["identity"] and actual["evidence"]==evidence,"remote evidence identity "+route)
+
 def validate_root(root,proof,raw,family,request):
     require(root["schema"]==2 and root["scope"]=="github_static_typed_catalog_candidate_not_production" and root["generation"]==request["generation"] and root["page_size"]==50,"root scope/generation")
     require(root["provenance"]["family"]==family and root["provenance"]["full_proof_sha256"]==request["full_proof_sha256"],"root family/lineage")
@@ -265,18 +277,25 @@ def probe(out,public):
         revision=read(out/"genre-revision-proof.json")
         require(revision["genre_revision"]==roots["genre"]["provenance"]["genre_revision"] and revision["root_sha256"]==payload["families"]["genre"]["root_sha256"],"revision proof lineage")
         # Test specifically the newly admitted shelves, including a formerly empty route.
-        for label in ("progressive metal","technical death metal","death metal","djent","vocal jazz","v-pop","t-pop","k-pop","j-pop"):
+        labels=("progressive metal","technical death metal","death metal","djent","vocal jazz","v-pop","t-pop","k-pop","j-pop")
+        supplement="supplement_artifact" in revision["genre_revision"]
+        if supplement:labels+=("progressive death metal","raw black metal")
+        for label in labels:
             segment=payload["genre_routes"][label]
             for section in ("tracks","albums","artists","singles_eps","other_releases","related_releases","related_artists"):
                 route="genre/"+segment+"/"+section
                 expected=revision["route_counts"][route]
                 first=page("genre",route)
                 require(first["total"]==expected,"revision total "+route)
+                if section=="tracks":require(expected>0,"required genre track section empty "+route)
                 if expected:
                     tail=page("genre",route,(expected-1)//50)
                     require(tail["next"] is None,"revision tail "+route)
                     if section=="tracks":
-                        require(any(r["evidence"].startswith("inferred_from_") for r in tail["rows"]),"missing inferred track evidence "+route)
+                        if supplement:
+                            validate_supplement_evidence(revision["supplement_evidence_probes"],route,label,expected,page)
+                        else:
+                            require(any(r["evidence"].startswith("inferred_from_") for r in tail["rows"]),"missing inferred track evidence "+route)
                         genre[label]=expected
                 else:require(not first["rows"] and first["next"] is None,"revision empty "+route)
     aid="49204a7a-ed85-407a-828f-6fd46f1d8126"

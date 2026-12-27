@@ -11,7 +11,7 @@ from aria_source_index import digest,read,require
 from aria_index_restore import download,extract_exact
 from aria_index_query_bank import QUERIES,FORMS,page,routes
 from aria_index_static_projection import selected,expected,project,sampled
-from aria_index_static_v2 import route_segment
+from aria_index_static_v2 import route_segment,get_page,PAGE
 from aria_index_genre_revision import attach_induction,additions,GUARDS
 
 KINDS = {
@@ -154,12 +154,29 @@ def merged_expected(db,family):
         adjust(section,"SELECT x.route,count(*) FROM mbctx.route_recording_context x JOIN supp.supp_recording s ON s.route=x.route AND s.entity=x.recording WHERE x.existing_recording_membership=0 AND "+cond+" AND "+extra_guard("tracks")+" GROUP BY x.route",-1)
     return out
 
-def merged_sources(db,m,family,samples):
+BASE_FOCUS=("progressive metal","technical death metal","death metal","djent","vocal jazz","v-pop","t-pop","k-pop","j-pop")
+METAL_FOCUS=("progressive death metal","raw black metal")
+
+def capture_track_probes(rows,route,label,probes):
+    checks=probes.setdefault(route,{})
+    for index,row in enumerate(rows):
+        evidence=row["evidence"]
+        category=("inferred" if evidence.startswith("inferred_from_") else
+                  "signed" if evidence=="musicbrainz_signed_community_tag" and label in METAL_FOCUS else None)
+        if category and category not in checks:
+            checks[category]=dict(page=index//PAGE,row=index%PAGE,identity=row["identity"],evidence=evidence)
+        yield row
+
+def merged_sources(db,m,family,samples,probes=None):
     for item in routes(db):
         rid=item["id"]
         for sec in QUERIES:
             route="genre/"+route_segment(rid)+"/"+sec
-            it=iter(merged_rows(db,m,rid,sec))
+            label=item["title"].casefold()
+            rows=merged_rows(db,m,rid,sec)
+            if probes is not None and sec=="tracks" and label in BASE_FOCUS+METAL_FOCUS:
+                rows=capture_track_probes(rows,route,label,probes)
+            it=iter(rows)
             def fetch(cursor):
                 rows=list(itertools.islice(it,100))
                 return dict(rows=rows,next=True if len(rows)==100 else None)
@@ -174,6 +191,21 @@ def main():
             receipt=attach_induction(db,m,full_sha,stage);receipt.update(attach_supplement(db,m,full_sha,stage,pins))
             receipt["merge_counts"]=prepare(db)
             print("ARIA_GENRE_SUPPLEMENT_MERGE "+json.dumps(receipt,sort_keys=True),flush=True)
-            project(db,m,full_sha,"genre",a.output,expected_fn=merged_expected,sources_fn=merged_sources,revision=receipt)
+            probes={}
+            project(db,m,full_sha,"genre",a.output,expected_fn=merged_expected,
+                    sources_fn=lambda db,m,family,samples:merged_sources(db,m,family,samples,probes),revision=receipt)
+            root=read(a.output/"catalog-root-v2.json")
+            for label in BASE_FOCUS+METAL_FOCUS:
+                segment=root["provenance"]["genre_routes"][label]
+                route="genre/"+segment+"/tracks"
+                require(set(probes[route])==({"inferred","signed"} if label in METAL_FOCUS else {"inferred"}),"required evidence "+route)
+                for probe in probes[route].values():
+                    page0=get_page(a.output,root,route,dict(generation=root["generation"],route=route,page=probe["page"]))
+                    row=page0["rows"][probe["row"]]
+                    require(row["identity"]==probe["identity"] and row["evidence"]==probe["evidence"],"evidence roundtrip")
+            proof=read(a.output/"projection-proof.json")
+            proof["supplement_evidence_probes"]=probes
+            (a.output/"projection-proof.json").write_text(json.dumps(proof,sort_keys=True)+"\n")
+            print("ARIA_GENRE_SUPPLEMENT_EVIDENCE "+json.dumps(probes,sort_keys=True),flush=True)
         finally:db.close()
 if __name__=="__main__":main()
