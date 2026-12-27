@@ -39,6 +39,7 @@ internal class AppleMusicWebSearchAdapter(
         val visited = previous?.visitedTokens.orEmpty().toMutableSet()
         var cursor = previous?.token
         var overlaps = 0
+        var advanced:CatalogSearchPage?=null
         // Every physical request still passes through the policy gateway.
         // Skip at most three entirely repeated upstream pages; never fabricate
         // a terminal page when the source still advertises more.
@@ -81,9 +82,13 @@ internal class AppleMusicWebSearchAdapter(
             }
             if (next == null)
                 return ProviderCallResult.Failed(AppleMusicWebProtocolException("Missing Apple continuation"))
+            advanced=raw.copy(items=emptyList(),sourceOverlapCount=overlaps,
+                continuation=raw.continuation?.copy(seenNativeIds=seen.toSet(),visitedTokens=visited.toSet()))
             cursor = next
         }
-        return ProviderCallResult.Failed(AppleMusicWebProtocolException("No unique Apple search progress"))
+        // Valid zero-yield pages still advanced an exact opaque cursor.
+        // Returning the old cursor would loop forever on the same duplicates.
+        return advanced?.let{ProviderCallResult.Success(it)}?:ProviderCallResult.Failed(AppleMusicWebProtocolException("No Apple search progress"))
     }
 
     private fun project(

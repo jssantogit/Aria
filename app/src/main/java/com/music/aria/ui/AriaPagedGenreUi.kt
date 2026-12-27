@@ -165,7 +165,22 @@ private fun neutralShelfLabel(value:String):String=value
 private fun cardKey(card:ShelfItem)=card.browseId?:card.videoId?:card.title+"\u0000"+card.subtitle
 private fun moduleCards(m:AriaPagedGenreModule)=m.rows.map(::ariaPagedShelfCard)+m.nativeRows.map{it.card}
 private fun groupModules(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>)=modules.filter{groupFor(it)?.key==g.key}
-private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>)=base.filter{it.catalogRole in g.roles}
+internal fun ariaExplicitEssentialPlaylist(item:ShelfItem):Boolean{
+    if(!item.browseId.orEmpty().contains(":playlist:"))return false
+    val label=item.title.trim().lowercase(java.util.Locale.ROOT)
+    return label.endsWith(": essenciais")||label.endsWith(": essentials")||
+        label.endsWith(" essentials")||label.startsWith("essenciais de ")||label.startsWith("essenciais do ")
+}
+private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>):List<HomeShelf>{
+    val ordinary=base.filter{it.catalogRole in g.roles}
+    val playlistRoles=setOf(CatalogShelfRole.GENRE_PLAYLISTS,CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS)
+    return when(g.key){
+        "essentials"->ordinary+base.filter{it.catalogRole in playlistRoles}.mapNotNull{s->
+            s.copy(items=s.items.filter(::ariaExplicitEssentialPlaylist)).takeIf{it.items.isNotEmpty()}}
+        "playlists"->ordinary.mapNotNull{s->s.copy(items=s.items.filterNot(::ariaExplicitEssentialPlaylist)).takeIf{it.items.isNotEmpty()}}
+        else->ordinary
+    }
+}
 private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<ShelfItem>{
     // Each stream remains in its source order, with a round-robin weave
     // rather than draining all records of the largest source first.
@@ -235,7 +250,7 @@ internal fun ariaGenreOriginalShelf(base:List<HomeShelf>,display:HomeShelf,item:
 /** Module paging is still routed to the original live provider role. */
 internal fun ariaGenreNativePagingRole(base:List<HomeShelf>,displayRole:CatalogShelfRole,available:Set<CatalogShelfRole>):CatalogShelfRole?{
     val g=genreGroups.singleOrNull{displayRole in it.roles}
-    return base.firstOrNull{it.catalogRole in available&&(g==null&&it.catalogRole==displayRole||g!=null&&it.catalogRole in g.roles)}?.catalogRole
+    return if(g==null)base.firstOrNull{it.catalogRole in available&&it.catalogRole==displayRole}?.catalogRole else sourceShelves(g,base).firstOrNull{it.catalogRole in available}?.catalogRole
 }
 internal fun ariaGenreDisplayedPagingRoles(base:List<HomeShelf>,display:List<HomeShelf>,available:Set<CatalogShelfRole>):Set<CatalogShelfRole> =
     display.mapNotNull{it.catalogRole?.takeIf{role->ariaGenreNativePagingRole(base,role,available)!=null}}.toSet()

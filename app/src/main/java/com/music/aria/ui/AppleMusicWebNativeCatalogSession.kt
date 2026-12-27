@@ -3344,8 +3344,12 @@ internal class AppleMusicWebNativeCatalogSession(
         return admitted(editorial) { gateway ->
             when (val result = gateway.roomContents(room,resourceKind,cursor=position.cursor)) {
                 is ProviderCallResult.Success -> {
-                    val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
-                        ?: return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete editorial page"))
+                    val roomOutcome=result.value.outcome
+                    val page=when(roomOutcome){
+                        is AppleMusicWebOutcome.Complete->roomOutcome.value
+                        is AppleMusicWebOutcome.Partial->roomOutcome.value.takeIf{roomOutcome.reason==AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES&&it.nextCursor!=null}
+                        else->null
+                    }?:return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete editorial page"))
                     val visited = position.visited + listOfNotNull(position.cursor)
                     val next = page.nextCursor
                     if (page.room != room || page.kind != resourceKind || (next != null && next in visited))
@@ -3376,8 +3380,8 @@ internal class AppleMusicWebNativeCatalogSession(
                     val pending = next?.let {
                         request.copy(position=AppleMusicWebRoomContinuation(room,it,visited))
                     }
-                    ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
-                        AmsEditorialPage(listOfNotNull(shelf),listOfNotNull(pending),curator)))
+                    val editorialPage=AmsEditorialPage(listOfNotNull(shelf),listOfNotNull(pending),curator)
+                    ProviderCallResult.Success(if(roomOutcome is AppleMusicWebOutcome.Partial)AppleMusicWebOutcome.Partial(editorialPage,roomOutcome.reason)else AppleMusicWebOutcome.Complete(editorialPage))
                 }
                 is ProviderCallResult.Failed -> result
                 ProviderCallResult.Denied -> ProviderCallResult.Denied

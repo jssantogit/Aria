@@ -34,7 +34,7 @@ internal data class CatalogSearchContinuation(
         this.provider == provider && kind == request.kind && query == request.query &&
             storefront.equals(request.storefront, ignoreCase = true) && page == request.page &&
             page > 1 && limit == request.limit && token.isNotBlank() && token.length <= 4096 &&
-            seenNativeIds.size <= 6000 && visitedTokens.size <= 60 && token !in visitedTokens
+            token !in visitedTokens
 }
 
 /** Native identity is scoped to its OWN source; storefronts are not MBIDs. */

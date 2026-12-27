@@ -110,7 +110,7 @@ internal data class AmsEditorialPaging(
      * Deprioritize their next cursor without deleting the traversal. */
     val zeroYieldStreaks: Map<AmsEditorialRequest, Int> = emptyMap(),
 ) {
-    val hasMore: Boolean get() = pending.isNotEmpty() && pages < 40
+    val hasMore: Boolean get() = pending.isNotEmpty()
     fun moduleRoles(tag: String?): Set<CatalogShelfRole> =
         if (hasMore) pending.mapNotNull { it.continuationRole(tag) }.toSet() else emptySet()
     val homeModuleRoles: Set<CatalogShelfRole> get() = moduleRoles(null)
@@ -587,7 +587,15 @@ internal class AppleMusicWebEditorialUiSession(
             }
             val currentPaging = _state.value.paging[tag] ?: return@launch
             val outcome = (result as? ProviderCallResult.Success)?.value
-            val page = (outcome as? AppleMusicWebOutcome.Complete)?.value?.takeIf { page ->
+            val safePage=when(outcome){
+                is AppleMusicWebOutcome.Complete->outcome.value
+                is AppleMusicWebOutcome.Partial->outcome.value.takeIf{candidate->
+                    request is AmsEditorialRequest.Room&&outcome.reason==com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES&&
+                        candidate.pending.any{next->next is AmsEditorialRequest.Room&&next!=request&&next.position.room==request.position.room&&next.copy(position=request.position)==request}
+                }
+                else->null
+            }
+            val page = safePage?.takeIf { page ->
                 role == null || (page.shelves.all { it.catalogRole == role } &&
                     page.pending.all { it.continuationRole(tag) == role })
             }

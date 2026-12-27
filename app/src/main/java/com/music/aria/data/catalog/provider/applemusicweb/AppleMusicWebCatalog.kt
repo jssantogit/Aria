@@ -397,7 +397,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         kind: AppleMusicWebKind, query: String, country: String,
         page: Int = 1, limit: Int = 25, continuation: String? = null,
     ): AppleMusicWebPage {
-        require(page in 1..20 && limit in 1..100)
+        require(page>=1 && page<Int.MAX_VALUE && (continuation!=null||page<=20) && limit in 1..100)
         require(query.isNotBlank() && query.length <= 120 && query.none(Char::isISOControl))
         require(continuation == null || page > 1)
         val sf = storefront(country)
