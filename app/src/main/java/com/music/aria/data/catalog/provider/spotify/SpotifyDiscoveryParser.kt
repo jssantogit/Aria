@@ -14,7 +14,8 @@ internal data class Entry(
 )
 internal enum class Section {
     TRACKS, ARTISTS, ALBUMS, SINGLES, PLAYLISTS, SHOWS, EPISODES, TOP, RELATED,
-    DISCOGRAPHY, RECOMMENDED, EVENTS, RECENT_ARTISTS, MEMBERS
+    DISCOGRAPHY, RECOMMENDED, EVENTS, RECENT_ARTISTS, MEMBERS, PICK, LATEST, POPULAR,
+    COMPILATIONS, APPEARS, FEATURING, DISCOVERED, CURATED, MORE_ALBUMS, EDITIONS
 }
 internal data class Page(
     val subject: Entry? = null,
@@ -45,10 +46,23 @@ private fun Obj.art(): String? {
 }
 private fun Obj.artists() = listOf("firstArtist", "otherArtists", "artists")
     .flatMap { child(it)?.rows().orEmpty() }.distinctBy { it.text("uri") ?: it.person() }
+private fun Obj.releaseDate(): String? {
+    val iso = text("isoString")?.substringBefore('T')
+    val year = text("year")?.toIntOrNull() ?: iso?.take(4)?.toIntOrNull() ?: return null
+    if (year !in 1..9999) return null
+    val y = year.toString().padStart(4,'0')
+    if (text("precision") == "YEAR") return y
+    val m = text("month")?.toIntOrNull() ?: iso?.split('-')?.getOrNull(1)?.toIntOrNull() ?: return y
+    val month = runCatching { java.time.YearMonth.of(year,m) }.getOrNull() ?: return null
+    if (text("precision") == "MONTH") return month.toString()
+    val d = text("day")?.toIntOrNull() ?: iso?.split('-')?.getOrNull(2)?.toIntOrNull() ?: return month.toString()
+    return runCatching { month.atDay(d).toString() }.getOrNull()
+}
 private fun Obj.entry(kind: Kind): Entry? {
+    if (text("mediaType") == "VIDEO" || (get("mediaTypes") as? JsonArray)?.let { it.isNotEmpty() && JsonPrimitive("AUDIO") !in it } == true) return null
     val key = Key.parse(text("uri")) ?: return null
     if (key.kind != kind || text("id")?.let { it != key.id } == true) return null
-    val title = person() ?: text("title") ?: return null
+    val title = person() ?: text("title") ?: key.id.takeIf { kind == Kind.USER } ?: return null
     val album = child("albumOfTrack")
     val profile = child("profile")
     val stats = child("stats")
@@ -57,7 +71,7 @@ private fun Obj.entry(kind: Kind): Entry? {
     val by = artists().mapNotNull { it.person() }.joinToString(", ").ifBlank { null }
     return Entry(key, title, art() ?: album?.art(),
         by ?: owner?.text("name") ?: text("owner_name") ?: child("publisher")?.text("name") ?: child("location")?.text("city"),
-        date?.text("isoString") ?: text("startDateIsoString"),
+        date?.releaseDate() ?: text("startDateIsoString"),
         (child("duration") ?: child("trackDuration"))?.number("totalMilliseconds"),
         number("playcount"), text("trackNumber")?.toIntOrNull(), text("discNumber")?.toIntOrNull(),
         child("contentRating")?.text("label") == "EXPLICIT", text("type"),
@@ -129,9 +143,28 @@ internal fun decode(q: Query, response: Obj): Page {
         }
         Operation.ARTIST -> {
             val disc = node.child("discography")
+            val related = node.child("relatedContent")
+            val profile = node.child("profile")
+            val pin = profile?.child("pinnedItem")?.child("itemV2")?.child("data")
+            val pinKind = Key.parse(pin?.text("uri"))?.kind
+            if (pin != null && pinKind != null) list(Section.PICK,listOf(pin),pinKind)
+            list(Section.LATEST,listOfNotNull(disc?.child("latest")),Kind.ALBUM)
+            list(Section.POPULAR,disc?.child("popularReleasesAlbums")?.rows().orEmpty(),Kind.ALBUM)
             add(Section.TOP,disc?.child("topTracks")?.rows().orEmpty().mapNotNull { it.child("track")?.entry(Kind.TRACK) })
             list(Section.ALBUMS,releases(disc?.child("albums")?.rows().orEmpty()),Kind.ALBUM)
             list(Section.SINGLES,releases(disc?.child("singles")?.rows().orEmpty()),Kind.ALBUM)
+            list(Section.COMPILATIONS,releases(disc?.child("compilations")?.rows().orEmpty()),Kind.ALBUM)
+            list(Section.APPEARS,releases(related?.child("appearsOn")?.rows().orEmpty()),Kind.ALBUM)
+            list(Section.CURATED,profile?.child("playlistsV2")?.rows().orEmpty().mapNotNull { it.child("data") },Kind.PLAYLIST)
+            list(Section.FEATURING,related?.child("featuringV2")?.rows().orEmpty().mapNotNull { it.child("data") },Kind.PLAYLIST)
+            list(Section.DISCOVERED,related?.child("discoveredOnV2")?.rows().orEmpty().mapNotNull { it.child("data") },Kind.PLAYLIST)
+            list(Section.RELATED,related?.child("relatedArtists")?.rows().orEmpty(),Kind.ARTIST)
+            list(Section.EVENTS,node.child("goods")?.child("concerts")?.rows().orEmpty().mapNotNull { it.child("data") },Kind.CONCERT)
+            val cities = node.child("stats")?.child("topCities")?.rows().orEmpty().mapNotNull {
+                val city = it.text("city") ?: return@mapNotNull null
+                listOfNotNull(city,it.text("country"),it.number("numberOfListeners")?.toString()).joinToString(" · ")
+            }
+            if (cities.isNotEmpty()) notes += "Ouvintes por cidade\n" + cities.joinToString("\n")
         }
         Operation.ALBUM, Operation.PLAYLIST -> {
             val playlist = q.op == Operation.PLAYLIST
@@ -143,7 +176,13 @@ internal fun decode(q: Query, response: Obj): Page {
                 entry?.copy(position = q.offset + i + 1, added = item.child("addedAt")?.text("isoString"),
                     image = entry.image ?: subject?.image?.takeUnless { playlist })
             })
-            if (!playlist) list(Section.ARTISTS,node.artists(),Kind.ARTIST)
+            if (!playlist && q.offset == 0) {
+                list(Section.ARTISTS,node.artists(),Kind.ARTIST)
+                list(Section.EDITIONS,node.child("releases")?.rows().orEmpty().filter { it.text("uri") != subject?.key?.uri },Kind.ALBUM)
+                list(Section.MORE_ALBUMS,node.child("moreAlbumsByArtist")?.rows().orEmpty().flatMap {
+                    it.child("discography")?.child("popularReleasesAlbums")?.rows().orEmpty()
+                }.filter { it.text("uri") != subject?.key?.uri },Kind.ALBUM)
+            }
         }
         Operation.ARTIST_RELATED -> list(Section.RELATED,
             requireNotNull(node.child("relatedContent")?.child("relatedArtists")).rows(),Kind.ARTIST)
@@ -154,6 +193,13 @@ internal fun decode(q: Query, response: Obj): Page {
         Operation.EPISODE -> list(Section.SHOWS,listOfNotNull(node.child("podcastV2")?.child("data")),Kind.SHOW)
         Operation.SHOW -> {
             node.child("publisher")?.text("name")?.let { notes += it }
+            val topics = node.child("topics")?.rows().orEmpty().mapNotNull { it.text("title") }
+            if (topics.isNotEmpty()) notes += topics.joinToString(" · ")
+            node.child("rating")?.child("averageRating")?.takeIf { it.text("showAverage") == "true" }
+                ?.text("average")?.toDoubleOrNull()?.takeIf { it in 0.0..5.0 }?.let { notes += "★ %.1f".format(it) }
+            list(Section.EPISODES,node.child("episodesV2")?.rows().orEmpty().mapNotNull {
+                it.child("entity")?.child("data")
+            },Kind.EPISODE)
             next = Query(Operation.SHOW_EPISODES,q.value)
         }
         Operation.SHOW_EPISODES -> list(Section.EPISODES,page(requireNotNull(node.child("episodesV2")))
@@ -175,6 +221,13 @@ internal fun decode(q: Query, response: Obj): Page {
             incomplete = (node.number("total_public_playlists_count") ?: 0) > node.rows("public_playlists").size
         }
         Operation.COLORS -> error("palette")
+    }
+    if (q.op == Operation.ARTIST) {
+        val seen = mutableSetOf<Key>()
+        for ((section, entries) in groups.toMap()) {
+            val unique = entries.filter { seen.add(it.key) }
+            if (unique.isEmpty()) groups.remove(section) else groups[section] = unique
+        }
     }
     return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"))
 }

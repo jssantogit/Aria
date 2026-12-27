@@ -47,6 +47,16 @@ private fun Section.label() = when (this) {
     Section.RECOMMENDED -> "Álbuns a partir desta faixa"
     Section.EVENTS -> "Próximos shows"
     Section.RECENT_ARTISTS -> "Artistas recentes"
+    Section.PICK -> "Escolha do artista"
+    Section.LATEST -> "Último lançamento"
+    Section.POPULAR -> "Lançamentos populares"
+    Section.COMPILATIONS -> "Coletâneas"
+    Section.APPEARS -> "Participações"
+    Section.FEATURING -> "Playlists em destaque"
+    Section.DISCOVERED -> "Onde descobrir este artista"
+    Section.CURATED -> "Playlists do artista"
+    Section.MORE_ALBUMS -> "Mais álbuns do artista"
+    Section.EDITIONS -> "Outras edições"
     Section.MEMBERS -> "Faixas"
 }
 
