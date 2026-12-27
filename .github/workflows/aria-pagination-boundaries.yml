@@ -27,12 +27,18 @@ jobs:
           printf '%s' "$MB_PUBLIC" | base64 --decode > "$RUNNER_TEMP/aria-index-public.der"
           python3 scripts/stage_musicbrainz_index_assets.py --trusted-key "$RUNNER_TEMP/aria-index-public.der" --output "$RUNNER_TEMP/trust-check"
           cmp "$RUNNER_TEMP/aria-index-public.der" "$RUNNER_TEMP/trust-check/musicbrainz-index-trust/public.der"
-      - name: Full Android test suite
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-14-15-i7-v1
+      - name: Verify and prefetch pinned Robolectric framework dependencies
+        run: python3 scripts/aria-robolectric-frameworks.py "$RUNNER_TEMP/aria-robolectric-frameworks"
+      - name: Full Android and shared catalog UI test suites
         run: |
           set -euo pipefail
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false -Paria.musicBrainzIndexRemoteRequired=true -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/aria-index-public.der" :app:testDevDebugUnitTest
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false -Paria.musicBrainzIndexRemoteRequired=true -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/aria-index-public.der" -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-robolectric-frameworks" :app:testDevDebugUnitTest :sharedUi:jvmTest
       - name: Assemble and verify exact signed ARM64 APK with remote trust
         run: |
           set -euo pipefail
