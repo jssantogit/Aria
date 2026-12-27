@@ -116,7 +116,9 @@ def main():
     output=TMP/"aria-collection-store";output.mkdir(exist_ok=True)
     report={}
     for family,routes in families.items():
-        dest=output/family;dest.mkdir()
+        dest=output/family
+        # PackWriter creates the family directory and rejects preexisting output.
+        assert not dest.exists(),"family output already exists"
         root=build(dest,generation,routes.items(),dict(family=family,source_generation=generation,scope="authorial_metadata_research"))
         assert root["route_count"]==len(routes) and root["provenance"]["family"]==family
         for route,expect in routes.items():read_all(dest,root,route,expect)
