@@ -51,6 +51,8 @@ internal sealed interface AmsEditorialRequest {
         val tag: String? = null,
         val resourceKind: AppleMusicWebKind = AppleMusicWebKind.ALBUM,
     ) : AmsEditorialRequest
+    data class SearchGenre(val tag:String,val nativeId:String?,val label:String,val market:String,
+        val kind:AppleMusicWebKind,val cursor:String,val visited:Set<String> = emptySet()) : AmsEditorialRequest
     data class RefreshGenre(val tag: String,val curator: AppleMusicWebCuratorRef) : AmsEditorialRequest
 }
 
@@ -71,6 +73,12 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
 /** Only exact curator room requests may target a genre module.
  * Whole-curator refresh remains a separate supplemental request. */
 private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
+    if(this is AmsEditorialRequest.SearchGenre)return if(nativeId==null)CatalogShelfRole.GENRE_RELEASES else when(kind){
+        AppleMusicWebKind.ALBUM->CatalogShelfRole.GENRE_ALBUMS
+        AppleMusicWebKind.SONG->CatalogShelfRole.GENRE_STYLE_SONGS
+        AppleMusicWebKind.ARTIST->CatalogShelfRole.GENRE_STYLE_ARTISTS
+        else->null
+    }
     val request = this as? AmsEditorialRequest.Room ?: return null
     if (request.homeKind != null || request.curator == null || request.tag == null) return null
     val extra = amsCuratorExtraShelf(request.position.room)
@@ -81,7 +89,7 @@ private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
 }
 
 private fun AmsEditorialRequest.continuationRole(tag: String?): CatalogShelfRole? =
-    if (tag == null) homeContinuationRole() else genreContinuationRole()
+    if (tag == null) homeContinuationRole() else if(this is AmsEditorialRequest.SearchGenre&&this.tag!=tag)null else genreContinuationRole()
 
 internal data class AmsEditorialPage(
     val shelves: List<HomeShelf>,

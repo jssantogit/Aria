@@ -503,4 +503,32 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertNull(amsRecentCompleteDate("2026-12-28",today))
         assertNull(amsRecentCompleteDate("2026-12",today))
     }
+    @Test fun nativeSearchContinuationKeepsExactLabelKindAndCursor():Unit=runBlocking{
+        val g=gate(editorial,search)
+        val calls=mutableListOf<String>()
+        val session=AppleMusicWebNativeCatalogSession({g}){owner->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,args->
+                calls+=path
+                when(path){
+                    "/v1/catalog/br/genres"->"""{"data":[{"id":"123","type":"genres","attributes":{"name":"Native Test"}}]}"""
+                    "/v1/catalog/br/search"->{
+                        assertEquals("Native Test",args["term"]);assertEquals("albums",args["types"])
+                        assertEquals("25",args["offset"])
+                        """{"results":{"albums":{"data":[{"id":"456","type":"albums","attributes":{"name":"Verified album","artistName":"Artist","genreNames":["Native Test"]}},{"id":"457","type":"albums","attributes":{"name":"Other","genreNames":["Unrelated"]}}],"next":"/v1/catalog/br/search?term=Native%20Test&types=albums&offset=50"}}}"""
+                    }
+                    else->error("unexpected path "+path)
+                }
+            }),owner)
+        }
+        val cursor="/v1/catalog/br/search?term=Native%20Test&types=albums&offset=25"
+        val request=AmsEditorialRequest.SearchGenre("ams-native:123","123","Native Test","br",AppleMusicWebKind.ALBUM,cursor)
+        assertTrue(session.nextEditorial(request.copy(tag="ams-native:999")) is ProviderCallResult.Failed)
+        assertTrue(session.nextEditorial(request.copy(visited=setOf(cursor))) is ProviderCallResult.Failed)
+        val out=(session.nextEditorial(request) as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("Verified album"),out.value.shelves.single().items.map{it.title})
+        val next=out.value.pending.single() as AmsEditorialRequest.SearchGenre
+        assertTrue(cursor in next.visited);assertTrue(next.cursor.endsWith("offset=50"))
+        assertEquals(listOf("/v1/catalog/br/genres","/v1/catalog/br/search"),calls)
+    }
+
 }

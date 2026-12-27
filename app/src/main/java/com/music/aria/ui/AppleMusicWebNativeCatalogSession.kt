@@ -146,7 +146,7 @@ internal fun amsStyleNeedsTrackDiscovery(
     ?.items?.size ?: 0) < AMS_STYLE_METADATA_TARGET ||
     (amsStyleSongShelf(songs,market,tag)?.items?.size ?: 0) < 12
 
-internal fun amsStyleTrackAlbumShelf(ids: List<String>, market: String, albums: List<AppleMusicWebItem>): HomeShelf? {
+internal fun amsStyleTrackAlbumShelf(ids: List<String>, market: String, albums: List<AppleMusicWebItem>,maxItems:Int=24): HomeShelf? {
     val byId = albums.asSequence().filter {
         it.kind == AppleMusicWebKind.ALBUM && it.storefront == market && it.title.isNotBlank()
     }.groupBy { it.id }
@@ -168,7 +168,7 @@ internal fun amsStyleTrackAlbumShelf(ids: List<String>, market: String, albums: 
             thumbnailUrl=observations.firstNotNullOfOrNull { appleMusicWebArtworkUrl(it.artworkUrl) },videoId=null,
             browseId=route.browseId,appleStoreUrl=observations.firstNotNullOfOrNull { appleMusicWebVerifiedStoreUrl(it) })
     }
-    return cards.take(24).takeIf { it.isNotEmpty() }?.let { HomeShelf("Álbuns do estilo",it, catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS) }
+    return cards.take(maxItems).takeIf { it.isNotEmpty() }?.let { HomeShelf("Álbuns do estilo",it, catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS) }
 }
 
 /** Independent exact track labels and verified editorial playlist membership
@@ -423,7 +423,7 @@ internal fun amsRootRecentAlbumShelf(rows: List<AppleMusicWebItem>, market: Stri
     val exact = rows.filter { it.kind == AppleMusicWebKind.ALBUM && it.storefront == market &&
         AppleMusicWebNativeRoute.parse(it.scopedId) != null &&
         it.genreNames.any { label -> appleMusicWebGenreNameMatches(label,tag) } }.map { it.id }.distinct()
-    return amsStyleRecentReleaseShelf(exact,market,rows,today)?.copy(catalogRole=CatalogShelfRole.GENRE_RELEASES)
+    return amsStyleRecentReleaseShelf(exact,market,rows,today,maxItems=rows.size)?.copy(catalogRole=CatalogShelfRole.GENRE_RELEASES)
 }
 
 internal fun amsArtistReleaseContinuationOrder(
@@ -441,6 +441,7 @@ internal fun amsStyleRecentReleaseShelf(
     today: java.time.LocalDate = java.time.LocalDate.now(),
     heading: String = "Lançamentos",
     maxAgeDays: Long = 180,
+    maxItems:Int=24,
 ): HomeShelf? {
     require(maxAgeDays > 0)
     val dates = albums.filter { it.kind == AppleMusicWebKind.ALBUM && it.storefront == market }
@@ -452,7 +453,7 @@ internal fun amsStyleRecentReleaseShelf(
             if (date.isAfter(today) || date.isBefore(today.minusDays(maxAgeDays))) null else id to date
         }.toMap()
     val ordered = ids.distinct().filter { it in dates }.sortedByDescending { dates[it] }
-    return amsStyleTrackAlbumShelf(ordered,market,albums)?.let{shelf->
+    return amsStyleTrackAlbumShelf(ordered,market,albums,maxItems)?.let{shelf->
         shelf.copy(items=shelf.items.map{card->card.copy(catalogReleaseDate=AppleMusicWebNativeRoute.parse(card.browseId)?.id?.let{dates[it]?.toString()})}).withAmsGenreHeading(heading)
     }
 }
@@ -1001,8 +1002,7 @@ internal fun projectNativeAmsGenreShelf(
         AppleMusicWebKind.ARTIST -> "Artistas do estilo" to CatalogShelfRole.GENRE_STYLE_ARTISTS
         else -> return null
     }
-    return editorialDiversePrefix(cards,24) { editorialCreditKey(it.subtitle) }
-        .takeIf { it.isNotEmpty() }?.let { HomeShelf(title,it,catalogRole=role) }
+    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(title,it,catalogRole=role) }
 }
 
 /** ViewModel-owned runtime boundary with the current provider gate and Room.
@@ -1520,7 +1520,7 @@ internal class AppleMusicWebNativeCatalogSession(
 
     /** Native genre IDs authorize directory lookup, not arbitrary search text.
      * Exact source labels establish membership; no ranking or freshness claim. */
-    private suspend fun nativeGenreLanding(id: String, storefront: String):
+    private suspend fun nativeGenreLanding(id: String, storefront: String, tag:String):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> = admitted(editorial) { gateway ->
         val directory = when (val result = gateway.genres(storefront)) {
             is ProviderCallResult.Success -> (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
@@ -1532,6 +1532,7 @@ internal class AppleMusicWebNativeCatalogSession(
             .singleOrNull { it.key.nativeId == id }
             ?: return@admitted ProviderCallResult.Success(AppleMusicWebOutcome.Unavailable("Genre not in native directory"))
         val shelves = mutableListOf<HomeShelf>()
+        val pending=mutableListOf<AmsEditorialRequest>()
         var incomplete = false
         for (kind in listOf(AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG, AppleMusicWebKind.ARTIST)) {
             when (val result = gateway.search(kind,category.title,storefront,limit=25)) {
@@ -1546,13 +1547,14 @@ internal class AppleMusicWebNativeCatalogSession(
                     val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
                     if (page == null) incomplete = true
                     else {
-                        if (page.hasMore || page.unresolvedReferences > 0) incomplete = true
+                        if(page.unresolvedReferences>0)incomplete=true
+                        page.nextCursor?.let{pending+=AmsEditorialRequest.SearchGenre(tag,id,category.title,storefront,kind,it)}
                         projectNativeAmsGenreShelf(category.title,storefront,kind,page.items)?.let { shelves += it }
                     }
                 }
             }
         }
-        val page = AmsEditorialPage(shelves)
+        val page = AmsEditorialPage(shelves,pending)
         ProviderCallResult.Success(if (incomplete)
             AppleMusicWebOutcome.Partial(page,AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
             else AppleMusicWebOutcome.Complete(page))
@@ -1797,7 +1799,7 @@ internal class AppleMusicWebNativeCatalogSession(
     private suspend fun providerGenre(tag: String, storefront: String, refresh: Boolean = false):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
         com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)?.let { id ->
-            return nativeGenreLanding(id, storefront)
+            return nativeGenreLanding(id, storefront,tag)
         }
         if (tag !in amsEditorialStyleParents) {
             val curated = curatedGenre(tag,storefront,refresh)
@@ -1821,8 +1823,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 if ((supplement.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return supplement
                 return curated
             }
-            val shelf = (supplement as? ProviderCallResult.Success)?.value ?: return curated
-            val merged = existing.copy(shelves=listOf(shelf)+existing.shelves)
+            val searchPage = (supplement as? ProviderCallResult.Success)?.value ?: return curated
+            val merged = existing.copy(shelves=searchPage.shelves+existing.shelves,pending=(existing.pending+searchPage.pending).distinct())
             return ProviderCallResult.Success(if (outcome is AppleMusicWebOutcome.Partial)
                 AppleMusicWebOutcome.Partial(merged,outcome.reason) else AppleMusicWebOutcome.Complete(merged))
         }
@@ -2038,10 +2040,11 @@ internal class AppleMusicWebNativeCatalogSession(
         }
 
     private suspend fun rootRecentReleaseSearch(tag: String, market: String):
-        ProviderCallResult<HomeShelf?> = admitted(editorial) { gateway ->
+        ProviderCallResult<AmsEditorialPage> = admitted(editorial) { gateway ->
             val today = java.time.LocalDate.now()
             val rows = mutableListOf<AppleMusicWebItem>()
             var cursor: String? = null
+            var following:String?=null
             val visited = hashSetOf<String>()
             for (index in 1..2) {
                 val result = gateway.search(AppleMusicWebKind.ALBUM,tag,market,page=index,limit=25,continuation=cursor)
@@ -2055,14 +2058,17 @@ internal class AppleMusicWebNativeCatalogSession(
                         else -> break
                     }
                 }
+                cursor?.let{visited.add(it)}
                 rows += page.items
+                val next=page.nextCursor
+                if(next!=null&&next in visited)return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Cyclic root search"))
+                following=next
                 val shelf = amsRootRecentAlbumShelf(rows,market,tag,today)
-                if ((shelf?.items?.size ?: 0) >= 4) break
-                val next = page.nextCursor ?: break
-                if (page.items.isEmpty() || !visited.add(next)) break
-                cursor = next
+                if ((shelf?.items?.size ?: 0) >= 4 || next==null) break
+                cursor=next
             }
-            ProviderCallResult.Success(amsRootRecentAlbumShelf(rows,market,tag,today))
+            val pending=following?.let{AmsEditorialRequest.SearchGenre(tag,null,tag,market,AppleMusicWebKind.ALBUM,it,visited.toSet())}
+            ProviderCallResult.Success(AmsEditorialPage(listOfNotNull(amsRootRecentAlbumShelf(rows,market,tag,today)),listOfNotNull(pending)))
         }
 
     private suspend fun searchedRecentStyleReleases(tag: String, market: String, excluded: Set<String>, target: Int):
@@ -3464,9 +3470,47 @@ internal class AppleMusicWebNativeCatalogSession(
             })
         }
 
+    /** Search continuations are bound to their original exact market, label, type and native genre. */
+    private suspend fun nextGenreSearch(request:AmsEditorialRequest.SearchGenre):ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> =
+        admitted(editorial){gateway->
+            if(request.cursor in request.visited||request.cursor.isBlank()||request.kind !in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.ARTIST,AppleMusicWebKind.SONG))
+                return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid genre search cursor"))
+            if(request.nativeId==null){
+                if(request.label!=request.tag||request.kind!=AppleMusicWebKind.ALBUM||!appleMusicWebGenreSupported(request.tag)||request.tag in amsEditorialStyleParents)
+                    return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid root genre query"))
+            }else{
+                if(com.music.aria.data.catalog.metadata.amsNativeGenreId(request.tag)!=request.nativeId)
+                    return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Foreign native genre"))
+                val directory=when(val result=gateway.genres(request.market)){
+                    ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed->return@admitted result
+                    is ProviderCallResult.Success->(result.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                }
+                if(com.music.aria.data.catalog.metadata.observedAmsGenres(directory,request.market).none{it.key.nativeId==request.nativeId&&it.title==request.label})
+                    return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Changed native genre label"))
+            }
+            when(val result=gateway.search(request.kind,request.label,request.market,page=2,limit=25,continuation=request.cursor)){
+                ProviderCallResult.Denied->ProviderCallResult.Denied
+                ProviderCallResult.Stale->ProviderCallResult.Stale
+                is ProviderCallResult.Failed->result
+                is ProviderCallResult.Success->{
+                    val page=(result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
+                        ?:return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete search page"))
+                    val seen=request.visited+request.cursor
+                    if(page.nextCursor!=null&&page.nextCursor in seen)return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Cyclic genre search"))
+                    val shelf=if(request.nativeId==null)amsRootRecentAlbumShelf(page.items,request.market,request.label,java.time.LocalDate.now())
+                        else projectNativeAmsGenreShelf(request.label,request.market,request.kind,page.items)
+                    val pending=page.nextCursor?.let{request.copy(cursor=it,visited=seen)}
+                    ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOfNotNull(shelf),listOfNotNull(pending))))
+                }
+            }
+        }
+
     /** One deliberate continuation, never a synthetic offset or another source. */
     suspend fun nextEditorial(request: AmsEditorialRequest):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
+        if(request is AmsEditorialRequest.SearchGenre)return nextGenreSearch(request)
         if (request is AmsEditorialRequest.RefreshGenre) {
             return when (val result = genre(request.tag,request.curator.storefront,true)) {
                 is ProviderCallResult.Success -> {

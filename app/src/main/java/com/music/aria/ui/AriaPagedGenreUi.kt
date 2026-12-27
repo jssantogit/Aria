@@ -276,7 +276,7 @@ internal fun ariaGenreOriginalShelf(base:List<HomeShelf>,display:HomeShelf,item:
 /** Module paging is still routed to the original live provider role. */
 internal fun ariaGenreNativePagingRole(base:List<HomeShelf>,displayRole:CatalogShelfRole,available:Set<CatalogShelfRole>):CatalogShelfRole?{
     val g=genreGroups.singleOrNull{displayRole in it.roles}
-    return if(g==null)base.firstOrNull{it.catalogRole in available&&it.catalogRole==displayRole}?.catalogRole else sourceShelves(g,base).firstOrNull{it.catalogRole in available}?.catalogRole
+    return if(g==null)base.firstOrNull{it.catalogRole in available&&it.catalogRole==displayRole}?.catalogRole else sourceShelves(g,base).firstOrNull{it.catalogRole in available}?.catalogRole?:available.firstOrNull{it in g.roles}
 }
 internal fun ariaGenreDisplayedPagingRoles(base:List<HomeShelf>,display:List<HomeShelf>,available:Set<CatalogShelfRole>):Set<CatalogShelfRole> =
     display.mapNotNull{it.catalogRole?.takeIf{role->ariaGenreNativePagingRole(base,role,available)!=null}}.toSet()
