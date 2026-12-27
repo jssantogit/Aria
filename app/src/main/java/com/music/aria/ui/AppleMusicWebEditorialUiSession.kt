@@ -178,6 +178,35 @@ internal fun amsHomeWithTrendingContinuation(
     return result
 }
 
+/** One identity/type/market fence for both ingestion and merging of pages. */
+internal fun amsGenreContinuationCardAdmitted(heading:String,role:CatalogShelfRole?,card:ShelfItem):Boolean{
+    if(card.videoId!=null||card.title.isBlank())return false
+    val semantic=role?:amsGenreModuleRole(heading)
+    val route=AppleMusicWebNativeRoute.parse(card.browseId)
+    val url=com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)
+    val song=amsSongStorefront(card.browseId)=="br"&&url!=null
+    val station=card.browseId.orEmpty().startsWith("apple_music_web:br:station:")&&url!=null
+    val collection=route?.storefront=="br"&&route.kind in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST)
+    return when(semantic){
+        CatalogShelfRole.GENRE_STATIONS->station
+        CatalogShelfRole.GENRE_STYLE_SONGS,CatalogShelfRole.GENRE_PLAYLIST_SONGS,
+        CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,CatalogShelfRole.GENRE_FEATURED_SONGS,
+        CatalogShelfRole.GENRE_NEW_SONGS,CatalogShelfRole.GENRE_POPULAR_SONGS->song
+        CatalogShelfRole.GENRE_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS,
+        CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,
+        CatalogShelfRole.GENRE_DEEP_PLAYLISTS,CatalogShelfRole.GENRE_SETLISTS,
+        CatalogShelfRole.GENRE_WORLD_PLAYLISTS->collection&&route?.kind==AppleMusicWebKind.PLAYLIST
+        CatalogShelfRole.GENRE_RELEASES,CatalogShelfRole.GENRE_LIVE_ALBUMS,CatalogShelfRole.GENRE_COMING_SOON,
+        CatalogShelfRole.GENRE_ALBUMS,CatalogShelfRole.GENRE_SINGLES_EPS,CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,
+        CatalogShelfRole.GENRE_EDITORIAL_ALBUMS,CatalogShelfRole.GENRE_ARTIST_ESSENTIALS,CatalogShelfRole.GENRE_STYLE_ALBUMS,
+        CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,CatalogShelfRole.GENRE_PLAYLIST_RELEASES,CatalogShelfRole.GENRE_ARTIST_RELEASES->collection&&route?.kind==AppleMusicWebKind.ALBUM
+        CatalogShelfRole.GENRE_FEATURED_ARTISTS,CatalogShelfRole.GENRE_STYLE_ARTISTS,
+        CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS,
+        CatalogShelfRole.GENRE_EMERGING_ARTISTS->collection&&route?.kind==AppleMusicWebKind.ARTIST
+        else->collection // legacy collection only; never admit unexplained song/station
+    }
+}
+
 internal fun amsGenreWithPlaylistContinuation(
     initial: List<HomeShelf>,paging: AmsEditorialPaging?,
 ): List<HomeShelf> {
@@ -191,16 +220,9 @@ internal fun amsGenreWithPlaylistContinuation(
     }
     val extras = named + ("Playlists" to (named["Playlists"].orEmpty() + generic))
     for ((heading,items) in extras) {
-        val valid = items.filter {
-            AppleMusicWebNativeRoute.parse(it.browseId)?.storefront == "br" ||
-                (heading in setOf("Músicas do estilo","Músicas das playlists","Faixas em destaque","Melhores músicas novas") &&
-                    amsSongStorefront(it.browseId) == "br" &&
-                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null) ||
-                (heading == "Estações" && it.browseId.orEmpty().startsWith("apple_music_web:br:station:") &&
-                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null)
-        }
-        if (valid.isEmpty()) continue
         val role = if (heading == "Lançamentos") CatalogShelfRole.GENRE_RELEASES else amsGenreModuleRole(heading)
+        val valid = items.filter { amsGenreContinuationCardAdmitted(heading,role,it) }
+        if (valid.isEmpty()) continue
         val matches = result.indices.filter { index ->
             val shelf = result[index]
             if (role != null) shelf.matchesCatalogRole(role, heading)
@@ -652,14 +674,13 @@ internal class AppleMusicWebEditorialUiSession(
                 val seen = existing.mapNotNull { it.browseId }.toHashSet().apply { addAll(rejectedIds) }
                 val accepted = shelf.items.filter { card ->
                     val route = AppleMusicWebNativeRoute.parse(card.browseId)
-                    val song = (tag == null || (tag in amsEditorialStyleParents &&
-                        shelf.title in setOf("Músicas do estilo","Músicas das playlists"))) &&
-                        amsSongStorefront(card.browseId) == "br" &&
-                        com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null
-                    val collection = route != null && route.kind in setOf(AppleMusicWebKind.ALBUM,
-                        AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST) && route.storefront == "br"
-                    (collection || song) && card.videoId == null && card.title.isNotBlank() &&
-                        card.browseId?.let(seen::add) == true
+                    val home = (route!=null&&route.storefront=="br"&&route.kind in setOf(AppleMusicWebKind.ALBUM,
+                        AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST))||
+                        (amsSongStorefront(card.browseId)=="br"&&
+                            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null)
+                    val admitted=if(tag==null)home&&card.videoId==null&&card.title.isNotBlank()
+                        else amsGenreContinuationCardAdmitted(shelf.title,shelfRole,card)
+                    admitted&&card.browseId?.let(seen::add)==true
                 }
                 observation?.event("paging_filter", "admitted", shelf.items.size, accepted.size, shelf,
                     counts = mapOf(

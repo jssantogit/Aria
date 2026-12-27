@@ -186,11 +186,12 @@ internal fun ariaExplicitEssentialPlaylist(item:ShelfItem):Boolean{
 private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>):List<HomeShelf>{
     val ordinary=base.filter{it.catalogRole in g.roles}
     val playlistRoles=genreGroups.single{it.key=="playlists"}.roles
+    val preservePlaylistRoles=playlistRoles - setOf(CatalogShelfRole.GENRE_PLAYLISTS,CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
     return when(g.key){
-        "essentials"->ordinary+base.filter{it.catalogRole in playlistRoles - setOf(CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_SETLISTS)}.mapNotNull{s->
+        "essentials"->ordinary+base.filter{it.catalogRole in playlistRoles - preservePlaylistRoles}.mapNotNull{s->
             s.copy(items=s.items.filter(::ariaExplicitEssentialPlaylist)).takeIf{it.items.isNotEmpty()}}
         "playlists"->ordinary.mapNotNull{s->
-            val items=if(s.catalogRole in setOf(CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_SETLISTS))s.items else s.items.filterNot(::ariaExplicitEssentialPlaylist)
+            val items=if(s.catalogRole in preservePlaylistRoles)s.items else s.items.filterNot(::ariaExplicitEssentialPlaylist)
             s.copy(items=items).takeIf{it.items.isNotEmpty()}}
         else->ordinary
     }
@@ -288,6 +289,10 @@ private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<
 private fun groupHasMore(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>):Boolean=
     groupModules(g,modules).any{it.next!=null}||eligibleCount(g,base,modules)>visibleLimit(g,modules,limits)
 internal fun ariaGenreRequiresFetch(eligible:Int,nextLimit:Int,hasCursor:Boolean):Boolean=hasCursor&&eligible<nextLimit
+internal fun ariaGenreNativeUniqueCount(base:List<HomeShelf>,role:CatalogShelfRole):Int{
+    val group=genreGroups.singleOrNull{role in it.roles}?:return 0
+    return combinedGroupCards(group,base,emptyList()).size
+}
 internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
@@ -393,8 +398,8 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         visibleTag==tag&&current()&&modules.any{row in it.rows}
     fun nativePagingNeeded(destination:String,base:CatalogGenreDisplay):Boolean{
         val g=genreGroups.singleOrNull{marker(it)==destination}?:return false
-        val native=sourceShelves(g,(base.state as? UiState.Success)?.data.orEmpty()).sumOf{it.items.size.toLong()}
-        return native<=ariaAdvanceVisibleLimit(visibleLimit(g,modules,limits)).toLong()
+        val native=ariaGenreNativeUniqueCount((base.state as? UiState.Success)?.data.orEmpty(),g.role)
+        return native<ariaAdvanceVisibleLimit(visibleLimit(g,modules,limits))
     }
     fun revealProviderNext(role:CatalogShelfRole){
         val g=genreGroups.singleOrNull{role in it.roles}?:return
@@ -417,20 +422,25 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val owner=session?:run{busy.remove(g.key);return}
         scope.launch{
             try{
-                var advanced=eligibleCount(g,shelves,modules)>oldLimit
-                for(old in members){
-                    val cursor=old.next?:continue
-                    // Deduplication and earlier shelves may exhaust eligible rows even
-                    // when a raw member buffer is larger than the visible limit.
+                // A raw page can contain only duplicates of other sources.
+                // Follow each authenticated cursor in bounded rounds until the
+                // requested visible window has eligible cards, or no progress.
+                for(round in 0 until 3){
                     if(eligibleCount(g,shelves,modules)>=limit)break
-                    val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
-                    if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
-                    val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
-                    if(m.bufferedCount>old.bufferedCount)advanced=true
-                    modules=modules.map{if(it.route==old.route)m else it}
+                    var progressed=false
+                    for(old in groupModules(g,modules)){
+                        val cursor=old.next?:continue
+                        if(eligibleCount(g,shelves,modules)>=limit)break
+                        val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
+                        if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
+                        val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
+                        modules=modules.map{if(it.route==old.route)m else it}
+                        progressed=true
+                    }
+                    if(!progressed)break
                 }
                 if(!current()||session!==owner)return@launch
-                if(advanced)limits=limits+(g.key to limit)
+                if(eligibleCount(g,shelves,modules)>oldLimit)limits=limits+(g.key to limit)
             }finally{busy.remove(g.key)}
         }
     }

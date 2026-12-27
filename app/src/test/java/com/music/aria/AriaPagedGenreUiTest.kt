@@ -186,4 +186,13 @@ class AriaPagedGenreUiTest{
         assertNull(ariaPagedCatalogRow("launches",JsonObject(release("launches").filterKeys{it!="first_day"})))
     }
 
+    @Test fun artistPlaylistsStayReachableAndNativeDuplicatesUseUniqueCount(){
+        val cards=(1..25).map{ShelfItem("Artist $it: essenciais","",null,null,"apple_music_web:br:playlist:pl.$it")}
+        val base=listOf(HomeShelf("Playlists de artistas",cards,catalogRole=CatalogShelfRole.GENRE_ARTIST_PLAYLISTS),
+            HomeShelf("Sucessos por ano",cards,catalogRole=CatalogShelfRole.GENRE_YEAR_HITS))
+        val shown=ariaPagedGenreShelves(base,emptyList())
+        assertEquals(listOf("Playlists"),shown.map{it.title})
+        assertEquals(25,ariaGenreNativeUniqueCount(base,CatalogShelfRole.GENRE_PLAYLISTS))
+        assertTrue(ariaGenreRequiresFetch(ariaGenreNativeUniqueCount(base,CatalogShelfRole.GENRE_PLAYLISTS),40,true))
+    }
 }

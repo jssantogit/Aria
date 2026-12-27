@@ -1003,4 +1003,36 @@ class AppleMusicWebEditorialUiSessionTest {
         assertNull(session.state.value.sourceGenre)
     }
 
+    @Test fun actualSessionAdmitsTypedStationAndSongContinuationsAndRejectsWrongKinds():Unit=runBlocking{
+        val g=gate()
+        val curator=AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val stationRoom=room.copy(curatorId=curator.id,title="Estações",id="126")
+        val songRoom=room.copy(curatorId=curator.id,title="Faixas em destaque",id="127")
+        val stationReq=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(stationRoom,"station-next"),curator=curator,tag="metal",resourceKind=AppleMusicWebKind.STATION)
+        val songReq=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(songRoom,"song-next"),curator=curator,tag="metal",resourceKind=AppleMusicWebKind.SONG)
+        val station=ShelfItem("Station","",null,null,"apple_music_web:br:station:ra.123",
+            appleStoreUrl="https://music.apple.com/br/station/metal/ra.123")
+        val bad=station.copy(browseId="apple_music_web:us:station:ra.123")
+        val song=ShelfItem("Song","Artist",null,null,"apple_music_web:br:song:123",
+            appleStoreUrl="https://music.apple.com/br/album/album/456?i=123")
+        val playlist=ShelfItem("Wrong playlist","",null,null,"apple_music_web:br:playlist:pl.123456")
+        val session=AppleMusicWebEditorialUiSession(this,{g},{error("unexpected home")},
+            { _,_,_->ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(shelf),listOf(stationReq,songReq),curator))) },
+            readNext={request->ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(
+                if(request==stationReq)listOf(HomeShelf("Estações",listOf(station,bad),catalogRole=CatalogShelfRole.GENRE_STATIONS))
+                else listOf(HomeShelf("Faixas em destaque",listOf(song,playlist),catalogRole=CatalogShelfRole.GENRE_FEATURED_SONGS)),
+                curator=curator)))})
+        session.loadGenre("metal");yield()
+        session.loadGenreModuleNext("metal",CatalogShelfRole.GENRE_STATIONS);yield()
+        session.loadGenreModuleNext("metal",CatalogShelfRole.GENRE_FEATURED_SONGS);yield()
+        val paging=session.state.value.paging["metal"]!!
+        assertEquals(listOf(station),paging.additionalByHeading["Estações"])
+        assertEquals(listOf(song),paging.additionalByHeading["Faixas em destaque"])
+        val displayed=amsGenreWithPlaylistContinuation(listOf(shelf),paging)
+        assertEquals(listOf(station),displayed.single{it.catalogRole==CatalogShelfRole.GENRE_STATIONS}.items)
+        assertEquals(listOf(song),displayed.single{it.catalogRole==CatalogShelfRole.GENRE_FEATURED_SONGS}.items)
+        assertFalse(session.containsCard("metal",bad))
+        assertFalse(session.containsCard("metal",playlist))
+    }
+
 }

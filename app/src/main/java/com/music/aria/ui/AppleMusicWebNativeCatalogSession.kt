@@ -3257,7 +3257,7 @@ internal class AppleMusicWebNativeCatalogSession(
                                 amsCuratorExtraShelf(room)?.takeIf {
                                     room.curatorId == curator.id && room.storefront == market
                                 }?.let { room to it }
-                            }.groupBy { it.second.heading }.values.mapNotNull { it.distinct().singleOrNull() }
+                            }.distinctBy { (room,spec)->Triple(room.id,room.storefront,spec.kind) }
                                 .sortedBy { (_,spec) -> when(spec.heading) {
                                     "Álbuns essenciais" -> 0
                                     "Artistas que amamos" -> 1
@@ -3289,7 +3289,11 @@ internal class AppleMusicWebNativeCatalogSession(
                                 }
                             }
                         }
-                        val page = AmsEditorialPage(shelves.map { it.withAmsGenreRole() },pending,landing.curator.identity)
+                        val projected=shelves.map { it.withAmsGenreRole() }.groupBy{it.title to it.catalogRole}.values.map{group->
+                            val first=group.first()
+                            first.copy(items=group.flatMap{it.items}.distinctBy{it.browseId?:it.title})
+                        }
+                        val page = AmsEditorialPage(projected,pending.distinct(),landing.curator.identity)
                         val previous = result.value.outcome as? AppleMusicWebOutcome.Partial<AppleMusicWebCuratorLanding>
                         if (previous != null) traceStyle(tag,"curator-landing",previous.reason.name)
                         return ProviderCallResult.Success(when {
