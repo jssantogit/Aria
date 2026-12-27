@@ -67,7 +67,7 @@ class EditorialRevisionTest(unittest.TestCase):
         counts={sec:0 for sec in NEW}
         for sec,row in typed_rows(db,rows,as_of):counts[sec]+=1
         prefix="genre/"+route_segment("test")+"/"
-        with patch("aria_index_editorial_revision.merged_expected",return_value={}),patch("aria_index_editorial_revision.routes",return_value=[{"id":"test"}]),patch("aria_index_editorial_revision.membership_sql",return_value="SELECT route,entity FROM member"):
+        with patch("aria_index_editorial_revision.merged_expected",return_value={}),patch("aria_index_editorial_revision.routes",return_value=[{"id":"test"}]),patch("aria_index_editorial_revision.membership_sql",return_value="SELECT route,entity FROM main.member"):
             self.assertEqual(editorial_expected(db,"genre",as_of),{prefix+k:v for k,v in counts.items()})
         self.assertEqual(counts["launches"],2)
         self.assertEqual(counts["editorial_albums"],1)
