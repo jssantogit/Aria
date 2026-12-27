@@ -3538,7 +3538,7 @@ internal class AppleMusicWebNativeCatalogSession(
         val allowed = setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS,
             AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,AppleMusicWebArtistShelf.LIVE_ALBUMS,
             AppleMusicWebArtistShelf.COMPILATIONS,AppleMusicWebArtistShelf.APPEARS_ON,
-            AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)
+            AppleMusicWebArtistShelf.ARTIST_PLAYLISTS,AppleMusicWebArtistShelf.SIMILAR_ARTISTS,AppleMusicWebArtistShelf.TOP_SONGS)
         if (request.view !in allowed)
             return ProviderCallResult.Failed(IllegalArgumentException("Unsupported artist view"))
         return admitted(editorial) { gateway ->
@@ -3564,6 +3564,8 @@ internal class AppleMusicWebNativeCatalogSession(
                         AppleMusicWebArtistShelf.SINGLES_AND_EPS -> source = source.copy(singlesAndEps=append(source.singlesAndEps))
                         AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS -> source = source.copy(featuredAlbums=append(source.featuredAlbums))
                         AppleMusicWebArtistShelf.ARTIST_PLAYLISTS -> source = source.copy(artistPlaylists=append(source.artistPlaylists))
+                        AppleMusicWebArtistShelf.SIMILAR_ARTISTS -> source = source.copy(similarArtists=append(source.similarArtists))
+                        AppleMusicWebArtistShelf.TOP_SONGS -> source = source.copy(topSongs=append(source.topSongs))
                         else -> {
                             val old = extra?.takeIf { it.artistBrowseId == route.browseId }
                                 ?: return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Missing artist view evidence"))

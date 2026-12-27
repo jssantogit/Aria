@@ -16,6 +16,8 @@ import com.music.aria.data.canvas.AppleArtistArtRepository
 import com.music.aria.data.catalog.metadata.ListenBrainzSimilarArtist
 import com.music.aria.data.catalog.metadata.ListenBrainzSimilarArtistsClient
 import com.music.aria.ui.components.CoverPlaceholder
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.components.PAGE_GUTTER
 import com.music.aria.ui.theme.ArtworkPalette
 import kotlinx.coroutines.CancellationException
@@ -106,6 +108,7 @@ internal fun NativeArtistSimilarShelf(
     palette: ArtworkPalette,
     onOpen: (CanonicalCatalogSearchRow) -> Unit,
     onLongPress: ((CanonicalCatalogSearchRow) -> Unit)? = null,
+    onExpand: ((HomeShelf) -> Unit)? = null,
 ) {
     val related by produceState<List<ListenBrainzSimilarArtist>>(
         initialValue = emptyList(), key1 = artistMbid,
@@ -143,6 +146,11 @@ internal fun NativeArtistSimilarShelf(
         horizontalPadding = PAGE_GUTTER,
         topPadding = 22.dp,
         itemKey = { it.mbid },
+        onShowAll=if(onExpand!=null&&related.distinctBy{it.mbid}.size>visible.size)({
+            onExpand(HomeShelf("Artistas semelhantes",related.distinctBy{it.mbid}.map{artist->
+                ShelfItem(artist.name,"",artwork[artist.mbid],null,"catalog:ARTIST:"+artist.mbid)
+            },moreBrowseId="aria-similar:"+artistMbid))
+        })else null,
     ) { artist ->
         val page = CanonicalCatalogSearchRow(
             musicBrainzId = artist.mbid,

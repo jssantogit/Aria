@@ -17,7 +17,7 @@ class ListenBrainzSimilarArtistsTest {
     @Test fun artistRadioRequestsValidFullPopularityWindow() {
         val parameters = com.music.aria.data.catalog.metadata.listenBrainzArtistRadioParameters()
         assertEquals("easy", parameters["mode"])
-        assertEquals("12", parameters["max_similar_artists"])
+        assertEquals("50", parameters["max_similar_artists"])
         assertEquals("1", parameters["max_recordings_per_artist"])
         assertEquals("0", parameters["pop_begin"])
         assertEquals("100", parameters["pop_end"])

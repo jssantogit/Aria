@@ -832,8 +832,8 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (editorialOnly && shelf in setOf(AppleMusicWebArtistShelf.SIMILAR_ARTISTS,
                     AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) return emptyList()
             val block = views?.obj(shelf.endpoint.removePrefix("view/"))
-            val pageable = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)
-            val primary = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS)
+            val pageable = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,AppleMusicWebArtistShelf.ARTIST_PLAYLISTS,AppleMusicWebArtistShelf.SIMILAR_ARTISTS,AppleMusicWebArtistShelf.TOP_SONGS)
+            val primary = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.SIMILAR_ARTISTS)
             val initial = try {
                 artistShelfItems(block, sf, shelf)
             } catch (malformed: AppleMusicWebProtocolException) {

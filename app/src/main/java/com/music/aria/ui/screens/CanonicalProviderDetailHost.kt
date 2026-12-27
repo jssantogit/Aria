@@ -237,6 +237,7 @@ internal fun CanonicalProviderDetailHost(
         "Coletâneas" -> AppleMusicWebArtistShelf.COMPILATIONS
         "Playlists" -> AppleMusicWebArtistShelf.ARTIST_PLAYLISTS
         "Com participação em" -> AppleMusicWebArtistShelf.APPEARS_ON
+        "Artistas semelhantes" -> AppleMusicWebArtistShelf.SIMILAR_ARTISTS
         else -> null
     }
     val activeAmsView=amsShelfView(activeShelf?.title)
@@ -325,6 +326,8 @@ internal fun CanonicalProviderDetailHost(
         },
         onAddSuggested = {},
         sourceFeaturedRelease = applePage?.featuredRelease,
+        onArtistSourceTracksLoadMore = if(canContinueAms&&amsEntry?.pagingLoading!=true&&amsPaging?.pending?.any{it.view==AppleMusicWebArtistShelf.TOP_SONGS}==true)
+            ({viewModel.appleMusicWebDetailNavigation.loadNextArtist(routeKey,AppleMusicWebArtistShelf.TOP_SONGS)})else null,
         onArtistReleaseSearch = if (appleArtist != null)
             viewModel::searchMoreAppleEditorialArtist else null,
         onArtistReleaseLoadMore = when {

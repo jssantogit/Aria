@@ -289,7 +289,7 @@ internal fun appleMusicWebAsSharedDetail(
                 page=DetailPage(route.browseId,identity.title,"Artista",identity.cover(1024),
                     UiState.Success(emptyList()),BrowseType.ARTIST,sections=shelves),
                 metadataTracks=tracks(record.topSongs,market,record.albums + record.singlesAndEps +
-                    record.featuredAlbums + listOfNotNull(record.latestRelease)).take(20),
+                    record.featuredAlbums + listOfNotNull(record.latestRelease)),
                 sourceArtistTracksRanked=true,
                 amsArtistPaging=AmsArtistPaging(record,evidence,
                     (record.nextCursors + evidence?.nextCursors.orEmpty()).map { (view,cursor) ->

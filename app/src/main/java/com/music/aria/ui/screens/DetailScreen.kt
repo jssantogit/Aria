@@ -453,6 +453,7 @@ internal fun DetailScreen(
     onArtistReleaseSearch: ((String) -> Unit)? = null,
     /** Same Apple discography pager from the native "Ver tudo" grid. */
     onArtistReleaseLoadMore: (() -> Unit)? = null,
+    onArtistSourceTracksLoadMore: (() -> Unit)? = null,
     artistShelfCanContinue: (HomeShelf) -> Boolean = { false },
     /** Exact product link accompanying a verified external promotional cover. */
     sourceArtworkStoreUrl: String? = null,
@@ -1117,6 +1118,7 @@ internal fun DetailScreen(
                 item(key = "source-artist-tracks") {
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
+                        routeKey=page.browseId,onLoadMore=onArtistSourceTracksLoadMore,
                         onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
                             if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)
@@ -1547,6 +1549,7 @@ internal fun DetailScreen(
                         palette = palette,
                         onOpen = onCanonicalFeaturedReleaseOpen,
                         onLongPress = onCanonicalArtistEntityHold,
+                        onExpand=onActiveShelfChange,
                     )
                 }
             }
@@ -1610,14 +1613,20 @@ internal fun DetailScreen(
 
     }
 } else {
+    val similar=targetShelf.moreBrowseId=="aria-similar:"+publicArtistMbid&&publicArtistMbid!=null
+    fun similarRow(item:ShelfItem):CanonicalCatalogSearchRow?{
+        val id=item.browseId?.removePrefix("catalog:ARTIST:")?:return null
+        if(!item.browseId.orEmpty().startsWith("catalog:ARTIST:")||!Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(id))return null
+        return CanonicalCatalogSearchRow(id,CanonicalSearchKind.ARTIST,item.title,"")
+    }
     ArtistShelfGridPage(
-        shelf = nativeLiveArtistShelf(targetShelf, page.sections),
+        shelf = if(similar)targetShelf else nativeLiveArtistShelf(targetShelf,page.sections),
         palette = palette,
-        onItemClick = onSectionItemClick,
-        onItemLongPress = onSectionItemLongPress,
+        onItemClick = if(similar)({item->similarRow(item)?.let{onCanonicalFeaturedReleaseOpen?.invoke(it)}})else onSectionItemClick,
+        onItemLongPress = if(similar)({item->similarRow(item)?.let{onCanonicalArtistEntityHold?.invoke(it)}})else onSectionItemLongPress,
         contentPadding = contentPadding,
         appleGroupCardPromotions = appleGroupCardPromotions,
-        onNearEnd = onArtistReleaseLoadMore,
+        onNearEnd = if(similar)null else onArtistReleaseLoadMore,
     )
 }
 }
@@ -2457,9 +2466,17 @@ private fun ArtistShelfGridPage(
     onNearEnd: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
-    val latestNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
-    LaunchedEffect(gridState, shelf.items.size, onNearEnd != null) {
-        if (onNearEnd != null) {
+    var visibleLimit by remember(shelf.moreBrowseId,shelf.title){mutableIntStateOf(com.music.aria.ui.ARIA_VISIBLE_PAGE_SIZE)}
+    val visible=shelf.items.take(visibleLimit)
+    val hasMore=shelf.items.size>visibleLimit||onNearEnd!=null
+    val advance:()->Unit={
+        val next=com.music.aria.ui.ariaAdvanceVisibleLimit(visibleLimit)
+        visibleLimit=next
+        if(shelf.items.size<next)onNearEnd?.invoke()
+    }
+    val latestNearEnd by androidx.compose.runtime.rememberUpdatedState(advance)
+    LaunchedEffect(gridState, visible.size, hasMore) {
+        if (hasMore) {
             snapshotFlow {
                 val layout = gridState.layoutInfo
                 nativeArtistShelfShouldPage(
@@ -2468,7 +2485,7 @@ private fun ArtistShelfGridPage(
                     totalItems = layout.totalItemsCount,
                 )
             }.first { it }
-            latestNearEnd?.invoke()
+            latestNearEnd()
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
@@ -2486,7 +2503,7 @@ private fun ArtistShelfGridPage(
                 .fillMaxSize()
                 .padding(horizontal = PAGE_GUTTER),
         ) {
-            items(shelf.items, key = { it.browseId ?: it.title }) { item ->
+            items(visible, key = { it.browseId ?: it.title }) { item ->
                 SectionCard(
                     item = item,
                     palette = palette,
@@ -2498,8 +2515,8 @@ private fun ArtistShelfGridPage(
                     ),
                 )
             }
-            if(onNearEnd!=null)item(span={GridItemSpan(maxLineSpan)}){
-                androidx.compose.material3.TextButton(onClick=onNearEnd,modifier=Modifier.fillMaxWidth()){
+            if(hasMore)item(span={GridItemSpan(maxLineSpan)}){
+                androidx.compose.material3.TextButton(onClick=advance,modifier=Modifier.fillMaxWidth()){
                     Text("Carregar mais",color=palette.onBackground)
                 }
             }
