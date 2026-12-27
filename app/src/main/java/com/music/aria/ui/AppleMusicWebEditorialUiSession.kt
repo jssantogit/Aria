@@ -154,7 +154,14 @@ internal fun amsEditorialContinuationShelf(
     original: List<HomeShelf>, paging: AmsEditorialPaging?, genre: Boolean,
 ): HomeShelf? {
     val seen = original.flatMap { it.items }.mapNotNull { it.browseId }.toHashSet()
-    val namedHome=if(genre)emptySet()else paging?.additionalByHeading.orEmpty().values.flatten().mapNotNull{it.browseId}.toSet()
+    // Only recognized, unambiguous module pages belong to a 20-item
+    // window. An ambiguous legacy heading remains in its existing generic
+    // verified-album fallback rather than losing its contents altogether.
+    val namedHome=if(genre)emptySet()else paging?.additionalByHeading.orEmpty().filter{(heading,_)->
+        val role=amsHomeRoleForHeading(heading)
+        role!=null&&original.count{it.matchesCatalogRole(role,heading)&&
+            (role!=CatalogShelfRole.HOME_YEAR_REVIEW||it.title==heading)}<=1
+    }.values.flatten().mapNotNull{it.browseId}.toSet()
     val cards = paging?.additional.orEmpty().filter { card ->
         card.browseId !in namedHome&&AppleMusicWebNativeRoute.parse(card.browseId)?.kind == AppleMusicWebKind.ALBUM &&
             card.browseId?.let(seen::add) == true
