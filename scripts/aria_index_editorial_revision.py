@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Reconcile an independently typed editorial genre projection with seq3.
+
+Keep the original routes and counts, reorder artists/tracks without changing
+their identities, and add new release routes from exact UUID and source types.
+The format snapshot is separately authenticated; numeric IDs never cross it.
+"""
+import argparse,datetime as dt,itertools,json,sqlite3,tempfile
+from pathlib import Path
+from uuid import UUID
+from aria_source_index import digest,read,require
+from aria_index_restore import download,extract_exact
+from aria_index_static_projection import selected,project,sampled
+from aria_index_genre_supplement_revision import attach_induction,attach_supplement,prepare,merged_rows,merged_expected,old_guards,extra_guard
+from aria_index_query_bank import QUERIES,FORMS,routes
+from aria_index_static_v2 import route_segment
+from aria_index_editorial_order import ordered_rows,release_shelves,is_launch
+
+POLICY="aria_genre_editorial_v1"
+NEW=("launches","editorial_albums","editorial_singles_eps","compilations","live","remixes","reissues")
+GROUP_MAP={"albums":"editorial_albums","singles_eps":"editorial_singles_eps","compilations":"compilations","live":"live","remixes":"remixes"}
+MASK={"compilation":1,"live":2,"remix":4}
+
+def attach_formats(db,stage,pins):
+    archive=stage/"formats.zip";download(pins["artifact"],archive)
+    folder=stage/"formats"
+    extract_exact(archive,folder,{"release-format-evidence.sqlite","manifest.json","SHA256SUMS"});archive.unlink()
+    path=folder/"release-format-evidence.sqlite";manifest=read(folder/"manifest.json")
+    require(manifest["scope"]=="explicit_release_format_metadata_not_genre_assignments"
+        and manifest["snapshot"]==pins["snapshot"] and manifest["core_sha256"]==pins["core_sha256"]
+        and digest(path)==pins["database_sha256"]==manifest["database_sha256"]
+        and digest(folder/"manifest.json")==pins["manifest_sha256"],"format evidence lineage")
+    db.execute("ATTACH DATABASE ? AS formats",(path.resolve().as_uri()+"?mode=ro&immutable=1",))
+    require(db.execute("SELECT count(*) FROM formats.group_identity").fetchone()[0]==manifest["counts"]["group_identities"],"format identity count")
+    actual=dict(db.execute("SELECT t.label,count(*) FROM formats.group_type j JOIN formats.type t ON t.id=j.type_id GROUP BY t.label"))
+    require(actual==manifest["counts"]["forms"],"format type evidence counts")
+    return dict(snapshot=pins["snapshot"],core_sha256=pins["core_sha256"],artifact=pins["artifact"],
+                database_sha256=pins["database_sha256"],manifest_sha256=pins["manifest_sha256"])
+
+def prepare_formats(db,reissue_contract=None):
+    prior=db.execute("PRAGMA query_only").fetchone()[0]
+    db.execute("PRAGMA query_only=OFF")
+    try:
+        db.executescript("""
+        CREATE TEMP TABLE editorial_form_mask(mbid BLOB PRIMARY KEY,mask INTEGER NOT NULL) WITHOUT ROWID;
+        INSERT INTO editorial_form_mask
+        SELECT group_mbid,MAX(CASE WHEN lower(type)='compilation' THEN 1 ELSE 0 END)
+             +MAX(CASE WHEN lower(type)='live' THEN 2 ELSE 0 END)
+             +MAX(CASE WHEN lower(type)='remix' THEN 4 ELSE 0 END)
+          FROM formats.explicit_group_forms GROUP BY group_mbid;
+        CREATE TEMP TABLE editorial_reissue(group_mbid BLOB,edition_mbid BLOB,title TEXT NOT NULL,
+              PRIMARY KEY(group_mbid,edition_mbid)) WITHOUT ROWID;
+        """)
+        # Direction must be pinned after the actual relationship vocabulary has
+        # been checked. A remaster alone or a later date never proves a reissue.
+        if reissue_contract is not None:
+            name=reissue_contract["name"];forward=reissue_contract["forward"];reverse=reissue_contract["reverse"]
+            target=reissue_contract["target"]
+            require(name.casefold()=="reissue" and target in ("entity0","entity1") and forward and reverse
+                and db.execute("SELECT count(*) FROM formats.relationship_type WHERE name=? AND forward_phrase=? AND reverse_phrase=?",(name,forward,reverse)).fetchone()[0]==1,"unverified reissue direction")
+            db.execute(f"""INSERT OR IGNORE INTO editorial_reissue
+                SELECT {target}_group_mbid,{target}_mbid,{target}_title FROM formats.typed_edition_relations
+                WHERE name=? AND forward_phrase=? AND reverse_phrase=?
+                  AND entity0_group_mbid=entity1_group_mbid AND lower({target}_status)='official'
+                  AND entity0_mbid<>entity1_mbid""",(name,forward,reverse))
+        db.commit()
+        return dict(secondary_groups=db.execute("SELECT count(*) FROM editorial_form_mask WHERE mask>0").fetchone()[0],
+                    reissue_editions=db.execute("SELECT count(*) FROM editorial_reissue").fetchone()[0],
+                    reissue_contract=reissue_contract)
+    finally:db.execute("PRAGMA query_only="+("ON" if prior else "OFF"))
+
+def group_form_lookup(db,rows):
+    """One batched exact UUID lookup per 400 source rows, no numeric joins."""
+    ids=[UUID(r["identity"]["id"]).bytes for r in rows]
+    placeholders=",".join("?" for _ in ids)
+    actual={bytes(i):int(mask) for i,mask in db.execute(
+        f"""SELECT g.mbid,coalesce(f.mask,0) FROM formats.group_identity g
+            LEFT JOIN editorial_form_mask f ON f.mbid=g.mbid WHERE g.mbid IN ({placeholders})""",ids)}
+    reissues={}
+    for g,e,title in db.execute(f"SELECT group_mbid,edition_mbid,title FROM editorial_reissue WHERE group_mbid IN ({placeholders})",ids):
+        reissues.setdefault(bytes(g),[]).append((str(UUID(bytes=e)),title))
+    return actual,reissues
+
+def typed_rows(db,groups,as_of):
+    it=iter(groups)
+    while True:
+        rows=list(itertools.islice(it,400))
+        if not rows:return
+        matched,reissues=group_form_lookup(db,rows)
+        for r in rows:
+            key=UUID(r["identity"]["id"]).bytes
+            require(r["identity"]["namespace"]=="musicbrainz_release_group","release group identity")
+            if is_launch(r,as_of):yield "launches",dict(r,editorial_form="launches")
+            # Missing from newer format snapshot is not a negative type result.
+            # Historical legacy routes retain such groups; do not relabel them.
+            if key not in matched:continue
+            mask=matched[key];labels=[label for label,bit in MASK.items() if mask&bit]
+            for form in release_shelves(r.get("primary_type"),labels):
+                route=GROUP_MAP[form]
+                yield route,dict(r,editorial_form=route,secondary_types=labels,format_evidence="exact_release_group_uuid")
+            for edition,title in reissues.get(key,[]):
+                # Only the exact positively identified official edition is routed.
+                e=dict(identity=dict(namespace="musicbrainz_release",id=edition),title=title,
+                       group_mbid=r["identity"]["id"],credit=r.get("credit"),credit_context="release_group",
+                       primary_type=r.get("primary_type"),evidence=r.get("evidence"),editorial_form="reissues",
+                       format_evidence="explicit_official_reissue_relationship")
+                yield "reissues",e
+
+def membership_sql():
+    return """SELECT b.route,b.release_group AS entity FROM bank.route_release_group b
+        UNION ALL SELECT i.route,i.release_group FROM induction.induced_group i WHERE """+old_guards()["groups"]+"""
+        UNION ALL SELECT s.route,s.entity FROM supp.supp_group s WHERE """+extra_guard("groups")
+
+def editorial_expected(db,family,as_of):
+    # Independent aggregate query, not counting the streaming output.
+    out=merged_expected(db,family)
+    for item in routes(db):
+        prefix="genre/"+route_segment(item["id"])+"/"
+        for sec in NEW:out[prefix+sec]=0
+    def recent(y,m,d):
+        try:return int(as_of-dt.timedelta(days=180)<=dt.date(y,m,d)<=as_of)
+        except (TypeError,ValueError):return 0
+    db.create_function("aria_recent_exact",3,recent,deterministic=True)
+    cte="WITH member AS ("+membership_sql()+") "
+    sql=cte+"""SELECT x.route,
+       SUM(aria_recent_exact(g.first_year,g.first_month,g.first_day)),
+       SUM(CASE WHEN f.mbid IS NOT NULL AND coalesce(mask.mask,0)=0 AND lower(t.name)='album' THEN 1 ELSE 0 END),
+       SUM(CASE WHEN f.mbid IS NOT NULL AND coalesce(mask.mask,0)=0 AND lower(t.name) IN ('single','ep') THEN 1 ELSE 0 END),
+       SUM(CASE WHEN mask.mask&1 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN mask.mask&2 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN mask.mask&4 THEN 1 ELSE 0 END)
+       FROM member x JOIN base.disc_group g ON g.id=x.entity
+       LEFT JOIN base.disc_group_type t ON t.id=g.primary_type
+       LEFT JOIN formats.group_identity f ON f.mbid=g.mbid
+       LEFT JOIN editorial_form_mask mask ON mask.mbid=g.mbid GROUP BY x.route"""
+    for route,*counts in db.execute(sql):
+        for sec,n in zip(NEW[:-1],counts):out["genre/"+route_segment(route)+"/"+sec]=n
+    for route,n in db.execute(cte+"""SELECT x.route,count(*) FROM member x
+        JOIN base.disc_group g ON g.id=x.entity JOIN editorial_reissue e ON e.group_mbid=g.mbid GROUP BY x.route"""):
+        out["genre/"+route_segment(route)+"/reissues"]=n
+    return out
+
+def sample_iter(rows,route,samples):
+    it=iter(rows)
+    def fetch(_):
+        part=list(itertools.islice(it,100));return dict(rows=part,next=True if len(part)==100 else None)
+    return sampled(fetch,route,samples)
+
+def editorial_sources(db,m,family,samples,work,as_of):
+    require(family=="genre","genre only")
+    for item in routes(db):
+        rid=item["id"];prefix="genre/"+route_segment(rid)+"/"
+        # Route-local disk spool for new forms. Each group is typed once,
+        # not repeatedly scanned for each editorial section.
+        with tempfile.TemporaryDirectory(dir=work) as td,sqlite3.connect(Path(td)/"forms.sqlite") as spool:
+            spool.executescript("PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;CREATE TABLE form(kind TEXT,id TEXT,payload TEXT,PRIMARY KEY(kind,id)) WITHOUT ROWID;")
+            def groups():
+                for sec in FORMS:yield from merged_rows(db,m,rid,sec)
+            spool.executemany("INSERT INTO form VALUES(?,?,?)",((kind,row["identity"]["id"],json.dumps(row,ensure_ascii=False,separators=(",",":"))) for kind,row in typed_rows(db,groups(),as_of)))
+            spool.commit()
+            for sec in QUERIES:
+                rows=merged_rows(db,m,rid,sec)
+                if sec in ("artists","tracks"):rows=ordered_rows(rows,work)
+                yield prefix+sec,sample_iter(rows,prefix+sec,samples)
+            for sec in NEW:
+                rows=(json.loads(x[0]) for x in spool.execute("SELECT payload FROM form WHERE kind=? ORDER BY id",(sec,)))
+                rows=ordered_rows(rows,work,launch=sec=="launches",as_of=as_of)
+                yield prefix+sec,sample_iter(rows,prefix+sec,samples)
+            print("ARIA_EDITORIAL_ROUTE "+json.dumps({"route":rid,"counts":{sec:samples[prefix+sec]["count"] for sec in NEW}},sort_keys=True),flush=True)
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--work",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--format-pins",type=Path,required=True);p.add_argument("--as-of",required=True);a=p.parse_args()
+    here=Path(__file__).parent;as_of=dt.date.fromisoformat(a.as_of);a.work.mkdir(parents=True,exist_ok=True)
+    pins=read(a.format_pins)
+    with tempfile.TemporaryDirectory(dir=a.work) as td:
+        stage=Path(td);db,m,full_sha=selected(stage,"genre",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
+        try:
+            receipt=attach_induction(db,m,full_sha,stage);receipt.update(attach_supplement(db,m,full_sha,stage,read(here/"aria_index_genre_supplement_pins.json")))
+            receipt["merge_counts"]=prepare(db);receipt["format_evidence"]=attach_formats(db,stage,pins)
+            receipt["typed_policy"]=prepare_formats(db,pins.get("reissue_contract"))
+            receipt["editorial_policy"]=POLICY;receipt["editorial_as_of"]=a.as_of
+            print("ARIA_EDITORIAL_REVISION "+json.dumps(receipt,sort_keys=True),flush=True)
+            project(db,m,full_sha,"genre",a.output,
+                expected_fn=lambda db,family:editorial_expected(db,family,as_of),
+                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of),revision=receipt)
+        finally:db.close()
+if __name__=="__main__":main()

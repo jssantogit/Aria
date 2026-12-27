@@ -1,0 +1,19 @@
+name: Aria Index — signed editorial revision contracts
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-index-editorial-revision-contracts.yml','scripts/aria_index_editorial_revision.py','scripts/test_aria_index_editorial_revision.py']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s scripts -p 'test_aria_index_editorial_revision.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_editorial_order.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_genre_supplement_revision.py' -v
