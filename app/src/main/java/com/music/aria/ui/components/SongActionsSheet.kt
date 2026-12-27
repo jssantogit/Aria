@@ -85,6 +85,7 @@ import coil3.compose.AsyncImage
 import com.music.aria.data.model.ROW_ART_PX
 import com.music.aria.data.model.Song
 import com.music.aria.data.model.artworkAt
+import com.music.aria.data.model.durationMillis
 import com.music.aria.data.webdav.WebDavUploads
 import com.music.aria.download.DownloadState
 import com.music.aria.download.Downloads
@@ -313,8 +314,8 @@ fun SongActionsSheet(
 
         // L9: explicit first-party rating only when canonical identity is proven.
         canonicalRatingContent?.invoke()
-            com.music.aria.ui.screens.SpotifyTrackAction(song.title, song.artist) { open ->
-                ActionRow(icon = Icons.Rounded.Radio, label = "Faixa e créditos no Spotify",
+            com.music.aria.ui.screens.SpotifyTrackAction(song.title, song.artist, song.durationMillis(), song.videoId) { open ->
+                ActionRow(icon = Icons.Rounded.Radio, label = "Detalhes e créditos da faixa",
                     accent = palette.accent, onClick = open)
             }
 

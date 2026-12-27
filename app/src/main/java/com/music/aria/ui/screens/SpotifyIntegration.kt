@@ -82,57 +82,71 @@ internal fun SpotifyOptions.current(session: String) = active && this === Spotif
     return { area,title,credit,duration -> SpotifyRows(area,title,credit,duration) }
 }
 
-@Composable private fun SpotifyWindow(query: Query?, close: () -> Unit) {
+@Composable private fun SpotifyWindow(query: Query?, close: () -> Unit, section: Section? = null, seed: Page? = null, title: String? = null, trackContext: SpotifyTrackContext? = null) {
     val session by AppSettings.spotifySpdcToken.collectAsState()
     Dialog(onDismissRequest = close,properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
-            SpotifyDiscoveryScreen(PaddingValues(0.dp),session.isBlank(),query,close)
+            SpotifyDiscoveryScreen(PaddingValues(0.dp),session.isBlank(),query,section,seed,title,trackContext,close)
         }
     }
 }
 
-@Composable internal fun SpotifyTrackAction(title: String, artist: String, row: @Composable (() -> Unit) -> Unit) {
+@Composable internal fun SpotifyTrackAction(title: String, artist: String, duration: Long, sourceId: String?, row: @Composable (() -> Unit) -> Unit) {
     val options = spotifyOptions()
     val session by AppSettings.spotifySpdcToken.collectAsState()
-    if (!options.allows(SpotifySlot.TRACK) || session.isBlank() || title.isBlank()) return
-    var open by remember(title,artist,session,options) { mutableStateOf(false) }
+    val exact = Key.parse(sourceId)?.takeIf { it.kind == Kind.TRACK }
+    if (!options.allows(SpotifySlot.TRACK) || (session.isBlank() && exact == null) || title.isBlank()) return
+    var open by remember(title,artist,duration,sourceId,session,options) { mutableStateOf(false) }
     row { open = true }
-    if (open) SpotifyWindow(Query(Operation.SEARCH,spotifyTerm(title,artist))) { open = false }
+    if (open) {
+        val query = exact?.let { Query.forKey(it) } ?: Query(Operation.SEARCH,spotifyTerm(title,artist))
+        SpotifyWindow(query, { open = false }, section = if(exact == null) Section.TRACKS else null,
+            title = if(exact == null) "Correspondências de faixa" else title,
+            trackContext = if(exact == null) SpotifyTrackContext(title,artist,duration) else null)
+    }
 }
 
-@Composable internal fun SpotifyRows(area: CatalogArea, title: String, credit: String, duration: Long) {
+@Composable internal fun SpotifyRows(area: CatalogArea, title: String, credit: String, duration: Long, sourceId: String? = null) {
     val options = spotifyOptions()
     if (!options.allows(SpotifySlot.valueOf(area.name))) return
     val session by AppSettings.spotifySpdcToken.collectAsState()
     val uri = LocalUriHandler.current
-    key(options,session,area,title,credit,duration) {
+    key(options,session,area,title,credit,duration,sourceId) {
         var rows by remember { mutableStateOf(emptyList<SpotifyRoom>()) }
         var destination by remember { mutableStateOf<Query?>(null) }
+        var expandedRoom by remember { mutableStateOf<SpotifyRoom?>(null) }
         var opened by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             val current = { options.current(session) }
             val source = if (session.isBlank()) PublicMetadata() else SpotifyMetadataHttp(current)
             val client = Discovery(source,current)
-            val loaded = spotifyRooms(options,area,title,credit,duration,session.isNotBlank()) {
+            val loaded = spotifyRooms(options,area,title,credit,duration,session.isNotBlank(),sourceId,
+                publish = { if(current()) rows = it }) {
                 (client.load(it) as? Outcome.Ready)?.page
             }
             if (current()) rows = loaded
         }
         Column {
-            rows.forEach { room ->
-                key(room.title) {
-                    SupplementalShelf(HomeShelf(room.title,room.entries.map {
-                        ShelfItem(it.title,it.credit ?: it.date ?: "Spotify",it.image.takeIf { options.art },null,it.key.uri)
-                    },"Spotify"),open = { item ->
+            rows.forEachIndexed { index, room ->
+                key(room.title,room.section,room.more,index) {
+                    val canExpand = room.sourcePage != null && room.section != null &&
+                        (options.entries(room.section,room.sourcePage).size > 4 || room.sourcePage.next != null)
+                    SupplementalShelf(HomeShelf(room.title,room.entries.map { it.shelfCard(options) },
+                        catalogRole = room.role),open = { item ->
                         val id = Key.parse(item.browseId)
-                        if (id != null && options.current(session)) {
+                        if (id != null && options.current(session) && options.allowsKey(id)) {
                             if (id.kind == Kind.CONCERT) runCatching { uri.openUri(id.url) }
-                            else { destination = Query.forKey(id); opened = true }
+                            else { expandedRoom = null; destination = Query.forKey(id); opened = true }
                         }
-                    },expand = { destination = room.more; opened = true })
+                    },expand = if(canExpand) ({
+                        expandedRoom = room; destination = room.more; opened = true
+                    }) else null)
                 }
             }
         }
-        if (opened) SpotifyWindow(destination) { opened = false }
+        if (opened) SpotifyWindow(destination, { opened = false }, expandedRoom?.section, expandedRoom?.sourcePage, expandedRoom?.title)
     }
 }
+
+internal fun Entry.shelfCard(options: SpotifyOptions) =
+    ShelfItem(title,credit ?: date.orEmpty(),image.takeIf { options.art },null,key.uri)

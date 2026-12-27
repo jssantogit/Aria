@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,14 +24,22 @@ import com.music.aria.data.catalog.provider.spotify.Entry
 import com.music.aria.data.catalog.provider.spotify.Key
 import com.music.aria.data.catalog.provider.spotify.Section
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.data.model.HomeShelf
 import java.text.NumberFormat
 
-private class Destination(val title: String, val query: Query?) {
+internal data class SpotifyTrackContext(val title: String, val artist: String, val duration: Long)
+
+private class Destination(val title: String, val query: Query?, val section: Section? = null, seed: Page? = null) {
     val scroll = LazyListState()
-    var page by mutableStateOf<Page?>(null)
+    val gridScroll = LazyGridState()
+    var page by mutableStateOf(seed)
     var error by mutableStateOf<Outcome.Failed?>(null)
-    var pending by mutableStateOf(query)
+    var pending by mutableStateOf(if(seed == null) query else null)
     var loading by mutableStateOf(false)
+    var visibleLimit by mutableIntStateOf(SPOTIFY_VISIBLE_PAGE)
+    // Allow a short, filtered or overlapping page to fill the visible window,
+    // without traversing the entire source behind one scroll gesture.
+    var fillBudget by mutableIntStateOf(3)
 }
 
 internal fun Section.spotifyLabel() = when (this) {
@@ -78,16 +87,21 @@ private fun Entry.subtitle(): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean, initial: Query? = null, exit: () -> Unit) {
+internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean, initial: Query? = null,
+    initialSection: Section? = null, initialPage: Page? = null, initialTitle: String? = null,
+    trackContext: SpotifyTrackContext? = null, exit: () -> Unit) {
     val options = spotifyOptions()
-    if (!options.active) return
+    if (!options.active) { LaunchedEffect(Unit) { exit() }; return }
     val session by AppSettings.spotifySpdcToken.collectAsState()
     val discovery = remember(publicOnly, options, session) {
         val current = { options.current(session) }
         if (publicOnly) return@remember Discovery(PublicMetadata(), current)
         Discovery(SpotifyMetadataHttp(current),current)
     }
-    val history = remember(discovery, initial) { mutableStateListOf(Destination(if (initial == null) "Descobrir" else "Spotify",initial)) }
+    val history = remember(discovery,initial,initialSection,initialPage) {
+        mutableStateListOf(Destination(initialTitle ?: if(initialSection != null) initialSection.spotifyLabel()
+            else if (initial == null) "Descobrir" else "Detalhes",initial,initialSection,initialPage))
+    }
     val screen = history.last()
     val page = screen.page
     val error = screen.error
@@ -98,20 +112,48 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
     fun back() {
         if (history.size > 1) history.removeAt(history.lastIndex) else exit()
     }
-    fun go(title: String, q: Query) {
+    fun publicPermits(q: Query) = !publicOnly || q.key?.let { it.kind != Kind.USER && it.kind.op == q.op } == true
+    fun authorized(q: Query) = options.current(session) && options.allowsQuery(q) && publicPermits(q)
+    fun push(destination: Destination) {
         focus.clearFocus()
         if (history.size >= 16) history.removeAt(1)
-        history.add(Destination(title,q))
+        history.add(destination)
+    }
+    fun go(title: String, q: Query) {
+        if (authorized(q)) push(Destination(title,q,spotifySingleSection(q.op)))
     }
     fun open(entry: Entry) {
+        if (!options.current(session) || !options.allowsKey(entry.key)) return
         if (entry.key.kind == Kind.CONCERT) runCatching { uri.openUri(entry.key.url) }
         else go(entry.title,Query.forKey(entry.key))
+    }
+    fun goSection(section: Section, source: Page) {
+        if (options.current(session) && options.allowsSection(section))
+            push(Destination(section.spotifyLabel(),screen.query,section,source))
+    }
+    fun more() {
+        if (screen.loading || screen.pending != null || screen.error != null || !options.current(session)) return
+        val current = screen.page ?: return
+        val section = screen.section
+        if (section == null) {
+            screen.pending = current.next?.takeIf(::authorized)
+            return
+        }
+        val count = options.entries(section,current).size
+        val next = current.next?.takeIf(::authorized)
+        if (count <= screen.visibleLimit && next == null) return
+        screen.visibleLimit += SPOTIFY_VISIBLE_PAGE
+        screen.fillBudget = 3
+        if (count < screen.visibleLimit && next != null) {
+            screen.fillBudget--
+            screen.pending = next
+        }
     }
     fun search() {
         val text = term.trim()
         if (text.isEmpty()) return
         val key = Key.parse(text)
-        invalidLink = publicOnly && (key == null || key.kind == Kind.USER)
+        invalidLink = (publicOnly && (key == null || key.kind == Kind.USER)) || (key != null && !options.allowsKey(key))
         if (invalidLink) return
         if (key?.kind == Kind.CONCERT) runCatching { uri.openUri(key.url) }
         else go(text,key?.let { Query.forKey(it) } ?: Query(Operation.SEARCH,text))
@@ -119,34 +161,77 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
     BackHandler { back() }
     LaunchedEffect(screen,screen.pending) {
         val request = screen.pending ?: return@LaunchedEffect
+        if (!authorized(request)) { screen.pending = null; return@LaunchedEffect }
         screen.loading = true
+        var continuation: Query? = null
+        var matched: Entry? = null
         try {
             when (val result = discovery.load(request)) {
                 is Outcome.Ready -> {
+                    if (!authorized(request)) return@LaunchedEffect
                     try {
-                        screen.page = screen.page?.append(request,result.page) ?: result.page
+                        val appended = screen.page?.append(request,result.page) ?: result.page
+                        screen.page = appended
                         screen.error = null
+                        if (trackContext != null && screen === history.first() && request.op == Operation.SEARCH &&
+                            request.offset == 0 && !appended.partial && appended.next == null) {
+                            matched = spotifyExactTrack(options.entries(Section.TRACKS,appended),
+                                trackContext.title,trackContext.artist,trackContext.duration)
+                        }
+                        val section = screen.section
+                        if (section != null && options.entries(section,appended).size < screen.visibleLimit &&
+                            screen.fillBudget > 0) {
+                            continuation = appended.next?.takeIf(::authorized)
+                            if (continuation != null) screen.fillBudget--
+                        }
                     } catch (e: Failure) { screen.error = Outcome.Failed(e.problem) }
                 }
                 is Outcome.Failed -> screen.error = result
             }
-            screen.pending = null
         } finally { screen.loading = false }
+        screen.pending = continuation
+        matched?.let { go(it.title,Query.forKey(it.key)) }
     }
-    // Consume one cursor per actual scroll-to-end gesture, even after a short filtered page.
     LaunchedEffect(screen) {
-        snapshotFlow {
-            val layout = screen.scroll.layoutInfo
-            screen.scroll.isScrollInProgress && layout.totalItemsCount > 0 &&
-                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3
-        }.collect { nearEnd ->
-            if (nearEnd && !screen.loading && screen.pending == null && screen.error == null) {
-                screen.page?.next?.let { screen.pending = it }
-            }
+        val section = screen.section ?: return@LaunchedEffect
+        val initialSeed = screen.page ?: return@LaunchedEffect
+        if (screen.pending == null && options.entries(section,initialSeed).size < screen.visibleLimit &&
+            screen.fillBudget > 0) {
+            screen.pending = initialSeed.next?.takeIf(::authorized)
+            if (screen.pending != null) screen.fillBudget--
         }
     }
     key(screen) {
-        LazyColumn(state = screen.scroll, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        val selectedSection = screen.section
+        if (selectedSection != null) {
+            val entries = page?.let { options.entries(selectedSection,it) }.orEmpty()
+            val visible = entries.take(screen.visibleLimit)
+            val hasMore = entries.size > visible.size || page?.next?.let(::authorized) == true
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                TextButton(onClick = { back() }) { Text("Voltar") }
+                Text(screen.title,style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp,vertical = 8.dp))
+                if (visible.isEmpty() && !screen.loading && error == null) {
+                    Text("Nenhum resultado.",Modifier.padding(20.dp))
+                }
+                SupplementalExpandedShelf(HomeShelf(screen.title,visible.map { it.shelfCard(options) },
+                    catalogRole = spotifySectionRole(selectedSection)),
+                    open = { card -> visible.firstOrNull { it.key.uri == card.browseId }?.let(::open) },
+                    next = if(hasMore && !screen.loading && screen.pending == null && error == null) ({ more() }) else null,
+                    modifier = Modifier.weight(1f),listState = screen.scroll,gridState = screen.gridScroll)
+                if (screen.loading) CircularProgressIndicator(Modifier.padding(12.dp))
+                if (visible.size < 4 && hasMore && !screen.loading && error == null && screen.pending == null)
+                    TextButton(onClick = { more() }) { Text("Continuar busca") }
+                if (error != null) {
+                    Text(error.message(),Modifier.padding(12.dp))
+                    if (error.problem !in setOf(Problem.SESSION,Problem.DENIED,Problem.MISSING)) TextButton(onClick = {
+                        if(error.problem == Problem.CHANGED) screen.page = null
+                        screen.pending = (screen.page?.next ?: screen.query)?.takeIf(::authorized)
+                        screen.error = null
+                    }) { Text(if (error.problem == Problem.CHANGED) "Atualizar" else "Tentar novamente") }
+                }
+            }
+        } else LazyColumn(state = screen.scroll, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
             item {
                 TextButton(onClick = { back() }) { Text(if (history.size == 1 && initial == null) "Biblioteca" else "Voltar") }
                 Text(page?.subject?.title ?: screen.title, style = MaterialTheme.typography.headlineMedium,
@@ -167,11 +252,13 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                     }
                     Text("Paradas e seleções", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
                 }
-                chartPlaylists.forEach { (title,id) ->
-                    item { LibraryRow(title,"Spotify",null,onClick = { go(title,Query.forKey(id)) }) }
+                chartPlaylists.filter { (name,_) ->
+                    if(name == "Today's Top Hits") options.allows(SpotifySlot.EDITORIAL) else options.allows(SpotifySlot.CHARTS)
+                }.forEach { (title,id) ->
+                    item { LibraryRow(title,"",null,onClick = { go(title,Query.forKey(id)) }) }
                 }
             }
-            page?.subject?.let { subject ->
+            page?.subject?.takeIf { options.allowsKey(it.key) }?.let { subject ->
                 item {
                     LibraryRow(subject.title,subject.subtitle(),subject.image.takeIf { options.art },onClick = {
                         runCatching { uri.openUri(subject.key.url) }
@@ -184,7 +271,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                         subject.rank?.let { "#$it no mundo" })
                     if (stats.isNotEmpty()) Text(stats.joinToString(" · "),Modifier.padding(horizontal = 20.dp))
                     subject.description?.let { Text(it,Modifier.padding(20.dp),maxLines = 8) }
-                    val options = buildList<Pair<String, Query>> {
+                    val actions = buildList<Pair<String, Query>> {
                         if (publicOnly) return@buildList
                         val id = subject.key.id
                         when (subject.key.kind) {
@@ -205,7 +292,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                     }
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(options) { (title, query) ->
+                        items(actions.filter { authorized(it.second) }) { (title, query) ->
                             OutlinedButton(onClick = { go(title,query) }) { Text(title) }
                         }
                     }
@@ -221,9 +308,17 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                         Text(note)
                     }
                 }
-                page.groups.forEach { (section, entries) ->
-                    item { Text(section.spotifyLabel(),Modifier.padding(20.dp),style = MaterialTheme.typography.titleLarge) }
-                    items(entries) { entry ->
+                page.groups.keys.forEach { section ->
+                    val entries = options.entries(section,page)
+                    if (entries.isNotEmpty()) item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp,vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(section.spotifyLabel(),style = MaterialTheme.typography.titleLarge)
+                            if (entries.size > 4 || page.next?.let(::authorized) == true)
+                                TextButton(onClick = { goSection(section,page) }) { Text("Ver tudo") }
+                        }
+                    }
+                    items(entries.take(SPOTIFY_VISIBLE_PAGE)) { entry ->
                         LibraryRow((entry.position?.let { "$it. " } ?: "") + entry.title,
                             entry.subtitle(),entry.image.takeIf { options.art },onClick = { open(entry) },
                             onLongPress = { runCatching { uri.openUri(entry.key.url) } })
@@ -232,14 +327,11 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                 if (page.partial && !publicOnly) item { Text("Alguns itens não estão disponíveis.",Modifier.padding(20.dp)) }
                 if (page.subject == null && page.groups.isEmpty() && page.notes.isEmpty() && page.next == null)
                     item { Text("Nenhum resultado.",Modifier.padding(20.dp)) }
-                if (page.next != null && error == null && !screen.loading && screen.pending == null &&
-                    (page.groups.values.sumOf { it.size } < 20 || page.partial || page.next.op == Operation.SHOW_EPISODES)) {
-                    item {
-                        // A gesture is required for each subsequent page. Empty pages remain resumable.
-                        TextButton(onClick = { screen.pending = page.next },modifier = Modifier.padding(16.dp)) {
-                            Text(if (page.next.op == Operation.SHOW_EPISODES) "Ver episódios" else "Ver mais")
-                        }
-                    }
+                if (page.next?.op == Operation.SHOW_EPISODES && error == null && !screen.loading &&
+                    screen.pending == null && options.allows(SpotifySlot.PODCASTS)) {
+                    item { TextButton(onClick = { goSection(Section.EPISODES,page) },modifier = Modifier.padding(16.dp)) {
+                        Text("Ver episódios")
+                    } }
                 }
             }
             if (screen.loading) item { CircularProgressIndicator(Modifier.padding(20.dp)) }

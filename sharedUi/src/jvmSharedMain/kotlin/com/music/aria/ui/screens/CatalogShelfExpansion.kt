@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -88,13 +90,16 @@ internal fun CatalogExpandedShelfPage(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     onLoadMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    showLoadMoreButton: Boolean = true,
+    listState: LazyListState? = null,
+    gridState: LazyGridState? = null,
 ) {
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
     CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
         if (catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
             val essential = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
-            val state = rememberLazyListState()
+            val state = listState ?: rememberLazyListState()
             LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
@@ -118,14 +123,14 @@ internal fun CatalogExpandedShelfPage(
                         item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
                     )
                 }
-                if (onLoadMore != null) item {
+                if (showLoadMoreButton && onLoadMore != null) item {
                     TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(Res.string.more))
                     }
                 }
             }
         } else {
-            val state = rememberLazyGridState()
+            val state = gridState ?: rememberLazyGridState()
             LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
@@ -157,7 +162,7 @@ internal fun CatalogExpandedShelfPage(
                             )
                         }
                     }
-                    if (onLoadMore != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (showLoadMoreButton && onLoadMore != null) item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(Res.string.more))
                         }

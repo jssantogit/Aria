@@ -509,6 +509,10 @@ fun HomeScreen(
                     } else {
                         feedSkeleton(firstIsHero = leadHero)
                     }
+                    if (extra != null) item(key = "catalog-extra-feed") {
+                        if (shelfIdentityScope != null) extra(CatalogArea.GENRE,title.orEmpty(),"",0L)
+                        else extra(CatalogArea.HOME,"","",0L)
+                    }
                     categoryNavigationShelf?.let { categoryShelf ->
                         item(key = "genre-navigation-loading") {
                             Shelf(
@@ -521,6 +525,10 @@ fun HomeScreen(
                 is UiState.Error -> {
                     item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                    }
+                    if (extra != null) item(key = "catalog-extra-feed") {
+                        if (shelfIdentityScope != null) extra(CatalogArea.GENRE,title.orEmpty(),"",0L)
+                        else extra(CatalogArea.HOME,"","",0L)
                     }
                     categoryNavigationShelf?.let { categoryShelf ->
                         item(key = "genre-navigation-error") {
@@ -693,7 +701,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
-    val insertion = minOf(3, (shelves.size - 1).coerceAtLeast(1))
+    val navigation = shelves.indexOfFirst { it.catalogRole == CatalogShelfRole.GENRE_RELATIONS }
+    val insertion = minOf(3, if(navigation >= 0) navigation else shelves.size)
     shelves.forEachIndexed { index, shelf ->
         if (index == insertion) extraRows()
         item(key = renderKeys[index]) {
@@ -752,7 +761,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
-    if (shelves.size <= 1) extraRows()
+    if (insertion == shelves.size) extraRows()
 }
 
 /** The same four-rows-per-page treatment used by an artist's Top songs. */
@@ -1895,7 +1904,8 @@ internal fun homeShelfUsesArtistPortrait(browseId: String?): Boolean =
         id.matches(Regex("catalog:ARTIST:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) ||
             id.matches(Regex("itunes:[a-z]{2}:artist:[1-9][0-9]*")) ||
             id.matches(Regex("apple_music_web:[a-z]{2}:artist:[1-9][0-9]*")) ||
-            id.matches(Regex("discogs:artist:[1-9][0-9]{0,11}"))
+            id.matches(Regex("discogs:artist:[1-9][0-9]{0,11}")) ||
+            id.matches(Regex("spotify:artist:[a-zA-Z0-9]{22}"))
     } == true
 
 @OptIn(ExperimentalFoundationApi::class)

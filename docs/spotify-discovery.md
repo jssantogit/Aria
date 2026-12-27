@@ -1,6 +1,6 @@
 # Spotify discovery for Android
 
-The entry point is **Spotify → Descobrir no Spotify**. This branch adds metadata browsing to the existing library. It leaves the default editorial selection, playback, Home, genre feeds and signed Aria Index unchanged.
+The optional provider is available under **Fornecedores → Catálogo → Spotify no catálogo**. The existing Spotify library entry remains a convenient explicit route. The master switch defaults off; individual surface and capability switches control Home, Explore, genre discovery, confirmed search, native artist/album pages, track actions, recommendations, charts, editorial selections, related entities, credits, concerts, profiles, podcasts and artwork. No playback, audio/video fetching, index-wide ingestion, or change to existing providers is introduced.
 
 ## Capability map
 
@@ -43,3 +43,10 @@ ARIA_SPOTIFY_METADATA_PROBE=1 ./gradlew -Pbitchord.bundleWear=false :app:testDev
 ```
 
 For Android device validation, compare signed-out and signed-in views. Open a chart, scroll a long playlist across 100 positions, return from a track, inspect a related album and verify an artist's discography. Check back navigation, cover rendering, an expired session and cancellation when leaving a page. Confirm that no preview is described as a complete collection. Run the same test with one type unavailable in search. Avoid publishing raw payloads, search terms or account information.
+
+## Native composition contracts (27 Dec)
+
+- Global chart and editorial selections are distinct; Explore lists only resolved playlist identities. Native Home remains independent and subgenre navigation stays last. Provider-neutral shelf labels and typed native list/grid rendering are used; distinct source contexts retain their exact action routes.
+- Each horizontal preview and expanded section exposes up to 20 items, preserving ordered playlist occurrences. Section expansion retains the actual query, section, buffered response and continuation; a scroll reveals the next window. Search result kinds remain separate and disabled podcasts cannot leak through links or detail routes.
+- An artist/album name from another provider is only a candidate, never proof of identity. An exact Spotify route exposes typed details and discography. Track candidates require a unique normalized title, credit and concordant duration before a metadata recommendation. No automatic cross-provider playback or artwork reassignment.
+- Tests verify disabled surfaces, exact typed actions, source window, no fabricated chart destinations, podcast/credit/concert/profile controls, and separation of native name candidates from exact identities. Physical device and real signed-in session validation remain separate.
