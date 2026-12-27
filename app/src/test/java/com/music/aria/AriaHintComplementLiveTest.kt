@@ -42,12 +42,22 @@ class AriaHintComplementLiveTest {
         val second=sample(b)?:return "not_loaded"
         if(first.contentEquals(second))return "same_bytes"
         return runCatching {
-            val one=javax.imageio.ImageIO.read(first.inputStream())?:return "not_decoded"
-            val two=javax.imageio.ImageIO.read(second.inputStream())?:return "not_decoded"
+            // ImageIO belongs to the host JDK and is absent from Android's compile classpath.
+            val reader=Class.forName("javax.imageio.ImageIO").getMethod("read",java.io.InputStream::class.java)
+            fun rgb(bytes:ByteArray):IntArray? {
+                val picture=reader.invoke(null,bytes.inputStream())?:return null
+                val type=picture.javaClass
+                val width=type.getMethod("getWidth").invoke(picture) as Int
+                val height=type.getMethod("getHeight").invoke(picture) as Int
+                val pixel=type.getMethod("getRGB",Integer.TYPE,Integer.TYPE)
+                return IntArray(4096){p->pixel.invoke(picture, (2*(p%64)+1)*width/128,(2*(p/64)+1)*height/128) as Int}
+            }
+            val one=rgb(first)?:return "not_decoded"
+            val two=rgb(second)?:return "not_decoded"
             var error=0L
-            for(i in 0 until 64)for(j in 0 until 64) {
-                val l=one.getRGB((2*i+1)*one.width/128,(2*j+1)*one.height/128)
-                val r=two.getRGB((2*i+1)*two.width/128,(2*j+1)*two.height/128)
+            for(i in one.indices){
+                val l=one[i]
+                val r=two[i]
                 for(shift in listOf(0,8,16)) error+=kotlin.math.abs(((l ushr shift) and 255)-((r ushr shift) and 255))
             }
             "different_bytes_mae_x100_"+(100L*error/(64*64*3))
