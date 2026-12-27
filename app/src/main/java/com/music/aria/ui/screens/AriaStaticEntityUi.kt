@@ -191,8 +191,9 @@ internal class AriaStaticEntityState(private val subject:AriaEntitySubject?,priv
 @Composable
 internal fun rememberAriaStaticEntityUi(route:String,visible:Boolean,listState:LazyListState,shelf:HomeShelf?,hasLiveTracks:Boolean,searching:Boolean):AriaStaticEntityState{
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val credentialRevision=AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
-    val state=remember(route,visible,policy){AriaStaticEntityState(ariaEntitySubject(route)?.takeIf{visible},scope)}
+    val state=remember(route,visible,policy,credentialRevision){AriaStaticEntityState(ariaEntitySubject(route)?.takeIf{visible},scope)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,visible){if(visible)state.prepare()}
     val section=state.footerSection(hasLiveTracks)

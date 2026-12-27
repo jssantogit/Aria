@@ -421,8 +421,9 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
 @Composable
 internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPagedGenreUiState{
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
-    val state=remember(tag,visible,policy){AriaPagedGenreUiState(tag?.takeIf{visible},scope)}
+    val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,visible){if(visible)state.prepare()}
     return state

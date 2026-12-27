@@ -57,30 +57,55 @@ internal object MusicBrainzIndexAndroidRuntime {
         }
         /** Refresh on entry after daily cooldown. Old signed generation remains authoritative on failure. */
         private data class StaticPrepared(val channel:AriaStaticChannel,val open:(String)->AriaPagedCatalogReader?,val permitted:()->Boolean)
+        private val gatewayStale=java.util.concurrent.atomic.AtomicBoolean(false)
         private fun prepareStatic(isAuthorized:()->Boolean):StaticPrepared? {
+            val origin=ariaGatewayOrigin()
+            if(origin!=null){
+                var credential=credentials.readGateway()?:run{MusicBrainzIndexAndroidRuntime.staticStatus("reader_credential_missing");return null}
+                fun permitted()=isAuthorized()&&credentials.currentGateway(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
+                if(!permitted())return null
+                val client=AriaIndexGatewayClient(origin,::permitted,
+                    channelChanged={gatewayStale.set(true)},sessionRejected={credentials.invalidateGateway(credential)})
+                val now=System.currentTimeMillis()/1000
+                if(credential.session.expiresAt-now<86400){
+                    val refreshed=client.refresh(credential.session.token)
+                    if(refreshed is AriaGatewayLoginResult.Success)
+                        credential=credentials.refreshGateway(credential,refreshed.session,now)?:return null
+                }
+                if(!permitted())return null
+                val token=credential.session.token
+                return prepareStaticTransport(credential.revision,::permitted,
+                    discover={client.envelope(token)},asset={pin,cap->client.asset(token,pin,cap)},
+                    ranges={p->client.ranges(token,p.packs)},force=gatewayStale.getAndSet(false))
+            }
+            // Legacy development lane only; the owner gateway build never needs a GitHub PAT.
             val credential=credentials.read()?:run{MusicBrainzIndexAndroidRuntime.staticStatus("reader_credential_missing");return null}
             fun permitted()=isAuthorized()&&credentials.current(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
+            return prepareStaticTransport(credential.revision,::permitted,
+                discover={AriaIndexReleaseClient(credential.token,::permitted).staticChannelEnvelope()},
+                asset={pin,cap->AriaIndexReleaseClient(credential.token,::permitted).staticAsset(pin,cap)},
+                ranges={p->AriaPagedAssetTransport(credential.token,::permitted,p.packs.mapValues{it.value.id},maxPackBytes=AriaStaticChannel.MAX_PACK)})
+        }
+        private fun prepareStaticTransport(revision:Long,permitted:()->Boolean,discover:()->ByteArray?,
+            asset:(AriaPagedAssetPin,Int)->ByteArray?,ranges:(AriaStaticFamilyPin)->AriaPagedRangeSource,force:Boolean=false):StaticPrepared?{
             if(!permitted()){MusicBrainzIndexAndroidRuntime.staticStatus("not_authorized");return null}
             fun open(channel:AriaStaticChannel,family:String):AriaPagedCatalogReader? {
                 val p=channel.families[family]?:return null
                 val cached=synchronized(staticRoots){staticRoots[p.rootSha]}
                 val pair=cached?:run {
-                    val client=AriaIndexReleaseClient(credential.token,::permitted)
-                    val bytes=client.staticAsset(p.root,AriaStaticChannel.MAX_ROOT)?:return null
-                    val signature=client.staticAsset(p.signature,80)?:return null
+                    val bytes=asset(p.root,AriaStaticChannel.MAX_ROOT)?:return null
+                    val signature=asset(p.signature,80)?:return null
                     bytes to signature
                 }
-                val transport=AriaPagedAssetTransport(credential.token,::permitted,p.packs.mapValues{it.value.id},
-                    maxPackBytes=AriaStaticChannel.MAX_PACK)
-                val reader=AriaPagedCatalogReader.openV2(pair.first,pair.second,pinnedKey,channel.generation,family,p,transport,::permitted)?:return null
+                val reader=AriaPagedCatalogReader.openV2(pair.first,pair.second,pinnedKey,channel.generation,family,p,ranges(p),permitted)?:return null
                 if(permitted())synchronized(staticRoots){staticRoots[p.rootSha]=pair}
                 return reader.takeIf{permitted()}
             }
-            val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),credential.revision,::permitted,
-                discover={AriaIndexReleaseClient(credential.token,::permitted).staticChannelEnvelope()},
-                preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}})?:run{MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_unavailable");return null}
+            val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),revision,permitted,
+                discover=discover,preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}},force=force)
+                ?:run{MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_unavailable");return null}
             MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_ready",mapOf("sequence" to channel.sequence.toString()))
-            return StaticPrepared(channel,{family->open(channel,family)},::permitted)
+            return StaticPrepared(channel,{family->open(channel,family)},permitted)
         }
         fun prepareStaticMetadata(isAuthorized:()->Boolean):AriaStaticMetadataSession? {
             val p=prepareStatic(isAuthorized)?:return null
@@ -105,7 +130,7 @@ internal object MusicBrainzIndexAndroidRuntime {
 
         /** Optional pinned development candidate; a normal APK has no pin. */
         fun preparePagedCandidate(isAuthorized: () -> Boolean): AriaPagedCandidateSession? {
-            if (!isAuthorized()) return null
+            if (!isAuthorized()||ariaGatewayOrigin()!=null) return null
             val source = MusicBrainzIndexPackageSource { name -> app.assets.open("aria-paged-candidate/$name") }
             val pin = readMusicBrainzIndexFile(source, "pin.json", AriaPagedCandidatePin.MAX_PIN)
                 ?.let(AriaPagedCandidatePin::parse) ?: return null
@@ -131,6 +156,7 @@ internal object MusicBrainzIndexAndroidRuntime {
             }
             observe(if (local == null) "local_manifest_unavailable" else "local_manifest_available",
                 mapOf("localGeneration" to (local?.floor?.generation?.toString() ?: "none")))
+            if(ariaGatewayOrigin()!=null)return local?.takeIf{isAuthorized()&&store.isCurrent(it.floor)}
             val credential = credentials.read() ?: run {
                 observe("remote_check_not_configured")
                 return local

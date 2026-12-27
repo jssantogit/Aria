@@ -132,8 +132,9 @@ internal fun rememberAriaStaticSearchPresentation(viewModel:MainViewModel,query:
         SearchFilter.SONGS->listOf("title")
         else->emptyList()
     }
+    val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
-    val state=remember(viewModel,query,filter,enabled,policy){AriaStaticSearchState(query,kinds,scope)}
+    val state=remember(viewModel,query,filter,enabled,policy,credentialRevision){AriaStaticSearchState(query,kinds,scope)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,enabled){if(enabled)state.prepare()}
     var limit by remember(state){mutableIntStateOf(ARIA_VISIBLE_PAGE_SIZE)}
