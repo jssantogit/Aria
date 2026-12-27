@@ -120,7 +120,7 @@ internal class Discovery(private val source: MetadataSource, private val active:
 
 // Page requests are bound to the source query. A failure leaves the old cursor resumable.
 internal fun Page.append(request: Query, incoming: Page): Page {
-    if (request != next || (subject != null && incoming.subject != null && subject.key != incoming.subject.key) ||
+    if (request != next || incoming.request != request || (subject != null && incoming.subject != null && subject.key != incoming.subject.key) ||
         (revision != null && incoming.revision != revision) ||
         (total != null && incoming.total != null && total != incoming.total && request.op != Operation.SEARCH) ||
         (incoming.next != null && incoming.next.offset <= request.offset))
@@ -131,6 +131,8 @@ internal fun Page.append(request: Query, incoming: Page): Page {
         if (section == Section.MEMBERS) {
             if (more.isNotEmpty() && (old.lastOrNull()?.position ?: 0) >= (more.first().position ?: 0))
                 throw Failure(Problem.CHANGED)
+            val occurrences = old.mapNotNullTo(hashSetOf()) { it.occurrence }
+            if (more.any { it.occurrence?.let(occurrences::add) == false }) throw Failure(Problem.CHANGED)
             old + more
         } else (old + more).distinctBy { it.key }
     }

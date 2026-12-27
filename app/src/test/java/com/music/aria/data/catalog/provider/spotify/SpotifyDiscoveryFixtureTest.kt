@@ -33,6 +33,7 @@ class SpotifyDiscoveryFixtureTest {
             Section.APPEARS,Section.COMPILATIONS,Section.FEATURING,Section.DISCOVERED)) {
             assertTrue(section.name,p.groups[section].orEmpty().isNotEmpty())
         }
+        assertEquals("2026-04-10",p.groups.getValue(Section.PICK).single().date)
         assertTrue(p.notes.isNotEmpty())
         assertTrue(p.subject!!.listeners!! > 0)
     }

@@ -29,6 +29,28 @@ class SpotifyDiscoveryTest {
         assertThrows(Failure::class.java) { p.append(next,decode(next,playlist(member,rev="v2"))) }
         assertThrows(Failure::class.java) { p.append(q,final) }
     }
+    @Test fun duplicateOccurrenceAndMisboundPageCannotAdvance() {
+        val q = Query(Operation.PLAYLIST,id)
+        val row = member.replaceFirst("{","""{"uid":"one",""")
+        val first = decode(q,playlist(row,2))
+        val next = first.next!!
+        assertThrows(Failure::class.java) { first.append(next,decode(next,playlist(row,2))) }
+        assertThrows(Failure::class.java) { first.append(next,decode(q,playlist(member,2))) }
+        val changed = row.replace("one","two").replace("\"uri\"","\"_uri\"").replace("itemV2","itemV3")
+        val complete = first.append(next,decode(next,playlist(changed,2)))
+        assertEquals(2,complete.groups.getValue(Section.MEMBERS).size)
+        assertNull(complete.next)
+    }
+    @Test fun membershipIsTypedAndAmbiguousUrisStayOut() {
+        val other = track.replace("\"uri\"", "\"_uri\":\"spotify:track:$id2\",\"uri\"")
+        val audio = member.replace(track,other)
+        val video = member.replace(track,track.dropLast(1)+""","mediaType":"VIDEO"}""")
+        val p = decode(Query(Operation.PLAYLIST,id),playlist("$audio,$video",2))
+        assertTrue(p.groups.isEmpty())
+        assertTrue(p.partial)
+        assertEquals(2,p.rejected)
+        assertNull(p.next)
+    }
     @Test fun interruptedPagesResumePast100() = runBlocking {
         var fail = true
         val session = Discovery(MetadataSource { q ->

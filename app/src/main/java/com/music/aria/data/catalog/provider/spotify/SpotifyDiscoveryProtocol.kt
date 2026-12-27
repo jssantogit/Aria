@@ -8,7 +8,7 @@ internal enum class Operation(val root: String, val wire: String = "", val hash:
     TRACK("trackUnion", "getTrack", "612585ae06ba435ad26369870deaae23b5c8800a256cd8a57e08eddc25a37294"),
     ALBUM("albumUnion", "getAlbum", "b9bfabef66ed756e5e13f68a942deb60bd4125ec1f1be8cc42769dc0259b4b10"),
     ARTIST("artistUnion", "queryArtistOverview", "ae0e2958a4ab645b35ca19ac04d0495ae12d9c5d7b7286217674801a9aab281a"),
-    PLAYLIST("playlistV2", "fetchPlaylist", "a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4"),
+    PLAYLIST("playlistV2", "fetchPlaylist", com.music.aria.data.spotify.SpotifyLibrary.PLAYLIST_QUERY_HASH),
     EPISODE("episodeUnionV2", "getEpisodeOrChapter", "3416929067571ac4b79db16716be3c6ea5f6265f7975a0ee94b1fc5ee1dc1e9d"),
     SHOW("podcastUnionV2", "queryShowMetadataV2", "aaad798a17a43c0f443c45d630a83df39d2ca1062a090c2e4fb045d6b00ab360"),
     SHOW_EPISODES("podcastUnionV2", "queryPodcastEpisodes", "06046f9b939d56c8eb7cdbb687da938de1164c006871aec91dc26e4dc7d8eb08"),

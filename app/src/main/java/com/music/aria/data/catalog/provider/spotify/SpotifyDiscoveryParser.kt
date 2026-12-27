@@ -10,7 +10,7 @@ internal data class Entry(
     val albumType: String? = null, val position: Int? = null, val added: String? = null,
     val label: String? = null, val description: String? = null, val followers: Long? = null,
     val listeners: Long? = null, val rank: Long? = null, val owner: Key? = null,
-    val available: Boolean? = null, val precision: String? = null,
+    val available: Boolean? = null, val precision: String? = null, val occurrence: String? = null,
 )
 internal enum class Section {
     TRACKS, ARTISTS, ALBUMS, SINGLES, PLAYLISTS, SHOWS, EPISODES, TOP, RELATED,
@@ -26,7 +26,7 @@ internal data class Page(
     val total: Int? = null,
     val partial: Boolean = false,
     val rejected: Int = 0,
-    val revision: String? = null,
+    val revision: String? = null, val request: Query? = null,
 )
 internal typealias Obj = JsonObject
 internal fun Obj.child(key: String) = get(key) as? JsonObject
@@ -38,7 +38,7 @@ private fun Obj.person() = child("profile")?.text("name") ?: text("name")
 private fun Obj.art(): String? {
     val sources = child("coverArt") ?: child("visuals")?.child("avatarImage")
         ?: child("images")?.rows()?.firstOrNull() ?: child("avatarImage")
-    val link = sources?.rows("sources")?.maxByOrNull { it.number("width") ?: 0L }?.text("url")
+    val link = sources?.rows("sources")?.maxByOrNull { it.number("width") ?: it.number("maxWidth") ?: 0L }?.text("url")
         ?: text("image_url") ?: return null
     val uri = runCatching { URI(link) }.getOrNull() ?: return null
     return link.takeIf { uri.scheme == "https" && uri.userInfo == null && uri.port == -1 &&
@@ -60,7 +60,10 @@ private fun Obj.releaseDate(): String? {
 }
 private fun Obj.entry(kind: Kind): Entry? {
     if (text("mediaType") == "VIDEO" || (get("mediaTypes") as? JsonArray)?.let { it.isNotEmpty() && JsonPrimitive("AUDIO") !in it } == true) return null
-    val key = Key.parse(text("uri")) ?: return null
+    val main = text("uri")
+    val alternate = text("_uri")
+    if (main != null && alternate != null && main != alternate) return null
+    val key = Key.parse(main ?: alternate) ?: return null
     if (key.kind != kind || text("id")?.let { it != key.id } == true) return null
     val title = person() ?: text("title") ?: key.id.takeIf { kind == Kind.USER } ?: return null
     val album = child("albumOfTrack")
@@ -99,6 +102,8 @@ internal fun decode(q: Query, response: Obj): Page {
             requireNotNull(first.child(it)?.text("hex")).also { hex -> require(hex.matches(Regex("#[a-fA-F0-9]{6}"))) }
         })
     }
+    if (q.op == Operation.ARTIST_CONCERTS && data.child("artistUnion")?.text("uri") != null)
+        require(Key.parse(data.child("artistUnion")?.text("uri")) == q.key)
     val node = if (q.op == Operation.PROFILE || q.op == Operation.CREDITS) data else requireNotNull(data.child(q.op.root))
     val subject = q.key?.takeIf { it.kind.op == q.op }?.let { key ->
         requireNotNull(node.entry(key.kind)).also { require(it.key == key) }
@@ -170,10 +175,11 @@ internal fun decode(q: Query, response: Obj): Page {
             val playlist = q.op == Operation.PLAYLIST
             val rows = page(requireNotNull(node.child(if (playlist) "content" else "tracksV2")))
             add(Section.MEMBERS,rows.mapIndexedNotNull { i, item ->
-                val row = if (playlist) item.child("itemV2")?.child("data") else item.child("track")
+                val row = if (playlist) item.child("itemV2")?.child("data")
+                    ?: item.child("itemV3")?.child("data") else item.child("track")
                 val entry = row?.entry(Kind.TRACK)
                 if (entry == null) rejected++
-                entry?.copy(position = q.offset + i + 1, added = item.child("addedAt")?.text("isoString"),
+                entry?.copy(position = q.offset + i + 1, occurrence = item.text("uid").takeIf { playlist }, added = item.child("addedAt")?.text("isoString"),
                     image = entry.image ?: subject?.image?.takeUnless { playlist })
             })
             if (!playlist && q.offset == 0) {
@@ -188,7 +194,10 @@ internal fun decode(q: Query, response: Obj): Page {
             requireNotNull(node.child("relatedContent")?.child("relatedArtists")).rows(),Kind.ARTIST)
         Operation.ARTIST_DISCOGRAPHY -> list(Section.DISCOGRAPHY,
             releases(page(requireNotNull(node.child("discography")?.child("all")))),Kind.ALBUM)
-        Operation.SIMILAR_ALBUMS -> list(Section.RECOMMENDED,node.rows().mapNotNull { it.child("data") }, Kind.ALBUM)
+        Operation.SIMILAR_ALBUMS -> {
+            require(node["items"] is JsonArray)
+            list(Section.RECOMMENDED,node.rows().mapNotNull { it.child("data") }, Kind.ALBUM)
+        }
         Operation.ARTIST_CONCERTS -> list(Section.EVENTS,requireNotNull(node.child("concerts")).rows().mapNotNull { it.child("data") },Kind.CONCERT)
         Operation.EPISODE -> list(Section.SHOWS,listOfNotNull(node.child("podcastV2")?.child("data")),Kind.SHOW)
         Operation.SHOW -> {
@@ -223,13 +232,23 @@ internal fun decode(q: Query, response: Obj): Page {
         Operation.COLORS -> error("palette")
     }
     if (q.op == Operation.ARTIST) {
+        // The artist pick often lacks the release date present on the same latest album.
+        // Enrich only by exact typed identity. A role still owns just one visible card.
+        val variants = groups.values.flatten().groupBy { it.key }
         val seen = mutableSetOf<Key>()
         for ((section, entries) in groups.toMap()) {
-            val unique = entries.filter { seen.add(it.key) }
+            val unique = entries.filter { seen.add(it.key) }.map { item ->
+                val rows = variants.getValue(item.key)
+                val dated = rows.filter { it.date != null }.distinctBy { it.date }.singleOrNull()
+                item.copy(image = item.image ?: rows.firstNotNullOfOrNull { it.image },
+                    credit = item.credit ?: rows.firstNotNullOfOrNull { it.credit },
+                    date = dated?.date, precision = dated?.precision,
+                    label = item.label ?: rows.mapNotNull { it.label }.distinct().singleOrNull())
+            }
             if (unique.isEmpty()) groups.remove(section) else groups[section] = unique
         }
     }
-    return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"))
+    return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"),q)
 }
 
 internal fun decodePublic(query: Query, node: Obj): Page {

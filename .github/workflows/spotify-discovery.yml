@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: spotify-metadata-${{ github.ref }}
+  group: spotify-contracts-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
@@ -42,5 +42,7 @@ jobs:
         env:
           ARIA_SPOTIFY_METADATA_PROBE: '1'
         run: |
-          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests '*SpotifyDiscoveryPublicTest.liveMetadata'
-          grep -h 'SPOTIFY_PUBLIC' app/build/test-results/testDevDebugUnitTest/*.xml
+          failed=0
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests '*SpotifyDiscoveryPublicTest.liveMetadata' || failed=$?
+          grep -hE 'SPOTIFY_PUBLIC|Public metadata [A-Z]+:' app/build/test-results/testDevDebugUnitTest/*.xml || true
+          exit "$failed"
