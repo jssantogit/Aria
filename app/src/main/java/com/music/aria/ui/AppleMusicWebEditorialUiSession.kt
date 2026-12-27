@@ -133,10 +133,13 @@ internal data class AmsEditorialPaging(
     /** Empty but complete pages are not failures or proof of exhaustion.
      * Deprioritize their next cursor without deleting the traversal. */
     val zeroYieldStreaks: Map<AmsEditorialRequest, Int> = emptyMap(),
+    /** Home raw source pages are not the visible 20-item windows. */
+    val homeVisibleLimits:Map<CatalogShelfRole,Int> = emptyMap(),
+    val homeBufferedRoles:Set<CatalogShelfRole> = emptySet(),
 ) {
-    val hasMore: Boolean get() = pending.isNotEmpty()
+    val hasMore: Boolean get() = pending.isNotEmpty()||homeBufferedRoles.isNotEmpty()
     fun moduleRoles(tag: String?): Set<CatalogShelfRole> =
-        if (hasMore) pending.mapNotNull { it.continuationRole(tag) }.toSet() else emptySet()
+        pending.mapNotNull { it.continuationRole(tag) }.toSet() + (if(tag==null)homeBufferedRoles else emptySet())
     val homeModuleRoles: Set<CatalogShelfRole> get() = moduleRoles(null)
     fun moduleFailed(tag: String?, role: CatalogShelfRole): Boolean =
         failedRequests.any { it.continuationRole(tag) == role }
@@ -149,8 +152,9 @@ internal fun amsEditorialContinuationShelf(
     original: List<HomeShelf>, paging: AmsEditorialPaging?, genre: Boolean,
 ): HomeShelf? {
     val seen = original.flatMap { it.items }.mapNotNull { it.browseId }.toHashSet()
+    val namedHome=if(genre)emptySet()else paging?.additionalByHeading.orEmpty().values.flatten().mapNotNull{it.browseId}.toSet()
     val cards = paging?.additional.orEmpty().filter { card ->
-        AppleMusicWebNativeRoute.parse(card.browseId)?.kind == AppleMusicWebKind.ALBUM &&
+        card.browseId !in namedHome&&AppleMusicWebNativeRoute.parse(card.browseId)?.kind == AppleMusicWebKind.ALBUM &&
             card.browseId?.let(seen::add) == true
     }
     return cards.takeIf { it.isNotEmpty() }?.let {
@@ -193,7 +197,7 @@ internal fun amsHomeContinuationCardAdmitted(heading:String,role:CatalogShelfRol
     }
 }
 
-internal fun amsHomeWithTrendingContinuation(
+internal fun amsHomeRawWithContinuation(
     initial: List<HomeShelf>, paging: AmsEditorialPaging?,
 ): List<HomeShelf> {
     val explicit=paging?.additionalByHeading.orEmpty()
@@ -221,6 +225,35 @@ internal fun amsHomeWithTrendingContinuation(
         }
     }
     return result
+}
+
+/** Limit presentation, never the authenticated source. Home expansions
+ * expose 20 at a time even when the upstream returns a larger page. */
+internal const val AMS_HOME_VISIBLE_PAGE=20
+private fun amsHomeRole(shelf:HomeShelf):CatalogShelfRole? =
+    if(shelf.catalogRole!=null)shelf.catalogRole.takeIf{it in amsHomeRoleByHeading.values}else amsHomeRoleByHeading[shelf.title]
+internal fun amsHomeVisibleLimit(paging:AmsEditorialPaging?,role:CatalogShelfRole)=
+    paging?.homeVisibleLimits?.get(role)?.coerceAtLeast(AMS_HOME_VISIBLE_PAGE)?:AMS_HOME_VISIBLE_PAGE
+internal fun amsHomeWithTrendingContinuation(initial:List<HomeShelf>,paging:AmsEditorialPaging?):List<HomeShelf> =
+    amsHomeRawWithContinuation(initial,paging).map{shelf->
+        val role=amsHomeRole(shelf)
+        if(role==null)shelf else shelf.copy(items=shelf.items.take(amsHomeVisibleLimit(paging,role)))
+    }
+internal fun amsHomeRawCount(initial:List<HomeShelf>,paging:AmsEditorialPaging,role:CatalogShelfRole)=
+    amsHomeRawWithContinuation(initial,paging).singleOrNull{amsHomeRole(it)==role}?.items?.size?:0
+internal fun amsHomeWindowPaging(initial:List<HomeShelf>,paging:AmsEditorialPaging):AmsEditorialPaging{
+    val raw=amsHomeRawWithContinuation(initial,paging)
+    val buffered=raw.mapNotNull{shelf->
+        amsHomeRole(shelf)?.takeIf{role->raw.count{amsHomeRole(it)==role}==1&&shelf.items.size>amsHomeVisibleLimit(paging,role)}
+    }.toSet()
+    return paging.copy(homeBufferedRoles=buffered)
+}
+internal fun amsHomeWindowTarget(paging:AmsEditorialPaging,role:CatalogShelfRole,rawCount:Int):Int{
+    val limit=amsHomeVisibleLimit(paging,role)
+    // A sparse previous source page left this target unfilled. Continue
+    // filling that window, rather than skipping 20 positions again.
+    return if(rawCount<limit&&paging.pending.any{it.homeContinuationRole()==role})limit
+        else (limit.toLong()+AMS_HOME_VISIBLE_PAGE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
 /** One identity/type/market fence for both ingestion and merging of pages. */
@@ -536,10 +569,11 @@ internal class AppleMusicWebEditorialUiSession(
         val landing = (value as? UiState.Success)?.data
         val rejected = landing.orEmpty().flatMap { it.items }
             .filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }.toSet()
-        val safePaging = paging?.copy(rejectedIds = paging.rejectedIds + rejected)
+        var safePaging = paging?.copy(rejectedIds = paging.rejectedIds + rejected)
         val safeValue = if (landing != null) UiState.Success(
             amsEditorialAudioShelves(landing, safePaging?.rejectedIds.orEmpty())
         ) else value
+        if(tag==null&&safePaging!=null)safePaging=amsHomeWindowPaging((safeValue as? UiState.Success)?.data.orEmpty(),safePaging)
         val updated = if (tag == null) previous.copy(home = safeValue ?: UiState.Loading)
         else previous.copy(genres = if (safeValue == null) previous.genres - tag
             else previous.genres + (tag to safeValue))
@@ -549,8 +583,9 @@ internal class AppleMusicWebEditorialUiSession(
 
     private fun publishPaging(tag: String?, paging: AmsEditorialPaging?) {
         val previous = _state.value
-        _state.value = previous.copy(paging = if (paging == null) previous.paging - tag
-            else previous.paging + (tag to paging))
+        val bounded=if(tag==null&&paging!=null)amsHomeWindowPaging((previous.home as? UiState.Success)?.data.orEmpty(),paging)else paging
+        _state.value = previous.copy(paging = if (bounded == null) previous.paging - tag
+            else previous.paging + (tag to bounded))
     }
 
     /** Withdraw newly contradicted IDs from the whole generation in one
@@ -560,13 +595,14 @@ internal class AppleMusicWebEditorialUiSession(
             (shown.flatMap { it.items } + paging.additional + paging.additionalByHeading.values.flatten())
                 .filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }
         val safeShelves = amsEditorialAudioShelves(shown, rejected)
-        val safePaging = paging.copy(
+        var safePaging = paging.copy(
             rejectedIds = rejected,
             additional=paging.additional.filterNot { it.browseId in rejected || amsExplicitVideoPlaylist(it) },
             additionalByHeading=paging.additionalByHeading.mapValues { (_,items) ->
                 items.filterNot { it.browseId in rejected || amsExplicitVideoPlaylist(it) }
             }.filterValues { it.isNotEmpty() },
         )
+        if(tag==null)safePaging=amsHomeWindowPaging(safeShelves,safePaging)
         val previous = _state.value
         val updated = if (tag == null) previous.copy(home=UiState.Success(safeShelves))
             else previous.copy(genres=previous.genres + (tag to UiState.Success(safeShelves)))
@@ -613,12 +649,29 @@ internal class AppleMusicWebEditorialUiSession(
         page?.let { flow.snapshot("acquired_snapshot", reason, it.shelves) }
     }
 
-    private fun loadNext(tag: String?, role: CatalogShelfRole?) {
+    private fun loadNext(tag: String?, role: CatalogShelfRole?,homeBudget:Int=3) {
         val observation = trace(tag, "ams_paging")
         purgeRevoked()
         val prior = reads[tag] ?: run { observation?.event("dispatch", "no_landing"); return }
         val paging = _state.value.paging[tag] ?: run { observation?.event("dispatch", "no_paging_state"); return }
         if (!paging.hasMore) { observation?.event("dispatch", "exhausted_or_page_limit"); return }
+        val homeShown=(_state.value.home as? UiState.Success)?.data.orEmpty()
+        // A fully buffered page does not require transport, even when the
+        // provider has no remaining cursor. Explicit module demand wins.
+        if(tag==null){
+            val bufferedRole=role?:paging.homeBufferedRoles.firstOrNull()
+            if(bufferedRole!=null){
+                val rawCount=amsHomeRawCount(homeShown,paging,bufferedRole)
+                val limit=amsHomeVisibleLimit(paging,bufferedRole)
+                val target=amsHomeWindowTarget(paging,bufferedRole,rawCount)
+                val mayRead=paging.pending.any{it.homeContinuationRole()==bufferedRole}
+                if(rawCount>limit&&(rawCount>=target||!mayRead)){
+                    publishPaging(tag,paging.copy(homeVisibleLimits=paging.homeVisibleLimits+(bufferedRole to target),
+                        queuedRoles=paging.queuedRoles-bufferedRole))
+                    return
+                }
+            }
+        }
         if (prior.job.isActive || paging.loading) {
             observation?.event("dispatch", "already_running", counts = mapOf("pendingCount" to paging.pending.size))
             if (role != null && role != paging.activeRequest?.continuationRole(tag) &&
@@ -642,8 +695,13 @@ internal class AppleMusicWebEditorialUiSession(
         val remaining = paging.pending.filterIndexed { i, _ -> i != index }
         val initial = if (tag == null) _state.value.home else _state.value.genres[tag]
         val shown = (initial as? UiState.Success)?.data ?: return
+        val homeRole=if(tag==null)request.homeContinuationRole() else null
+        val homeTarget=homeRole?.let{amsHomeWindowTarget(paging,it,amsHomeRawCount(shown,paging,it))}
+        val newLimits=if(homeRole!=null&&homeTarget!=null)paging.homeVisibleLimits+(homeRole to homeTarget)else paging.homeVisibleLimits
+        var fillSucceeded=false
         publishPaging(tag,paging.copy(loading=true,failed=false,activeRequest=request,
-            queuedRoles=paging.queuedRoles - listOfNotNull(role).toSet()))
+            homeVisibleLimits=newLimits,
+            queuedRoles=paging.queuedRoles - listOfNotNull(role,homeRole).toSet()))
         val job = scope.launch(start=CoroutineStart.LAZY) {
             val result = try { CatalogDecisionTrace.within(observation) { readNext(request) } }
                 catch (cancelled: CancellationException) { observation?.event("acquisition", "cancelled"); throw cancelled }
@@ -754,6 +812,7 @@ internal class AppleMusicWebEditorialUiSession(
                 else "cursor_consumed", page.shelves.sumOf { it.items.size }, additional.size,
                 counts = mapOf("consecutiveEmpty" to streak, "pendingCount" to pending.size,
                     "count_sparseCursors" to streaks.size, "count_videoExcluded" to pageVideoRejections.size))
+            fillSucceeded=homeRole!=null&&pending.any{it.homeContinuationRole()==homeRole}
             publishContinuation(tag,shown,currentPaging.copy(
                 pending=pending,
                 completedRequests=completed,
@@ -776,6 +835,9 @@ internal class AppleMusicWebEditorialUiSession(
                 val latest = _state.value.paging[tag] ?: return@launch
                 val nextRole = latest.queuedRoles.firstOrNull { it in latest.moduleRoles(tag) }
                 if (nextRole != null) loadNext(tag,nextRole)
+                else if(tag==null&&role!=null&&fillSucceeded&&homeRole!=null&&homeTarget!=null&&homeBudget>1&&
+                    amsHomeRawCount((_state.value.home as? UiState.Success)?.data.orEmpty(),latest,homeRole)<homeTarget)
+                    loadNext(tag,homeRole,homeBudget-1)
                 else if (latest.queuedRoles.isNotEmpty())
                     publishPaging(tag,latest.copy(queuedRoles=emptySet()))
             }
@@ -836,6 +898,7 @@ internal class AppleMusicWebEditorialUiSession(
                                 val queue=oldPaging?.queuedRoles.orEmpty().filter{r->pending.any{it.homeContinuationRole()==r}}.toSet()
                                 publishLanding(tag,UiState.Success(partial.shelves),
                                     AmsEditorialPaging(pending=pending,loading=true,queuedRoles=queue,
+                                        homeVisibleLimits=oldPaging?.homeVisibleLimits.orEmpty(),
                                         rejectedIds=oldPaging?.rejectedIds.orEmpty()+partial.rejectedIds))
                                 if(!publishedProgress)observation?.event("publication","first_home_room",output=partial.shelves.sumOf{it.items.size})
                                 publishedProgress=true
@@ -895,6 +958,7 @@ internal class AppleMusicWebEditorialUiSession(
                 }.filter { it.items.isNotEmpty() }),
                 page?.let { AmsEditorialPaging(pending=it.pending,rejectedIds=it.rejectedIds+(if(tag==null&&publishedProgress)_state.value.paging[tag]?.rejectedIds.orEmpty()else emptySet()),
                     queuedRoles=queuedHome.filter{role->it.pending.any{p->p.homeContinuationRole()==role}}.toSet(),
+                    homeVisibleLimits=if(tag==null)_state.value.paging[tag]?.homeVisibleLimits.orEmpty()else emptyMap(),
                     failed=outcome is AppleMusicWebOutcome.Partial) })
             val published = if (tag == null) _state.value.home else _state.value.genres[tag]
             val finalShelves = (published as? UiState.Success)?.data.orEmpty()

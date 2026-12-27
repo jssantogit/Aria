@@ -3471,7 +3471,7 @@ internal class AppleMusicWebNativeCatalogSession(
                     if (kind in setOf(AppleMusicWebHomeShelf.RECENT_RELEASES,AppleMusicWebHomeShelf.NEW_THIS_WEEK)) incomplete = AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
                     continue
                 }
-                val outcome = when (val result = gateway.roomContents(room, kind.kind, limit = if (kind in setOf(AppleMusicWebHomeShelf.UPDATED_PLAYLISTS, AppleMusicWebHomeShelf.CITY_CHARTS, AppleMusicWebHomeShelf.ON_TOUR, AppleMusicWebHomeShelf.COMING_SOON)) 12 else 25)) {
+                val outcome = when (val result = gateway.roomContents(room,kind.kind,limit=AMS_HOME_VISIBLE_PAGE)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> {
@@ -3717,7 +3717,7 @@ internal class AppleMusicWebNativeCatalogSession(
         if (!valid || (position.cursor != null && position.cursor in position.visited))
             return ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid editorial continuation"))
         return admitted(editorial) { gateway ->
-            when (val result = gateway.roomContents(room,resourceKind,cursor=position.cursor)) {
+            when (val result = gateway.roomContents(room,resourceKind,limit=if(homeKind!=null||request.homeEssentials)AMS_HOME_VISIBLE_PAGE else 25,cursor=position.cursor)) {
                 is ProviderCallResult.Success -> {
                     val roomOutcome=result.value.outcome
                     val page=when(roomOutcome){

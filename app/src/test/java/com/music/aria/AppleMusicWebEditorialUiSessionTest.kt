@@ -211,7 +211,7 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
         assertEquals(listOf(extra),session.state.value.paging[null]!!.additional)
         assertTrue(session.containsCard(null,extra))
-        assertEquals("Mais do catálogo",amsEditorialContinuationShelf(listOf(shelf),session.state.value.paging[null],false)?.title)
+        assertNull(amsEditorialContinuationShelf(listOf(shelf),session.state.value.paging[null],false))
         session.loadNext(null); yield()
         assertFalse(session.state.value.paging[null]!!.hasMore)
         session.loadNext(null); yield()
@@ -254,6 +254,58 @@ class AppleMusicWebEditorialUiSessionTest {
         session.loadNext(null); yield()
         assertEquals(nextSparse,calls.last())
         assertFalse(session.state.value.paging[null]!!.hasMore)
+    }
+
+    @Test fun bufferedHomeModuleReveals20WithoutAnyProviderCursor():Unit=runBlocking {
+        val g=gate();val role=CatalogShelfRole.HOME_RELEASES
+        val first=HomeShelf("Lançamentos recentes",(1..45).map{
+            shelf.items.single().copy(browseId="apple_music_web:br:album:$it")
+        },catalogRole=role)
+        val session=AppleMusicWebEditorialUiSession(this,{g},
+            {ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first))))},
+            {_,_,_->error("genre")},readNext={error("local buffer must not use source")})
+        fun visible()=amsHomeWithTrendingContinuation(listOf(first),session.state.value.paging[null]).single().items
+        session.loadHome();yield()
+        assertEquals(first.items.take(20),visible())
+        assertEquals(setOf(role),session.state.value.paging[null]!!.homeModuleRoles)
+        session.loadHomeModuleNext(role)
+        assertEquals(first.items.take(40),visible())
+        session.loadHomeModuleNext(role)
+        assertEquals(first.items,visible())
+        assertFalse(session.state.value.paging[null]!!.hasMore)
+        assertTrue(session.state.value.paging[null]!!.homeModuleRoles.isEmpty())
+    }
+
+    @Test fun oneHomeModuleGestureFillsSparseSourcePagesAndKeeps20ItemPrefix():Unit=runBlocking {
+        val g=gate();val role=CatalogShelfRole.HOME_RELEASES
+        val first=HomeShelf("Lançamentos recentes",(1..20).map{
+            shelf.items.single().copy(browseId="apple_music_web:br:album:$it")
+        },catalogRole=role)
+        val nextCards=(21..40).map{shelf.items.single().copy(browseId="apple_music_web:br:album:$it")}
+        val request=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"first"),homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val next=request.copy(position=request.position.copy(cursor="second"))
+        val calls=mutableListOf<AmsEditorialRequest>()
+        val done=CompletableDeferred<Unit>()
+        val session=AppleMusicWebEditorialUiSession(this,{g},
+            {ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first),listOf(request))))},
+            {_,_,_->error("genre")},readNext={r->
+                calls+=r
+                val page=when(r){
+                    request->AmsEditorialPage(listOf(first),listOf(next))
+                    next->{done.complete(Unit);AmsEditorialPage(listOf(first.copy(items=nextCards)))}
+                    else->error("unexpected cursor")
+                }
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(page))
+            })
+        session.loadHome();yield()
+        session.loadHomeModuleNext(role)
+        kotlinx.coroutines.withTimeout(2000){done.await()}
+        repeat(5){yield()}
+        val paging=session.state.value.paging[null]!!
+        assertEquals(listOf(request,next),calls)
+        assertEquals(first.items+nextCards,amsHomeWithTrendingContinuation(listOf(first),paging).single().items)
+        assertFalse(paging.hasMore)
+        assertNull(amsEditorialContinuationShelf(listOf(first),paging,false))
     }
 
     @Test fun homeEssentialsRequiresOfficialCuratorAndOneExactAlbumRoom(){
