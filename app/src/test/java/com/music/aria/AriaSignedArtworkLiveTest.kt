@@ -76,14 +76,26 @@ class AriaSignedArtworkLiveTest {
             val albums=cards("albums").take(12)
             val editions=albums.mapNotNull{card->readAriaSignedArtworkEvidence(card,index,true)?.let{card to it}}.toMap()
             editionCount+=editions.size
-            val diagnostic=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
-                admission=RateLimitedProviderTransport{gate})),gate)
+            val rawTransport=AppleMusicWebPolicyTransport(admission=RateLimitedProviderTransport{gate})
+            val diagnostic=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{cap,path,args->
+                val raw=rawTransport.get(cap,path,args)
+                if(args.containsKey("filter[upc]")){
+                    val body=kotlinx.serialization.json.Json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+                    val data=body?.get("data") as? kotlinx.serialization.json.JsonArray
+                    val meta=body?.get("meta") as? kotlinx.serialization.json.JsonObject
+                    val filters=meta?.get("filters") as? kotlinx.serialization.json.JsonObject
+                    val links=filters?.get("upc") as? kotlinx.serialization.json.JsonObject
+                    println("ARIA_SIGNED_ARTWORK_UPC genre=$genre envelope_count=${data?.size} linkage_keys=${links?.size} linkage_arrays=${links?.values?.count{it is kotlinx.serialization.json.JsonArray}} has_next=${body?.containsKey("next")==true}")
+                }
+                raw
+            }),gate)
             val canonical=editions.values.flatMap{it.barcodes}.distinct().take(8)
-            if(canonical.isNotEmpty())for(width in listOf(14,13,12,8)){
-                val codes=canonical.mapNotNull{code->
+            if(canonical.isNotEmpty())for((width,single) in listOf(14 to false,13 to false,12 to false,8 to false,13 to true,12 to true)){
+                val candidates=canonical.mapNotNull{code->
                     if(code.length!=14||code.take(14-width).any{it!='0'})null else
                         code.takeLast(width).takeIf{appleMusicWebGtin(it)==code}
                 }
+                val codes=if(single)candidates.take(1)else candidates
                 if(codes.isEmpty())continue
                 when(val response=diagnostic.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br")){
                     is ProviderCallResult.Success->{
@@ -98,7 +110,7 @@ class AriaSignedArtworkLiveTest {
                     }
                     is ProviderCallResult.Failed->{
                         val status=(response.cause as? AppleMusicWebHttpException)?.status
-                        println("ARIA_SIGNED_ARTWORK_UPC genre=$genre width=$width queries=${codes.size} status=${status?:response.cause.javaClass.simpleName}")
+                        println("ARIA_SIGNED_ARTWORK_UPC genre=$genre width=$width queries=${codes.size} status=${status?:response.cause.javaClass.simpleName} reason=${response.cause.message?.takeIf{it in setOf("Invalid filtered identity envelope","Missing filtered identity","Wrong filtered identity","Invalid filtered metadata","Missing requested filter linkage","Unexpected filter key","Invalid filter linkage","Conflicting equivalent GTIN linkages","Invalid filter link","Missing filtered link ID","Wrong filter link type or storefront","UPC mismatch in linked album","Duplicate filter link","Unlinked metadata returned")}?: "other"}")
                         if(status in setOf(401,403,429))error("UPC provider access stopped: "+status)
                     }
                     else->error("UPC provider access not current")
