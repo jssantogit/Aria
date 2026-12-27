@@ -3220,8 +3220,9 @@ private fun AriaApp(
                 val gate = ProviderRuntime.gateOrNull() ?: return@click
                 val ticket = gate.open(com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY,
                     com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB) ?: return@click
-                val homeStation=selectedTab==TAB_HOME&&canonicalHomeEditorialSelection.admittedProvider==
-                    com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB&&
+                val homeStation=selectedTab==TAB_HOME&&canonicalHomeEditorialSelection.ownsHomeModule(
+                    com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB,
+                    com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS)&&
                     (canonicalHomeState as? UiState.Success)?.data.orEmpty().any{shelf->
                         shelf.catalogRole==com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS&&item in shelf.items
                     }&&viewModel.appleMusicWebEditorialUi.containsCard(null,item)
@@ -5686,8 +5687,8 @@ private fun AriaApp(
                             onAdditionalGenrePage = if (
                                 homeHasMoreVerified
                             ) ({ loadNextVerifiedHomePage() }) else null,
-                            modulePagingRoles = (if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
-                                amsHomePaging?.homeModuleRoles.orEmpty() else emptySet())+
+                            modulePagingRoles = canonicalHomeEditorialSelection.homeModulePagingRoles(
+                                catalogAms,amsHomePaging?.homeModuleRoles.orEmpty())+
                                 (if(homeHistory.hasMore(homeHistoryBase))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet())+
                                 (if(homeFocus.hasMore(homeFocusRole,homeBaseWithChart))setOf(homeFocusRole)else emptySet())+
                                 (if(homeFocus.hasMore(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet())+
@@ -5700,7 +5701,7 @@ private fun AriaApp(
                                     else if(role==homeLiveRole)homeFocus.loadNext(role,homeBaseWithChart+listOfNotNull(homeFocusShelf))
                                     else if(role==homeChartRole&&chartProvider==catalogAms)
                                         homeChartCount=(homeChartCount+20).coerceAtMost(brAlbumSource?.shelf?.items?.size?:homeChartCount)
-                                    else if(canonicalHomeEditorialSelection.admittedProvider == catalogAms)
+                                    else if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))
                                         viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
                                 }
                             },

@@ -101,7 +101,7 @@ internal fun projectCanonicalHomeEditorial(
         ),
         evidenceAuthorized = apple in catalogEditorialOrder,
     )
-    return selectCatalogEditorial(
+    val primary = selectCatalogEditorial(
         catalogEditorialOrder, mapOf(
             mb to if (canonicalWorldwideLoading && admittedMusicBrainzShelves.isEmpty())
                 UiState.Loading else UiState.Success(
@@ -113,6 +113,7 @@ internal fun projectCanonicalHomeEditorial(
         ),
         surface = CatalogEditorialSurface.HOME,
     )
+    return withIndependentHomeContributions(primary,catalogEditorialOrder,amsEditorial)
 }
 
 /**
@@ -160,15 +161,16 @@ internal fun projectCanonicalHomeDisplay(
 ): List<HomeShelf> {
     val selectedShelves = (selection.state as? UiState.Success)?.data
         .takeIf { selection.admittedProvider != null }.orEmpty()
-    val sourceShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val primaryShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsHomeWithTrendingContinuation(selectedShelves,amsPaging) else selectedShelves
+    val sourceShelves = primaryShelves + selection.homeComplements.map { it.shelf }
     val sourceArtists = if (selection.admittedProvider == BuiltInProviderKeys.ITUNES)
-        appleEditorialMemberArtists(sourceShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
+        appleEditorialMemberArtists(primaryShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
             CatalogEditorialSurface.HOME) else null
     val editorial = listOfNotNull(countryChartShelf?.takeIf { it.items.isNotEmpty() }) +
         sourceShelves + listOfNotNull(sourceArtists) +
         listOfNotNull(communityShelf?.takeIf { it.items.isNotEmpty() &&
-            (selection.admittedProvider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
+            (!selection.hasHomeContributor(BuiltInProviderKeys.APPLE_MUSIC_WEB) ||
                 sourceShelves.none { source -> source.title == it.title }) }) +
         listOfNotNull(personalRecommendationShelf?.takeIf { it.items.isNotEmpty() }) +
         listOfNotNull(chartArtistsShelf?.takeIf { it.items.isNotEmpty() })

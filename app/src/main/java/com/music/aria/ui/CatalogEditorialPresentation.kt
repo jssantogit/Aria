@@ -12,11 +12,75 @@ import com.music.aria.ui.screens.CanonicalSearchKind
 internal data class CatalogEditorialSelection(
     val provider: ProviderKey?,
     val state: UiState<List<HomeShelf>>,
+    val homeComplements: List<HomeEditorialContribution> = emptyList(),
 ) {
     /** Loading is dispatch priority, not permission to expose old page data. */
     val admittedProvider: ProviderKey? get() = provider.takeIf {
         (state as? UiState.Success)?.data.orEmpty().any { shelf -> shelf.items.isNotEmpty() }
     }
+
+    /** Exact role ownership is separate from the legacy primary pager. */
+    fun homeRoleOwner(role: CatalogShelfRole): ProviderKey? =
+        if ((state as? UiState.Success)?.data.orEmpty().any { it.catalogRole == role && it.items.isNotEmpty() })
+            admittedProvider
+        else homeComplements.singleOrNull { it.shelf.catalogRole == role }?.provider
+
+    fun hasHomeContributor(key: ProviderKey): Boolean =
+        admittedProvider == key || homeComplements.any { it.provider == key }
+
+    fun ownsHomeModule(key: ProviderKey, role: CatalogShelfRole): Boolean =
+        homeRoleOwner(role) == key
+
+    fun homeModulePagingRoles(key: ProviderKey, available: Set<CatalogShelfRole>): Set<CatalogShelfRole> =
+        available.filterTo(mutableSetOf()) { ownsHomeModule(key,it) }
+}
+
+/** Every supplemental shelf keeps its verified native owner and original
+ * route. No title matching, no borrowing the primary source's cursor. */
+internal data class HomeEditorialContribution(val provider: ProviderKey, val shelf: HomeShelf)
+
+private val independentAmsHomeRoles = setOf(
+    CatalogShelfRole.HOME_STATIONS, CatalogShelfRole.HOME_DJ_MIXES,
+    CatalogShelfRole.HOME_ESSENTIAL_ALBUMS, CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,
+    CatalogShelfRole.HOME_YEAR_REVIEW, CatalogShelfRole.HOME_UPDATED_PLAYLISTS,
+    CatalogShelfRole.HOME_CITY_CHARTS, CatalogShelfRole.HOME_COUNTRY_CHARTS,
+    CatalogShelfRole.HOME_NEW_THIS_WEEK, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+    CatalogShelfRole.HOME_ON_TOUR, CatalogShelfRole.HOME_COMING_SOON,
+    CatalogShelfRole.HOME_TRENDING_SONGS,
+)
+
+/** First migration of the Home composer: verified AMS-only independent roles
+ * complement the current primary source even while its release request loads.
+ * Shared release/discovery roles stay under the existing global pager until
+ * their per-source continuation is migrated. A revoked provider is excluded
+ * even when a previously received state is still in memory. */
+internal fun withIndependentHomeContributions(
+    primary: CatalogEditorialSelection,
+    ordered: List<ProviderKey>,
+    nativeState: UiState<List<HomeShelf>>,
+): CatalogEditorialSelection {
+    val native = BuiltInProviderKeys.APPLE_MUSIC_WEB
+    if (native !in ordered || primary.admittedProvider == native || nativeState !is UiState.Success)
+        return primary.copy(homeComplements = emptyList())
+
+    val occupied = (primary.state as? UiState.Success)?.data.orEmpty()
+        .mapNotNullTo(hashSetOf()) { it.catalogRole }
+    val extras = composeCatalogEditorialModules(native,CatalogEditorialSurface.HOME,nativeState.data)
+        .filter { it.catalogRole in independentAmsHomeRoles }
+        .mapNotNull { shelf ->
+            val role=shelf.catalogRole ?: return@mapNotNull null
+            if (role in occupied) return@mapNotNull null
+            val valid=shelf.items.filter { item ->
+                val id=item.browseId ?: return@filter false
+                id.startsWith("apple_music_web:") &&
+                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,id) != null &&
+                    !id.contains(":music-video:") && !id.contains(":video:")
+            }
+            if (valid.isEmpty()) return@mapNotNull null
+            occupied.add(role)
+            HomeEditorialContribution(native,shelf.copy(items=valid))
+        }
+    return primary.copy(homeComplements=extras)
 }
 
 /** Selection and dispatch must agree on the same projected content.
