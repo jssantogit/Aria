@@ -503,6 +503,7 @@ class MainActivity : AppCompatActivity() {
                 val neutralOverlayHaze = remember { HazeState() }
                 val neutralOverlayReduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
                 CompositionLocalProvider(
+                    com.music.aria.ui.screens.LocalCatalogSupplement provides com.music.aria.ui.screens.spotifySupplement(),
                     com.music.aria.ui.components.LocalNeutralOverlayHazeState provides neutralOverlayHaze,
                     com.music.aria.ui.components.LocalNeutralOverlayReducedBlur provides neutralOverlayReduceBlur,
                     LocalCanonicalRatingDisplay provides canonicalRatings,

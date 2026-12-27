@@ -117,6 +117,9 @@ fun ExploreScreen(
                     }
                 }
                 if (canonicalGenres != null) {
+                item(key = "catalog-extra-explore") {
+                    LocalCatalogSupplement.current?.invoke(CatalogArea.EXPLORE, "", "", 0L)
+                }
                     // Unlike a Home shelf, Explore shows only native genre tiles
                     // in a two-column (or responsive multi-column) grid.
                     val rows = canonicalGenres.distinctBy { it.browseId }.chunked(columns)

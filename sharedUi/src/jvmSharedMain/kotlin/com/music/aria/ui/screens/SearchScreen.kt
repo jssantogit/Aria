@@ -459,6 +459,11 @@ fun SearchScreen(
                     val editingCatalog = canonicalSearchEditing(
                         query, searchCommitted, canonicalDetail != null,
                     )
+                    if (!editingCatalog && canonicalDetail == null && query.isNotBlank()) {
+                        item(key = "catalog-extra-search") {
+                            LocalCatalogSupplement.current?.invoke(CatalogArea.SEARCH, query.trim(), filter.name, 0L)
+                        }
+                    }
                     if (!editingCatalog && filter == SearchFilter.ALL &&
                         query.isNotBlank() && canonicalDetail == null
                     ) {

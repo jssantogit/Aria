@@ -84,6 +84,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.music.aria.data.model.CARD_ART_PX
 import com.music.aria.data.model.HEADER_ART_PX
+import com.music.aria.data.model.durationMillis
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ROW_ART_PX
@@ -462,6 +463,7 @@ fun HomeScreen(
         }
     }
 
+    val extra = LocalCatalogSupplement.current
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -543,6 +545,8 @@ fun HomeScreen(
                     }
                     itemsIndexedShelves(
                         shelves = visibleShelves,
+                    supplement = extra,
+                    genreTitle = if (shelfIdentityScope != null) title.orEmpty() else null,
                         editorialArtwork = editorialArtwork,
                         catalogArtwork = catalogArtwork,
                         onItemClick = { item, shelf ->
@@ -656,6 +660,8 @@ internal fun homeUnambiguousModulePagingRoles(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
+    supplement: CatalogSupplement?,
+    genreTitle: String?,
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem, HomeShelf) -> Unit,
     onItemLongPress: ((ShelfItem, HomeShelf) -> Unit)?,
@@ -675,7 +681,21 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
     val heroIndex = catalogEditorialHeroIndex(shelves, firstIsHero)
+    fun extraRows() {
+        val render = supplement ?: return
+        item(key = "catalog-extra-feed") {
+            if (genreTitle == null) render(CatalogArea.HOME, "", "", 0L)
+            else render(CatalogArea.GENRE, genreTitle, "", 0L)
+        }
+        if (genreTitle == null && currentSong != null && currentSong.localUri == null) {
+            item(key = "catalog-extra-recommendations") {
+                render(CatalogArea.RECOMMENDATIONS, currentSong.title, currentSong.artist, currentSong.durationMillis())
+            }
+        }
+    }
+    val insertion = minOf(3, (shelves.size - 1).coerceAtLeast(1))
     shelves.forEachIndexed { index, shelf ->
+        if (index == insertion) extraRows()
         item(key = renderKeys[index]) {
             CompositionLocalProvider(
                 LocalEditorialShelfArtwork provides editorialArtwork,
@@ -732,6 +752,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
+    if (shelves.size <= 1) extraRows()
 }
 
 /** The same four-rows-per-page treatment used by an artist's Top songs. */

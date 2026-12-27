@@ -313,6 +313,10 @@ fun SongActionsSheet(
 
         // L9: explicit first-party rating only when canonical identity is proven.
         canonicalRatingContent?.invoke()
+            com.music.aria.ui.screens.SpotifyTrackAction(song.title, song.artist) { open ->
+                ActionRow(icon = Icons.Rounded.Radio, label = "Faixa e créditos no Spotify",
+                    accent = palette.accent, onClick = open)
+            }
 
         DownloadRow(song, palette, isOffline, onDownload)
         WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)

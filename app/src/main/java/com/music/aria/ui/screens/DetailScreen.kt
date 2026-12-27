@@ -1549,7 +1549,13 @@ internal fun DetailScreen(
                     )
                 }
             }
-            if (isArtist) aboutItem()
+            if (!searching && !page.browseId.startsWith("local:") && (isArtist || page.type == BrowseType.ALBUM)) {
+                    item(key = "spotify-detail") {
+                        SpotifyRows(if (isArtist) CatalogArea.ARTIST else CatalogArea.ALBUM,
+                            page.title, if (isArtist) "" else credit, 0L)
+                    }
+                }
+                if (isArtist) aboutItem()
             footerContent(palette)
         }
 

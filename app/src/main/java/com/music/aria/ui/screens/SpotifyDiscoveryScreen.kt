@@ -33,7 +33,7 @@ private class Destination(val title: String, val query: Query?) {
     var loading by mutableStateOf(false)
 }
 
-private fun Section.label() = when (this) {
+internal fun Section.spotifyLabel() = when (this) {
     Section.TRACKS -> "Faixas"
     Section.ARTISTS -> "Artistas"
     Section.ALBUMS -> "Álbuns"
@@ -78,14 +78,16 @@ private fun Entry.subtitle(): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean, exit: () -> Unit) {
-    val discovery = remember(publicOnly) {
-        if (publicOnly) return@remember Discovery(PublicMetadata())
-        val session = AppSettings.spotifySpdcToken.value
-        val current = { session.isNotBlank() && AppSettings.spotifySpdcToken.value == session }
+internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean, initial: Query? = null, exit: () -> Unit) {
+    val options = spotifyOptions()
+    if (!options.active) return
+    val session by AppSettings.spotifySpdcToken.collectAsState()
+    val discovery = remember(publicOnly, options, session) {
+        val current = { options.current(session) }
+        if (publicOnly) return@remember Discovery(PublicMetadata(), current)
         Discovery(SpotifyMetadataHttp(current),current)
     }
-    val history = remember { mutableStateListOf(Destination("Descobrir",null)) }
+    val history = remember(discovery, initial) { mutableStateListOf(Destination(if (initial == null) "Descobrir" else "Spotify",initial)) }
     val screen = history.last()
     val page = screen.page
     val error = screen.error
@@ -146,7 +148,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
     key(screen) {
         LazyColumn(state = screen.scroll, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
             item {
-                TextButton(onClick = { back() }) { Text(if (history.size == 1) "Biblioteca" else "Voltar") }
+                TextButton(onClick = { back() }) { Text(if (history.size == 1 && initial == null) "Biblioteca" else "Voltar") }
                 Text(page?.subject?.title ?: screen.title, style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
@@ -171,7 +173,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
             }
             page?.subject?.let { subject ->
                 item {
-                    LibraryRow(subject.title,subject.subtitle(),subject.image,onClick = {
+                    LibraryRow(subject.title,subject.subtitle(),subject.image.takeIf { options.art },onClick = {
                         runCatching { uri.openUri(subject.key.url) }
                     },artworkSize = 90.dp)
                     val format = NumberFormat.getIntegerInstance()
@@ -198,7 +200,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                             else -> Unit
                         }
                         subject.owner?.let { add("Perfil" to Query.forKey(it)) }
-                        subject.image?.substringAfterLast('/')?.takeIf { it.matches(Regex("[a-fA-F0-9]{40}")) }
+                        subject.image.takeIf { options.art }?.substringAfterLast('/')?.takeIf { it.matches(Regex("[a-fA-F0-9]{40}")) }
                             ?.let { add("Cores da capa" to Query(Operation.COLORS,"spotify:image:$it")) }
                     }
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
@@ -220,10 +222,10 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                     }
                 }
                 page.groups.forEach { (section, entries) ->
-                    item { Text(section.label(),Modifier.padding(20.dp),style = MaterialTheme.typography.titleLarge) }
+                    item { Text(section.spotifyLabel(),Modifier.padding(20.dp),style = MaterialTheme.typography.titleLarge) }
                     items(entries) { entry ->
                         LibraryRow((entry.position?.let { "$it. " } ?: "") + entry.title,
-                            entry.subtitle(),entry.image,onClick = { open(entry) },
+                            entry.subtitle(),entry.image.takeIf { options.art },onClick = { open(entry) },
                             onLongPress = { runCatching { uri.openUri(entry.key.url) } })
                     }
                 }

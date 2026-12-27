@@ -621,6 +621,9 @@ fun ProvidersScreen(
         )
         Spacer(Modifier.height(16.dp))
 
+        val spotifyControls = !editing && selectedTab == ProviderSettingsTab.CATALOG &&
+            "Spotify".contains(categorySearch.trim(), ignoreCase = true)
+        if (spotifyControls) SpotifyControls()
         val selectedGroups = displayedGroups(selectedTab)
         val displayed = if (editing) selectedGroups else searchProviderGroups(
             selectedGroups, categorySearch,
@@ -635,7 +638,7 @@ fun ProvidersScreen(
                 },
             ).filter { it.displayName.contains(categorySearch.trim(), ignoreCase = true) }
         } else emptyList()
-        if (displayed.isEmpty() && remoteLibraries.isEmpty()) {
+        if (!spotifyControls && displayed.isEmpty() && remoteLibraries.isEmpty()) {
             Text(
                 text = if (editing) "Nenhum provedor reordenável nesta categoria."
                     else if (categorySearch.isNotBlank()) "Nenhum provedor encontrado."
