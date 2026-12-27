@@ -1,0 +1,10 @@
+{
+  "artifact": {
+    "run": 52051639355,
+    "head": "b1dada502e9cf0a8b6381f4eb5a1e9746650a56e",
+    "artifact_id": 17953825543,
+    "zip_sha256": "742cf0231a79201feeeac7447dfb5c03e687e9dd6d3843ebde18a83bc1ea2e16"
+  },
+  "database_sha256": "74bf7f744213aabc14d2f77f861b2aedf666b70021976371b076994708dfb685",
+  "manifest_sha256": "b6911f489f43c8ae8e720f3fd3c4e0df7bffc3bee068d8d12b3254d175a7ff09"
+}

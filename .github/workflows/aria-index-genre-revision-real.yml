@@ -16,6 +16,7 @@ jobs:
       - name: Verify additive and publication compatibility contracts
         run: |
           python3 -m unittest discover -s scripts -p 'test_aria_index_genre_revision.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_genre_supplement_revision.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_static_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_genre_revision_publish.py' -v
@@ -34,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           df -h .
-          python3 scripts/aria_index_genre_revision.py --work "$RUNNER_TEMP/aria-static-work" --output "$RUNNER_TEMP/aria-static-output"
+          python3 scripts/aria_index_genre_supplement_revision.py --work "$RUNNER_TEMP/aria-static-work" --output "$RUNNER_TEMP/aria-static-output" --supplement-pins scripts/aria_index_genre_supplement_pins.json
           df -h .
       - name: Sign reconciled family root with existing trust anchor
         env:
