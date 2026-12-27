@@ -1239,6 +1239,11 @@ private fun AriaApp(
 
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
+    val contributionSearchCommitted by viewModel.searchCommitted.collectAsStateWithLifecycle()
+    val ariaContribution = com.music.aria.ui.collectAriaContributionPresentation(
+        viewModel.ariaContributionUi,selectedTab==TAB_SEARCH&&searchSource==SearchSource.CANONICAL,
+        query,filter,contributionSearchCommitted,
+    )
     val canonicalGroupCardApplePromotions by
         viewModel.canonicalGroupCardApplePromotions.collectAsStateWithLifecycle()
     val nativeProviderState = rememberNativeCatalogProviderState(viewModel)
@@ -4392,6 +4397,10 @@ private fun AriaApp(
 
         }
         routeBackHandlers()
+        BackHandler(enabled = ariaContribution.detail!=null && !showSettings && !showReplay && !showSources) {
+            if(detailActiveShelf!=null)detailActiveShelf=null else viewModel.ariaContributionUi.backDetail()
+        }
+
 
         // On a tablet the page and the player stand side by side rather than
         // one over the other: everything a phone stacks in a single column —
@@ -4453,6 +4462,7 @@ private fun AriaApp(
                 // overlays that detail; Back restores the artist intact.
                 communityMetadataRecording != null -> "community_recording:" + communityMetadataRecording!!.musicBrainzId
                 openedPublicPlaylist != null -> "public_playlist:" + openedPublicPlaylist!!.mbid
+                ariaContribution.detail!=null -> "aria-native-detail:"+ariaContribution.detail.key
                 detail != null -> detail.browseId
                 // Exactly like MusicBrainz's native DetailPage, route by
                 // provider-owned browseId, never by a generic source screen.
@@ -5067,6 +5077,13 @@ private fun AriaApp(
                             onEditSignatureApi = { editingSignatureApi = true },
                             contentPadding = listPadding,
                         )
+                    } else if(key.startsWith("aria-native-detail:")){
+                        ariaContribution.detail?.takeIf{"aria-native-detail:"+it.key==key}?.let{
+                            com.music.aria.ui.screens.AriaContributionDetailHost(
+                                it,viewModel.ariaContributionUi,pageDetailListState,listPadding,
+                                detailActiveShelf,{detailActiveShelf=it},
+                            )
+                        }
                     } else if (key.startsWith("itunes:") || key.startsWith("apple_music_web:") ||
                         key.startsWith("discogs:artist:") ||
                         key.startsWith("discogs:release:")
@@ -6128,6 +6145,7 @@ private fun AriaApp(
                             searchingCanonical = searchSource == SearchSource.CANONICAL,
                             canonicalResults = staticSearch.results,
                             indexedCatalogSupplement = staticSearch.supplement,
+                            nativeCatalogSupplement = ariaContribution.supplement,
                             catalogSearchMusicBrainzVisible =
                                 viewModel.catalogSearchMusicBrainzVisible.collectAsStateWithLifecycle().value,
                             appleResults = nativeAppleSearch.albums,
@@ -6801,6 +6819,8 @@ private fun AriaApp(
                         // and Discogs, regardless of which state owns the page.
                         visualDetail != null && detailActiveShelf != null ->
                             detailActiveShelf?.title.orEmpty()
+                        pageRouteKey.startsWith("aria-native-detail:") ->
+                            detailActiveShelf?.title ?: ariaContribution.detail?.title.orEmpty()
                         detail != null -> detail.title
                         appleNativeKind == AppleNativeDetailKind.ALBUM ->
                             appleSharedVisual?.page?.title ?: appleAlbumNavigation?.title.orEmpty()
@@ -6917,6 +6937,9 @@ private fun AriaApp(
                         showReplay -> ({ showReplay = false })
                         toolbarOwner == NativeTopBarRouteOwner.PUBLIC_PLAYLIST -> ({ openedPublicPlaylist = null })
                         detailActiveShelf != null -> ({ detailActiveShelf = null })
+                        pageRouteKey.startsWith("aria-native-detail:") -> ({
+                            detailActiveShelf=null;viewModel.ariaContributionUi.backDetail();Unit
+                        })
                         detail != null -> ({ viewModel.closeDetail(); Unit })
                         appleNativeRouteKey?.startsWith("apple_music_web:") == true ->
                             ({ backAmsDetail(); Unit })

@@ -87,6 +87,7 @@ internal object ProviderCapabilityRegistry {
         openSubsonicConfigured: Boolean = false,
         lastfmPublicConfigured: Boolean = false,
         musicBrainzIndexConfigured: Boolean = false,
+        spotifyConfigured: Boolean = false,
     ): List<ProviderInventoryEntry> = buildList {
         // 1. Catalog, Identity & Discography
         add(
@@ -202,6 +203,15 @@ internal object ProviderCapabilityRegistry {
                 readiness = ProviderReadiness.READY,
                 supportsReordering = true,
                 notes = "Kotlin-native YouTube Music catalog (no video, playback or download); explicit provider choice required",
+            ))
+        }
+
+        for (capability in listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)) {
+            add(ProviderInventoryEntry(
+                key=BuiltInProviderKeys.SPOTIFY,capability=capability,tab=ProviderSettingsTab.CATALOG,
+                displayName="Spotify",
+                readiness=if(spotifyConfigured)ProviderReadiness.READY else ProviderReadiness.NEEDS_CONFIGURATION,
+                supportsReordering=true,notes="Metadados do catálogo; autorização explícita e sessão existente.",
             ))
         }
 

@@ -954,6 +954,9 @@ data class MusicBrainzGenreDiscoverySession(
     internal fun loadAmsGenreEditorial(tag: String, force: Boolean = false) {
         if (isCanonicalDiscoverySelected()) appleMusicWebEditorialUi.loadGenre(tag, force)
     }
+    internal val ariaContributionUi by lazy {
+        AriaContributionUiSession(viewModelScope,{ProviderRuntime.gateOrNull()})
+    }
     internal val appleMusicWebSearchUi by lazy {
         AppleMusicWebSearchUiSession(viewModelScope,{ ProviderRuntime.gateOrNull() },
             ::eligibleCatalogSearchProviders,appleMusicWebNativeCatalog::search, settled = { query ->

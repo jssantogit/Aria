@@ -209,6 +209,15 @@ data class IndexedCatalogSearchSupplement(
     val rows:List<CanonicalCatalogSearchRow>,val hasMore:Boolean,val loading:Boolean,val onLoadMore:()->Unit,
 )
 
+/** Provider-neutral rows contributed to the same catalog result list. */
+data class NativeCatalogSearchUiRow(
+    val key:String,val title:String,val subtitle:String,val artworkUri:String?,val artistPortrait:Boolean,
+)
+data class NativeCatalogSearchSupplement(
+    val rows:List<NativeCatalogSearchUiRow>,val hasMore:Boolean,val loading:Boolean,
+    val onOpen:(String)->Unit,val onLoadMore:()->Unit,
+)
+
 @Composable
 fun SearchScreen(
     query: String,
@@ -338,6 +347,7 @@ fun SearchScreen(
     categorySearchResults: List<ShelfItem> = emptyList(),
     onCategoryOpen: (ShelfItem) -> Unit = {},
     indexedCatalogSupplement: IndexedCatalogSearchSupplement? = null,
+    nativeCatalogSupplement: NativeCatalogSearchSupplement? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -415,7 +425,7 @@ fun SearchScreen(
     }
     val appleStatus=appleSection?.let(applePaging::get)
     val indexNext:(()->Unit)?=indexedCatalogSupplement?.takeIf{it.hasMore&&!it.loading}?.onLoadMore
-    val autoNext:(()->Unit)?=when{
+    val baseNext:(()->Unit)?=when{
         !searchingCanonical||!searchCommitted||query.isBlank()->null
         canonicalDetail!=null->if(canonicalDetail is UiState.Success&&canonicalDetail.data.nextOffset!=null&&!canonicalLoadingMore)onCanonicalLoadMore else null
         filter==SearchFilter.PLAYLISTS->null
@@ -442,6 +452,11 @@ fun SearchScreen(
         appleSection!=null&&appleStatus?.let{it.hasMore||it.retryableError}==true->({onAppleLoadMore(appleSection)})
         else->indexNext
     }
+    val contributedNext=nativeCatalogSupplement?.takeIf{it.hasMore&&!it.loading}?.onLoadMore
+    var nextContributed by remember(query,filter){mutableStateOf(true)}
+    val autoNext:(()->Unit)?=if(contributedNext!=null&&baseNext!=null){
+        { if(nextContributed)contributedNext()else baseNext();nextContributed=!nextContributed }
+    }else contributedNext?:baseNext
     Column(modifier = modifier.fillMaxSize()) {
         // Search field and filter tabs stay fixed at the top, outside the
         // scrolling list, so they're always reachable rather than scrolling
@@ -633,6 +648,13 @@ fun SearchScreen(
                             canonicalPublicPlaylists, onCanonicalPlaylistOpen,
                             onCanonicalPlaylistLongPress,
                         )
+                    } else if (nativeCatalogSupplement?.rows?.isNotEmpty()==true&&canonicalDetail==null&&
+                        nativeCatalogCanOwnVisibleResults(
+                            catalogSearchMusicBrainzVisible,canonicalResults,query,filter,
+                            appleArtistResults,appleTrackResults,appleResults,discogsArtistResults,discogsReleaseResults,
+                        )) {
+                        // The independently admitted native rows render below,
+                        // instead of showing an inaccurate empty-primary message.
                     } else if (catalogSearchMusicBrainzVisible && canonicalDetail == null) {
                         canonicalMusicBrainzResults(
                             query, canonicalResults, canonicalDetail, filter,
@@ -943,14 +965,21 @@ fun SearchScreen(
             if(searchingCanonical&&searchCommitted&&!catalogSearchMusicBrainzVisible&&canonicalDetail==null&&query.isNotBlank()&&
                 filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.SONGS)){
                 indexedCatalogSupplement?.let { index ->
-                    item(key="aria-index-search-heading"){
-                        Text("Aria Index",style=MaterialTheme.typography.titleSmall,
-                            color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(start=PAGE_GUTTER,end=PAGE_GUTTER,top=16.dp,bottom=6.dp))
-                    }
                     canonicalMusicBrainzResults(query,UiState.Success(index.rows),null,filter,
                         onCanonicalOpen,onCanonicalLongPress,onCanonicalBack,onCanonicalLoadMore,canonicalLoadingMore,
                         index.onLoadMore,index.hasMore,index.loading,onCanonicalPlay,onCanonicalAddToQueue,onCanonicalRecordingInfo,
                         appleStyle=true,showInlineSearchMore=true)
+                }
+            }
+            if(searchingCanonical&&searchCommitted&&canonicalDetail==null&&query.isNotBlank()&&
+                filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.ALBUMS,SearchFilter.SONGS)){
+                nativeCatalogSupplement?.let{source->
+                    itemsIndexed(source.rows,key={_,row->"catalog-native:"+row.key}){_,row->
+                        NativeSearchResultRow(
+                            row=NativeSearchRowUi(title=row.title,subtitle=row.subtitle,artworkUri=row.artworkUri,artistPortrait=row.artistPortrait),
+                            onClick={source.onOpen(row.key)},onLongPress=null,
+                        )
+                    }
                 }
             }
             if (!appleResultTabs && !searchingLibrary && query.isNotBlank() &&
@@ -2782,3 +2811,23 @@ fun AppleSearchOriginTabs(
 /** Apple-style selected tabs are blue independently of the dynamic artwork theme. */
 
 private val FILTER_PILL_SHAPE = RoundedCornerShape(12.dp)
+
+private fun nativeCatalogCanOwnVisibleResults(
+    mb:Boolean,canonical:UiState<List<CanonicalCatalogSearchRow>>?,query:String,filter:SearchFilter,
+    artists:UiState<List<AppleEditorialSearchRow>>?,tracks:UiState<List<AppleEditorialTrackSearchRow>>?,
+    albums:UiState<List<AppleEditorialSearchRow>>?,discogsArtists:UiState<List<DiscogsNativeArtistSearchRow>>?,
+    discogsAlbums:UiState<List<DiscogsNativeReleaseSearchRow>>?,
+):Boolean {
+    if(mb)return canonicalRowsForQuery((canonical as? UiState.Success)?.data.orEmpty(),query,filter).isEmpty()
+    val hasArtists=(artists as? UiState.Success)?.data.orEmpty().isNotEmpty()||
+        (discogsArtists as? UiState.Success)?.data.orEmpty().isNotEmpty()
+    val hasAlbums=(albums as? UiState.Success)?.data.orEmpty().isNotEmpty()||
+        (discogsAlbums as? UiState.Success)?.data.orEmpty().isNotEmpty()
+    val hasTracks=(tracks as? UiState.Success)?.data.orEmpty().isNotEmpty()
+    return when(filter){
+        SearchFilter.ARTISTS->!hasArtists
+        SearchFilter.ALBUMS->!hasAlbums
+        SearchFilter.SONGS->!hasTracks
+        else->!hasArtists&&!hasAlbums&&!hasTracks
+    }
+}

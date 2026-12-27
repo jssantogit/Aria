@@ -52,6 +52,7 @@ internal class ProviderAuthorityCoordinator(
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
                 sources = cleanedSources,
                 lastfmConfigured = lastfmConfigured,
                 lastfmPublicConfigured = lastfmPublicConfigured,
@@ -192,6 +193,7 @@ internal class ProviderAuthorityCoordinator(
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -225,6 +227,7 @@ internal class ProviderAuthorityCoordinator(
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -262,6 +265,7 @@ internal class ProviderAuthorityCoordinator(
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -284,6 +288,7 @@ internal class ProviderAuthorityCoordinator(
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
                 sources = cleanedSources,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -357,10 +362,16 @@ internal class ProviderAuthorityCoordinator(
     }
 
     /** Read-only registry view, matching the descriptors installed into the gate. */
+    suspend fun refreshCatalogAccountReadiness() {
+        session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
+            inventoryForSettings(com.music.aria.data.sources.SourceRegistry.configs.value)))
+    }
+
     fun inventoryForSettings(sources: List<SourceConfig>): List<ProviderInventoryEntry> {
         val account = currentOpenSubsonicAccount()
         return ProviderCapabilityRegistry.inventory(
                 musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
+                    spotifyConfigured = com.music.aria.data.settings.AppSettings.spotifySpdcToken.value.isNotBlank(),
             sources = sources.filterNot {
                 it.kind == SourceKind.JIOSAAVN || it.kind == SourceKind.YOUTUBE
             },

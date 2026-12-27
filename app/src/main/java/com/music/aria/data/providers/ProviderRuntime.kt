@@ -81,7 +81,8 @@ internal object ProviderRuntime {
     private fun installedDescriptors(sources: List<SourceConfig>): List<ProviderDescriptor> =
         ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(sources = sources,
-                musicBrainzIndexConfigured = MusicBrainzIndexAndroidRuntime.configured),
+                musicBrainzIndexConfigured = MusicBrainzIndexAndroidRuntime.configured,
+                spotifyConfigured = AppSettings.spotifySpdcToken.value.isNotBlank()),
         )
 
     /** Source identity only. This must be evaluated AFTER SourceRegistry.init. */
