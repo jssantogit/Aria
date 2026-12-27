@@ -417,6 +417,15 @@ internal fun amsUndatedArtistReleaseHydrationIds(
         .take(limit.coerceIn(0,25))
 }
 
+/** Exact root genre and date, not the mere fact that a search hit was returned. */
+internal fun amsRootRecentAlbumShelf(rows: List<AppleMusicWebItem>, market: String, tag: String,
+    today: java.time.LocalDate): HomeShelf? {
+    val exact = rows.filter { it.kind == AppleMusicWebKind.ALBUM && it.storefront == market &&
+        AppleMusicWebNativeRoute.parse(it.scopedId) != null &&
+        it.genreNames.any { label -> appleMusicWebGenreNameMatches(label,tag) } }.map { it.id }.distinct()
+    return amsStyleRecentReleaseShelf(exact,market,rows,today)?.copy(catalogRole=CatalogShelfRole.GENRE_RELEASES)
+}
+
 internal fun amsArtistReleaseContinuationOrder(
     requests: List<Triple<String,AppleMusicWebArtistShelf,String>>,
 ): List<Triple<String,AppleMusicWebArtistShelf,String>> {
@@ -1701,7 +1710,33 @@ internal class AppleMusicWebNativeCatalogSession(
         com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)?.let { id ->
             return nativeGenreLanding(id, storefront)
         }
-        if (tag !in amsEditorialStyleParents) return curatedGenre(tag,storefront,refresh)
+        if (tag !in amsEditorialStyleParents) {
+            val curated = curatedGenre(tag,storefront,refresh)
+            val outcome = (curated as? ProviderCallResult.Success)?.value ?: return curated
+            val existing = when (outcome) {
+                is AppleMusicWebOutcome.Complete -> outcome.value
+                is AppleMusicWebOutcome.Partial -> outcome.value
+                is AppleMusicWebOutcome.Unavailable -> AmsEditorialPage(emptyList())
+            }
+            if (existing.shelves.any { it.catalogRole == CatalogShelfRole.GENRE_RELEASES && it.items.isNotEmpty() })
+                return curated
+            val gate = currentGate() ?: return ProviderCallResult.Stale
+            val ticket = gate.open(ProviderCapability.CATALOG_SEARCH,provider) ?: return curated
+            // Only an absent native release room needs this bounded current-release
+            // bridge. The signed index supplies the independent complete catalog.
+            val supplement = rootRecentReleaseSearch(tag,storefront)
+            if (currentGate() !== gate || !gate.accept(ticket) || supplement == ProviderCallResult.Stale)
+                return ProviderCallResult.Stale
+            if (supplement == ProviderCallResult.Denied) return ProviderCallResult.Denied
+            if (supplement is ProviderCallResult.Failed) {
+                if ((supplement.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return supplement
+                return curated
+            }
+            val shelf = (supplement as? ProviderCallResult.Success)?.value ?: return curated
+            val merged = existing.copy(shelves=listOf(shelf)+existing.shelves)
+            return ProviderCallResult.Success(if (outcome is AppleMusicWebOutcome.Partial)
+                AppleMusicWebOutcome.Partial(merged,outcome.reason) else AppleMusicWebOutcome.Complete(merged))
+        }
         val gate = currentGate() ?: return ProviderCallResult.Denied
         val editorialTicket = gate.open(editorial,provider) ?: return ProviderCallResult.Denied
         val searchTicket = gate.open(ProviderCapability.CATALOG_SEARCH,provider)
@@ -1911,6 +1946,34 @@ internal class AppleMusicWebNativeCatalogSession(
                 amsStyleSongShelf(songs,market,null)?.withAmsGenreHeading("Músicas dos álbuns do estilo"),
                 amsStylePlaylistArtistCards(artists,market)?.withAmsGenreHeading("Artistas dos álbuns do estilo"),
             )+related)
+        }
+
+    private suspend fun rootRecentReleaseSearch(tag: String, market: String):
+        ProviderCallResult<HomeShelf?> = admitted(editorial) { gateway ->
+            val today = java.time.LocalDate.now()
+            val rows = mutableListOf<AppleMusicWebItem>()
+            var cursor: String? = null
+            val visited = hashSetOf<String>()
+            for (index in 1..2) {
+                val result = gateway.search(AppleMusicWebKind.ALBUM,tag,market,page=index,limit=25,continuation=cursor)
+                val page = when (result) {
+                    ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> return@admitted result
+                    is ProviderCallResult.Success -> when (val outcome = result.value.outcome) {
+                        is AppleMusicWebOutcome.Complete -> outcome.value
+                        is AppleMusicWebOutcome.Partial -> outcome.value
+                        else -> break
+                    }
+                }
+                rows += page.items
+                val shelf = amsRootRecentAlbumShelf(rows,market,tag,today)
+                if ((shelf?.items?.size ?: 0) >= 4) break
+                val next = page.nextCursor ?: break
+                if (page.items.isEmpty() || !visited.add(next)) break
+                cursor = next
+            }
+            ProviderCallResult.Success(amsRootRecentAlbumShelf(rows,market,tag,today))
         }
 
     private suspend fun searchedRecentStyleReleases(tag: String, market: String, excluded: Set<String>, target: Int):
@@ -2997,9 +3060,10 @@ internal class AppleMusicWebNativeCatalogSession(
                             playlistIncomplete = true
                             traceStyle(tag,stage,status)
                         }
-                        // A style can have an exact official playlist but no album-level tag.
+                        // Each verified editorial room is independently eligible.
+                        // Root K-pop can have playlists even when its release room is absent.
                         // Never promote playlist tracks to fabricated style release evidence.
-                        if (shelves.isNotEmpty() || tag in amsEditorialStyleParents) {
+                        run {
                             val curator = landing.curator.identity
                             val playlistRooms = landing.curator.rooms.filter {
                                 isAppleMusicWebCuratorPlaylistRoom(it) && it.storefront == market &&
@@ -3134,14 +3198,21 @@ internal class AppleMusicWebNativeCatalogSession(
                                 if (enriched.value.incomplete) interrupted("artist-enrichment","partial")
                             }
                         }
-                        // Keep first paint bounded; remaining rails use native continuation.
-                        if (shelves.isNotEmpty()) {
+                        // Keep first paint bounded; independently verified rooms
+                        // remain eligible even when no releases/playlists survived.
+                        run {
                             val curator = landing.curator.identity
                             val extras = landing.curator.rooms.mapNotNull { room ->
                                 amsCuratorExtraShelf(room)?.takeIf {
                                     room.curatorId == curator.id && room.storefront == market
                                 }?.let { room to it }
                             }.groupBy { it.second.heading }.values.mapNotNull { it.distinct().singleOrNull() }
+                                .sortedBy { (_,spec) -> when(spec.heading) {
+                                    "Álbuns essenciais" -> 0
+                                    "Artistas que amamos" -> 1
+                                    "Playlists de artistas" -> 2
+                                    else -> 3
+                                } }
                             for ((room,spec) in extras.take(3)) {
                                 val result = gateway.roomContents(room,spec.kind,limit=12)
                                 val page = when (result) {

@@ -235,6 +235,43 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(0,factories)
     }
 
+    @Test fun rootGenreIndependentRoomsSurviveWithoutAnyNativeReleaseRoom(): Unit = runBlocking {
+        val g = gate(editorial)
+        val calls=mutableListOf<String>()
+        val session = AppleMusicWebNativeCatalogSession({ g }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+                calls += path
+                when {
+                    path.endsWith("/988658197") -> """{"data":[{"id":"988658197","type":"apple-curators","attributes":{"name":"Apple Music K-pop"},
+                      "relationships":{"grouping":{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[
+                      {"attributes":{"name":"Playlists"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}},
+                      {"attributes":{"name":"Álbuns essenciais"},"relationships":{"room":{"data":[{"id":"457","type":"rooms"}]}}}
+                      ]}}}]}}}]}}}]}"""
+                    path.endsWith("/456/contents") -> """{"data":[{"id":"pl.1234567","type":"playlists","attributes":{"name":"K-pop: essenciais","curatorName":"Apple Music: K-pop","playlistType":"editorial","artwork":{"url":"https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/abc/{w}x{h}bb.jpg","width":600,"height":600}}}]}"""
+                    path.endsWith("/457/contents") -> """{"data":[{"id":"123","type":"albums","attributes":{"name":"Reference album","artistName":"Artist"}}]}"""
+                    else -> error("Unexpected path $path")
+                }
+            }),policy)
+        }
+        val outcome=(session.genre("k-pop","br") as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        val shelves=outcome.value.shelves
+        assertTrue(shelves.any{it.title=="Playlists"&&it.items.any{card->card.browseId=="apple_music_web:br:playlist:pl.1234567"}})
+        assertTrue(shelves.any{it.title=="Álbuns essenciais"&&it.items.any{card->card.browseId=="apple_music_web:br:album:123"}})
+        assertFalse(shelves.any{it.title=="Lançamentos"})
+        assertTrue(calls.any{it.endsWith("/456/contents")})
+        assertTrue(calls.any{it.endsWith("/457/contents")})
+    }
+    @Test fun rootRecentFallbackRequiresExactLabelCompleteDateAndStorefront() {
+        val today=java.time.LocalDate.of(2026,12,27)
+        fun row(id:String,label:String,date:String,market:String="br")=AppleMusicWebItem(id,AppleMusicWebKind.ALBUM,market,
+            "Album "+id,artistName="Artist",genreNames=listOf(label),releaseDate=date)
+        val shelf=amsRootRecentAlbumShelf(listOf(
+            row("1","K-Pop","2026-12-24"),row("2","Pop","2026-12-26"),row("3","K-Pop","2026-12"),
+            row("4","K-Pop","2026-12-28"),row("5","K-Pop","2026-12-25","us"),row("6","K-Pop","2026-12-26")),
+            "br","k-pop",today)!!
+        assertEquals(listOf("apple_music_web:br:album:6","apple_music_web:br:album:1"),shelf.items.map{it.browseId})
+    }
+
     @Test fun genreUsesCanonicalShelfAndNativeAlbumRouteWithoutPlayback(): Unit = runBlocking {
         val g = gate(editorial)
         var calls = 0
