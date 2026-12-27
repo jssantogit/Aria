@@ -1372,6 +1372,36 @@ internal class AppleMusicWebNativeCatalogSession(
         CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_signed_artwork",null)?.event("signed_isrc","hydrated",inputs.size,found.size)
         ProviderCallResult.Success(found)
     }
+    /** Native UPC filter proves requested-code associations; no text search
+     * is necessary for album editions with positive signed barcode evidence. */
+    suspend fun signedAlbumArtworkBatch(evidence:Map<ShelfItem,AmsMbArtworkEvidence>,
+        signedCurrent:()->Boolean):ProviderCallResult<Map<ShelfItem,String>> = admitted(editorial){gateway->
+        if(!signedCurrent())return@admitted ProviderCallResult.Stale
+        val inputs=evidence.filterValues{it.signedStrong&&it.barcodes.isNotEmpty()}
+        val rows=mutableListOf<AppleMusicWebItem>()
+        val linked=mutableMapOf<String,MutableSet<String>>()
+        for(codes in inputs.values.flatMap{it.barcodes}.distinct().chunked(8)){
+            if(!signedCurrent())return@admitted ProviderCallResult.Stale
+            when(val result=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br")){
+                ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                is ProviderCallResult.Failed->if((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted result
+                is ProviderCallResult.Success->{
+                    val batch=(result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?:continue
+                    for((code,ids) in batch.requestedLinks)linked.getOrPut(code){mutableSetOf()}.addAll(ids)
+                    rows+=batch.rows.map{it.item}
+                }
+            }
+        }
+        if(!signedCurrent())return@admitted ProviderCallResult.Stale
+        val found=inputs.mapNotNull{(card,proof)->
+            val linkedIds=proof.barcodes.flatMap{linked[it].orEmpty()}.toSet()
+            amsIdentityArtworkRows(proof,rows.filter{it.id in linkedIds},AppleMusicWebKind.ALBUM)
+                .firstNotNullOfOrNull(::amsCover)?.let{card to it}
+        }.toMap()
+        CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_signed_artwork",null)?.event("signed_gtin","hydrated",inputs.size,found.size)
+        ProviderCallResult.Success(found)
+    }
     suspend fun supplementalShelfArtwork(card: ShelfItem,signed:AmsMbArtworkEvidence?=null,
         signedCurrent:()->Boolean={false}): ProviderCallResult<String?> =
         shelfArtworkLocks[(card.hashCode() and Int.MAX_VALUE) % shelfArtworkLocks.size].withLock {

@@ -76,13 +76,16 @@ class AriaSignedArtworkLiveTest {
             val albums=cards("albums").take(12)
             val editions=albums.mapNotNull{card->readAriaSignedArtworkEvidence(card,index,true)?.let{card to it}}.toMap()
             editionCount+=editions.size
-            var matched=0
-            for((card,proof) in editions.entries.take(6)){
+            val direct=native.signedAlbumArtworkBatch(editions,index::isCurrent)
+            assertTrue("signed GTIN batch failed: "+genre,direct is ProviderCallResult.Success)
+            val directArt=(direct as ProviderCallResult.Success).value
+            var matched=directArt.size
+            for((card,proof) in editions.entries.filter{it.key !in directArt}.take(6)){
                 val out=native.supplementalShelfArtwork(card,proof,index::isCurrent)
                 if(out is ProviderCallResult.Success&&out.value!=null)matched++
             }
             editionArt+=matched
-            println("ARIA_SIGNED_ARTWORK genre=$genre tracks=${tracks.size} strong_isrc=${evidence.size} hydrated=${artwork.size} albums=${albums.size} verified_gtin=${editions.size} album_hydrated=$matched")
+            println("ARIA_SIGNED_ARTWORK genre=$genre tracks=${tracks.size} strong_isrc=${evidence.size} hydrated=${artwork.size} albums=${albums.size} verified_gtin=${editions.size} direct_upc=${directArt.size} album_hydrated=$matched")
         }
         assertTrue("No positive globally unique ISRC evidence from real rows",codeCount>0)
         assertTrue("No artwork resolved from signed ISRC",artCount>0)

@@ -67,8 +67,8 @@ class DynamicCatalogProviderPolicyTest {
         assertNull(ariaSignedUniqueIsrc(row(0),id))
         assertNull(ariaSignedUniqueIsrc(row(1,"wrong"),id))
         assertNull(ariaSignedUniqueIsrc(row(1,inner="USABC2612346"),id))
-        assertEquals("36000291452",ariaSignedGtin("036000291452"))
-        assertEquals("36000291452",ariaSignedGtin("00036000291452"))
+        assertEquals("00036000291452",ariaSignedGtin("036000291452"))
+        assertEquals("00036000291452",ariaSignedGtin("00036000291452"))
         assertNull(ariaSignedGtin("036000291453"))
     }
     @Test fun signedRecordingAliasesCannotOverrideIsrcCreditOrDuration(){

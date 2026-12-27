@@ -198,7 +198,7 @@ internal fun rememberAmsSupplementalShelfArtwork(
             }
             val idx=signedIndex.value?.takeIf{it.isCurrent()}
             val evidence=if(!terminal&&idx!=null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                missing.filter{amsSupplementalArtworkKind(it)==AppleMusicWebKind.SONG}.mapNotNull{card->
+                missing.filter{amsSupplementalArtworkKind(it) in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM)}.mapNotNull{card->
                     readAriaSignedArtworkEvidence(card,idx)?.let{card to it}
                 }.toMap()
             }else emptyMap()
@@ -207,12 +207,20 @@ internal fun rememberAmsSupplementalShelfArtwork(
                 if(evidence.isNotEmpty()&&idx?.isCurrent()==true)session.signedSongArtworkBatch(evidence,idx::isCurrent)
                 else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
             if(!current())break
-            val batchTerminal=batchResult==com.music.aria.data.providers.ProviderCallResult.Denied||
-                batchResult==com.music.aria.data.providers.ProviderCallResult.Stale||
-                (batchResult is com.music.aria.data.providers.ProviderCallResult.Failed&&
-                    (batchResult.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+            fun terminalResult(result:com.music.aria.data.providers.ProviderCallResult<*>):Boolean =
+                result==com.music.aria.data.providers.ProviderCallResult.Denied||
+                result==com.music.aria.data.providers.ProviderCallResult.Stale||
+                (result is com.music.aria.data.providers.ProviderCallResult.Failed&&
+                    (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+            val albumResult:com.music.aria.data.providers.ProviderCallResult<Map<com.music.aria.data.model.ShelfItem,String>> =
+                if(!terminalResult(batchResult)&&idx?.isCurrent()==true&&evidence.values.any{it.barcodes.isNotEmpty()})
+                    session.signedAlbumArtworkBatch(evidence,idx::isCurrent)
+                else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
+            if(!current())break
+            val batchTerminal=terminalResult(batchResult)||terminalResult(albumResult)
             if(batchTerminal)blocked.value=true
-            val signedImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            val signedImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()+
+                (albumResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
             cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card]?:signedImages[card],!terminal&&!batchTerminal,evidence[card])}
         }
     }
@@ -369,12 +377,7 @@ internal fun ariaSignedUniqueIsrc(row:JsonObject,recordingId:String):String? {
     val code=normalizedRecordingIsrc(row.artString("isrc").orEmpty())?:return null
     return code.takeIf{identity.artString("isrc")==it}
 }
-internal fun ariaSignedGtin(raw:String?):String? {
-    val code=raw?.trim()?.takeIf{it.length in setOf(8,12,13,14)&&it.all{ch->ch in '0'..'9'}}?:return null
-    val digits=code.map{it-'0'}
-    val sum=digits.dropLast(1).asReversed().mapIndexed{i,n->n*(if(i%2==0)3 else 1)}.sum()
-    return if((10-sum%10)%10==digits.last())artworkBarcode(code)else null
-}
+internal fun ariaSignedGtin(raw:String?):String? = appleMusicWebGtin(raw?.trim())
 internal fun readAriaSignedArtworkEvidence(card:com.music.aria.data.model.ShelfItem,
     index:com.music.aria.data.catalog.metadata.AriaStaticMetadataSession,includeAliases:Boolean=false):AmsMbArtworkEvidence? {
     val route=card.browseId.orEmpty().split(':')
