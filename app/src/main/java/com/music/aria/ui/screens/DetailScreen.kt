@@ -1622,8 +1622,14 @@ internal fun DetailScreen(
     ArtistShelfGridPage(
         shelf = if(similar)targetShelf else nativeLiveArtistShelf(targetShelf,page.sections),
         palette = palette,
-        onItemClick = if(similar)({item->similarRow(item)?.let{onCanonicalFeaturedReleaseOpen?.invoke(it)}})else onSectionItemClick,
-        onItemLongPress = if(similar)({item->similarRow(item)?.let{onCanonicalArtistEntityHold?.invoke(it)}})else onSectionItemLongPress,
+        onItemClick = if (similar) ({ item ->
+            similarRow(item)?.let { onCanonicalFeaturedReleaseOpen?.invoke(it) }
+            Unit
+        }) else onSectionItemClick,
+        onItemLongPress = if (similar) ({ item ->
+            similarRow(item)?.let { onCanonicalArtistEntityHold?.invoke(it) }
+            Unit
+        }) else onSectionItemLongPress,
         contentPadding = contentPadding,
         appleGroupCardPromotions = appleGroupCardPromotions,
         onNearEnd = if(similar)null else onArtistReleaseLoadMore,
