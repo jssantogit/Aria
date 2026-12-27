@@ -78,8 +78,9 @@ private fun Entry.subtitle(): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
-    val discovery = remember {
+internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean, exit: () -> Unit) {
+    val discovery = remember(publicOnly) {
+        if (publicOnly) return@remember Discovery(PublicMetadata())
         val session = AppSettings.spotifySpdcToken.value
         val current = { session.isNotBlank() && AppSettings.spotifySpdcToken.value == session }
         Discovery(SpotifyMetadataHttp(current),current)
@@ -91,6 +92,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
     val focus = LocalFocusManager.current
     val uri = LocalUriHandler.current
     var term by remember { mutableStateOf("") }
+    var invalidLink by remember { mutableStateOf(false) }
     fun back() {
         if (history.size > 1) history.removeAt(history.lastIndex) else exit()
     }
@@ -107,6 +109,8 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
         val text = term.trim()
         if (text.isEmpty()) return
         val key = Key.parse(text)
+        invalidLink = publicOnly && (key == null || key.kind == Kind.USER)
+        if (invalidLink) return
         if (key?.kind == Kind.CONCERT) runCatching { uri.openUri(key.url) }
         else go(text,key?.let { Query.forKey(it) } ?: Query(Operation.SEARCH,text))
     }
@@ -148,13 +152,16 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
             }
             if (screen.query == null) {
                 item {
-                    OutlinedTextField(value = term, onValueChange = { term = it.take(200) },
-                        label = { Text("Buscar ou colar link do Spotify") },
+                    OutlinedTextField(value = term, onValueChange = { term = it.take(200); invalidLink = false },
+                        label = { Text(if (publicOnly) "Cole um link do Spotify" else "Buscar ou colar link do Spotify") },
+                        isError = invalidLink,
                         singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                    if (publicOnly) Text(if (invalidLink) "Confira o link público." else "Entre na biblioteca para buscar por nome e explorar relações.",
+                        Modifier.padding(horizontal = 20.dp,vertical = 6.dp))
                     Button(onClick = { search() },enabled = term.isNotBlank(),modifier = Modifier.padding(20.dp)) {
-                        Text("Buscar")
+                        Text(if (publicOnly) "Abrir" else "Buscar")
                     }
                     Text("Paradas e seleções", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
                 }
@@ -176,6 +183,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
                     if (stats.isNotEmpty()) Text(stats.joinToString(" · "),Modifier.padding(horizontal = 20.dp))
                     subject.description?.let { Text(it,Modifier.padding(20.dp),maxLines = 8) }
                     val options = buildList<Pair<String, Query>> {
+                        if (publicOnly) return@buildList
                         val id = subject.key.id
                         when (subject.key.kind) {
                             Kind.ARTIST -> {
@@ -219,7 +227,7 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, exit: () -> Unit) {
                             onLongPress = { runCatching { uri.openUri(entry.key.url) } })
                     }
                 }
-                if (page.partial) item { Text("Alguns itens não estão disponíveis.",Modifier.padding(20.dp)) }
+                if (page.partial && !publicOnly) item { Text("Alguns itens não estão disponíveis.",Modifier.padding(20.dp)) }
                 if (page.subject == null && page.groups.isEmpty() && page.notes.isEmpty() && page.next == null)
                     item { Text("Nenhum resultado.",Modifier.padding(20.dp)) }
                 if (page.next != null && error == null && !screen.loading && screen.pending == null &&

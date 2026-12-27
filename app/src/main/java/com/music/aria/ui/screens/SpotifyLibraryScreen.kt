@@ -64,8 +64,8 @@ fun SpotifyLibraryScreen(
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     var discovery by remember(cookie) { mutableStateOf(false) }
-    if (discovery && cookie.isNotBlank()) {
-        SpotifyDiscoveryScreen(contentPadding) { discovery = false }
+    if (discovery) {
+        SpotifyDiscoveryScreen(contentPadding, cookie.isBlank()) { discovery = false }
         return
     }
     var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
@@ -109,6 +109,11 @@ fun SpotifyLibraryScreen(
                 )
             }
         }
+        item {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                NativeSettingsSecondaryAction(label = "Descobrir no Spotify", onClick = { discovery = true })
+            }
+        }
         if (cookie.isBlank()) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
@@ -130,11 +135,6 @@ fun SpotifyLibraryScreen(
                 }
             }
         } else {
-            item {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    NativeSettingsSecondaryAction(label = "Descobrir no Spotify", onClick = { discovery = true })
-                }
-            }
             if (loading) {
                 item {
                     NativeLoadingSpinner(modifier = Modifier.fillParentMaxHeight(0.62f))

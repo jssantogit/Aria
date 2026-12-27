@@ -231,3 +231,33 @@ internal fun decode(q: Query, response: Obj): Page {
     }
     return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"))
 }
+
+internal fun decodePublic(query: Query, node: Obj): Page {
+    val key = requireNotNull(query.key)
+    val entity = requireNotNull(Key.parse(node.text("uri")))
+    val showPreview = key.kind == Kind.SHOW && entity.kind == Kind.EPISODE &&
+        Key.parse(node.text("relatedEntityUri")) == key
+    require((key == entity || showPreview) && node.text("id") == entity.id)
+    fun read(row: Obj): Entry? {
+        val id = Key.parse(row.text("uri")) ?: return null
+        val name = row.text("name") ?: row.text("title") ?: return null
+        val sources = row.child("visualIdentity")?.get("image")
+        val art = sources?.let { buildJsonObject { putJsonObject("coverArt") { put("sources", it) } }.art() }
+        val by = row.rows("artists").mapNotNull { it.text("name") }.joinToString(", ")
+        return Entry(id,name,art,by.ifBlank { row.text("subtitle") },row.child("releaseDate")?.releaseDate(),
+            row.number("duration"),explicit = row.text("isExplicit") == "true")
+    }
+    val item = requireNotNull(read(node))
+    if (showPreview) return Page(groups = mapOf(Section.EPISODES to listOf(item)),
+        notes = listOf("Episódio em destaque"),partial = true)
+    val groups = linkedMapOf<Section,List<Entry>>()
+    val artists = node.rows("artists").mapNotNull { it.entry(Kind.ARTIST) }
+    if (artists.isNotEmpty()) groups[Section.ARTISTS] = artists
+    val members = node.rows("trackList").mapIndexedNotNull { i, row ->
+        read(row)?.takeIf { it.key.kind == Kind.TRACK }?.copy(position = i+1,
+            image = item.image?.takeIf { key.kind == Kind.ALBUM })
+    }
+    if (members.isNotEmpty()) groups[if (key.kind == Kind.ARTIST) Section.TOP else Section.MEMBERS] = members
+    return Page(item,groups,notes = listOf("Prévia pública do catálogo"),raw = members.size,
+        partial = key.kind in setOf(Kind.PLAYLIST,Kind.ARTIST,Kind.ALBUM))
+}

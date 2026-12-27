@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: spotify-shapes-${{ github.ref }}
+  group: spotify-metadata-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
@@ -34,3 +34,13 @@ jobs:
           print(len(tests), 'tests')
           assert any('SpotifyDiscovery' in t.get('classname') for t in tests)
           PY
+      - name: Replay metadata diagnostics
+        run: |
+          grep -h 'SPOTIFY_CONTRACT' app/build/test-results/testDevDebugUnitTest/*.xml || true
+      - name: Public metadata smoke without login
+        if: contains(github.event.head_commit.message, '[metadata]')
+        env:
+          ARIA_SPOTIFY_METADATA_PROBE: '1'
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests '*SpotifyDiscoveryPublicTest.liveMetadata'
+          grep -h 'SPOTIFY_PUBLIC' app/build/test-results/testDevDebugUnitTest/*.xml
