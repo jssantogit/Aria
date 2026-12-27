@@ -7,7 +7,7 @@ import java.net.URL
 import kotlinx.serialization.json.*
 
 /** Only the deployed owner gateway is configured. Its origin is public, not a credential. */
-internal const val ARIA_INDEX_GATEWAY_ORIGIN = ""
+internal const val ARIA_INDEX_GATEWAY_ORIGIN = "https://aria-index-gateway.joaoprs2007.workers.dev"
 internal fun checkedAriaGatewayOrigin(value:String):String? = try{
     val u=URI.create(value)
     u.takeIf{it.scheme=="https"&&it.host?.matches(Regex("aria-index-gateway\\.[a-z0-9-]+\\.workers\\.dev"))==true&&
