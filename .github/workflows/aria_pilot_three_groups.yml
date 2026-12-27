@@ -1,0 +1,34 @@
+name: Aria pilot 3 recording and release group evidence
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_pilot_three_groups.py','.github/workflows/aria_pilot_three_groups.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Compare pinned evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+          CAPTURE: '52161666015'
+        run: python3 -u scripts/aria_pilot_three_groups.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-pilot-three-groups
+          path: ${{ runner.temp }}/evidence.json
+          retention-days: 2
+          if-no-files-found: error
