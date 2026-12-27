@@ -77,10 +77,31 @@ internal data class AppleMusicWebItem(
     val playlistType: String? = null,
     /** Public sample, never a full stream or a local asset. */
     val previewUrl: String? = null,
+    val artistBiography:String?=null,
+    val releaseEditorialNotes:String?=null,
+    val recordLabel:String?=null,
 ) {
     val scopedId: String get() = "apple_music_web:${storefront}:${kind.identityType}:$id"
     val playable: Boolean get() = false
     val musicBrainzId: String? get() = null
+}
+
+/** Plain Compose text only; never interpret source HTML, links or scripts. */
+internal fun appleMusicWebPlainEditorialText(raw:String?):String?{
+    val source=raw?.takeIf{it.length<=16_000}?:return null
+    if(Regex("""(?i)<\s*(script|style|iframe|object)\b""").containsMatchIn(source))return null
+    var flat=source.replace(Regex("""(?i)<br\s*/?>|</p\s*>|</div\s*>"""),"\n")
+        .replace(Regex("""<[^>]{1,512}>"""),"")
+    val entities=mapOf("&nbsp;" to " ","&quot;" to "\"","&apos;" to "'","&#39;" to "'","&lt;" to "<","&gt;" to ">","&amp;" to "&")
+    for((key,value) in entities)flat=flat.replace(key,value)
+    flat=Regex("""&#(x[0-9a-fA-F]+|[0-9]+);""").replace(flat){match->
+        val token=match.groupValues[1]
+        val code=if(token.startsWith("x",true))token.drop(1).toIntOrNull(16)else token.toIntOrNull()
+        if(code!=null&&Character.isValidCodePoint(code)&&code !in 0xD800..0xDFFF&&!Character.isISOControl(code))
+            String(Character.toChars(code)) else ""
+    }
+    flat=flat.replace(Regex("""[ \t\r]+""")," ").replace(Regex("""\n\s*\n\s*\n+"""),"\n\n")
+    return flat.trim().takeIf{it.isNotBlank()&&it.none{ch->ch.isISOControl()&&ch!='\n'}}
 }
 
 /** Keep the first provider-authored, HTTPS audio sample; no HLS or arbitrary hosts. */
@@ -292,6 +313,9 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             storeUrl = attr.str("url")?.takeIf { it.startsWith("https://music.apple.com/") },
             isrc = attr.str("isrc"), upc = attr.str("upc"),
             releaseDate = attr.str("releaseDate"),
+            artistBiography=if(kind==AppleMusicWebKind.ARTIST)appleMusicWebPlainEditorialText(attr.str("artistBio"))else null,
+            releaseEditorialNotes=if(kind==AppleMusicWebKind.ALBUM)listOf("standard","short","tagline").firstNotNullOfOrNull{key->appleMusicWebPlainEditorialText(attr.obj("plainEditorialNotes")?.str(key))}else null,
+            recordLabel=if(kind==AppleMusicWebKind.ALBUM)appleMusicWebPlainEditorialText(attr.str("recordLabel"))?.takeIf{it.length<=256}else null,
             trackCount = (attr["trackCount"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
             isSingle = (attr["isSingle"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull,
             isCompilation = (attr["isCompilation"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull,

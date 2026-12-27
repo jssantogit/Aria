@@ -584,4 +584,10 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(emptyList<String>(),batch.requestedLinks[second])
         assertTrue(batch.truncated)
     }
+    @Test fun editorialTextNeverRendersHtmlOrScripts(){
+        assertEquals("Plain & readable\nNext",appleMusicWebPlainEditorialText("<p>Plain &amp; <b>readable</b></p><p>Next</p>"))
+        assertNull(appleMusicWebPlainEditorialText("<script>unsafe</script>"))
+        assertNull(appleMusicWebPlainEditorialText(" "))
+        assertEquals("Name",appleMusicWebPlainEditorialText("Name"))
+    }
 }

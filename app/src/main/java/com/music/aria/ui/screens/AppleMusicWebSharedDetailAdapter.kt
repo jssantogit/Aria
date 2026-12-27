@@ -235,7 +235,8 @@ internal fun appleMusicWebAsSharedDetail(
                 page=DetailPage(route.browseId,identity.title,
                     listOf(credit,identity.year()).filter(String::isNotBlank).joinToString(" • "),
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.ALBUM,
-                    sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards))),
+                    sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards)),
+                    description=listOfNotNull(identity.releaseEditorialNotes,identity.recordLabel?.let{"Gravadora: "+it}).joinToString("\n\n").takeIf{it.isNotBlank()}),
                 metadataTracks=metadataTracks,
                 sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 sourceAlbumMetadata=amsAlbumMetadata(identity,metadataTracks,completeTracks),
@@ -293,7 +294,7 @@ internal fun appleMusicWebAsSharedDetail(
             }
             AppleSharedDetail(
                 page=DetailPage(route.browseId,identity.title,"Artista",identity.cover(1024),
-                    UiState.Success(emptyList()),BrowseType.ARTIST,sections=shelves),
+                    UiState.Success(emptyList()),BrowseType.ARTIST,sections=shelves,description=identity.artistBiography),
                 metadataTracks=tracks(record.topSongs,market,record.albums + record.singlesAndEps +
                     record.featuredAlbums + listOfNotNull(record.latestRelease)),
                 sourceArtistTracksRanked=true,

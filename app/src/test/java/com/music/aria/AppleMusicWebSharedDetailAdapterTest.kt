@@ -255,4 +255,15 @@ class AppleMusicWebSharedDetailAdapterTest {
             assertNull(appleMusicWebVerifiedStoreUrl(album.copy(storeUrl=url)))
         }
     }
+    @Test fun sourceBiographyNotesAndRecordLabelRemainPlainMetadata(){
+        val a=artist.copy(artistBiography="Biography text")
+        val art=appleMusicWebAsSharedDetail(a.scopedId,AppleMusicWebNativeDetail.Artist(
+            AppleMusicWebArtist(a,emptyList(),emptyList(),emptyList(),emptyList())))!!
+        assertEquals("Biography text",art.page.description)
+        val rel=album.copy(releaseEditorialNotes="Editorial introduction",recordLabel="Label")
+        val detail=appleMusicWebAsSharedDetail(rel.scopedId,AppleMusicWebNativeDetail.Album(
+            AppleMusicWebAlbum(rel,listOf(song),listOf(artist),false)))!!
+        assertEquals("Editorial introduction\n\nGravadora: Label",detail.page.description)
+        assertTrue((detail.page.songs as UiState.Success).data.isEmpty())
+    }
 }
