@@ -165,6 +165,16 @@ internal fun projectAmsAlbumChartCollection(chart: AppleCountryAlbumChart): AmsA
         rows.associate { it.albumBrowseId to it.position })
 }
 
+/** Home previews the very same authorized national ranking. Retain source
+ * order and positions, even if an album also appears in another module. */
+internal fun projectAmsBrazilHomeAlbumChart(chart:AppleCountryAlbumChart?,visibleLimit:Int=20):HomeShelf?{
+    if(chart?.territory?.code!="br"||visibleLimit<=0)return null
+    val collection=projectAmsAlbumChartCollection(chart)?:return null
+    return collection.shelf.copy(title="Álbuns mais ouvidos no Brasil",
+        catalogRole=com.music.aria.data.model.CatalogShelfRole.HOME_BR_ALBUM_CHART,
+        items=collection.shelf.items.take(visibleLimit))
+}
+
 /** Real daily chart playlist identity, sourced from the official chart directory. */
 internal data class AmsDailyChartTile(
     val country: String, val ref: AppleMusicWebDailyChartRef, val card: ShelfItem,
@@ -176,7 +186,7 @@ internal fun projectAmsDailyChartDirectory(directory: List<AppleMusicWebDailyCha
         val route = AppleMusicWebNativeRoute(territory.code,AppleMusicWebKind.PLAYLIST,ref.id)
         if (AppleMusicWebNativeRoute.parse(route.browseId) != route) return@mapNotNull null
         AmsDailyChartTile(territory.code,ref,ShelfItem(
-            title = "Top 100 · ${territory.displayName}",subtitle = "Apple Music",
+            title = "Top 100 · ${territory.displayName}",subtitle = "Músicas mais tocadas",
             thumbnailUrl = appleMusicWebArtworkUrl(ref.artworkUrl),
             videoId = null,browseId = route.browseId,
         ))

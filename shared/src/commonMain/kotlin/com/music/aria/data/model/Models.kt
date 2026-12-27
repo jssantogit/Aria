@@ -509,6 +509,7 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_HISTORY("home/history"),
     HOME_FOCUS("home/focus"),
     HOME_LIVE("home/live"),
+    HOME_BR_ALBUM_CHART("home/br-albums-ranked"),
     HOME_COUNTRY_CHARTS("home/country-charts"),
     HOME_CONTINUATION("home/continuation"),
     HOME_OTHER_RELEASES("home/other-releases"),

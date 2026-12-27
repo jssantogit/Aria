@@ -1625,13 +1625,25 @@ private fun AriaApp(
             weeklyArtistShelf, canonicalHomePaging,
             appleHomeVerifiedPool, appleHomeRevealedCount, discogsHomePaging, amsHomePaging, canonicalFeedDate,
         )
+    val homeChartRole=com.music.aria.data.model.CatalogShelfRole.HOME_BR_ALBUM_CHART
+    val brAlbumChart=if(chartProvider==catalogAms)(chartRuntime.albums["br"] as? UiState.Success)?.data else null
+    val brAlbumSource=remember(brAlbumChart){brAlbumChart?.let{com.music.aria.ui.projectAmsAlbumChartCollection(it)}}
+    var homeChartCount by remember(brAlbumChart?.fetchedAtMs,chartProvider){mutableIntStateOf(20)}
+    val homeChartShelf=remember(brAlbumChart,homeChartCount){
+        com.music.aria.ui.projectAmsBrazilHomeAlbumChart(brAlbumChart,homeChartCount)
+    }
+    LaunchedEffect(selectedTab,chartProvider,canonicalHomeDisplayShelves.isNotEmpty()){
+        if(selectedTab==TAB_HOME&&chartProvider==catalogAms&&canonicalHomeDisplayShelves.isNotEmpty())
+            viewModel.loadAppleCountryAlbumChart("br",provider=chartProvider)
+    }
+    val homeBaseWithChart=canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf)
     val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
     val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
     val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
-    val homeFocusShelf=homeFocus.shelf(homeFocusRole,canonicalHomeDisplayShelves)
-    val homeLiveShelf=homeFocus.shelf(homeLiveRole,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf))
-    val homeHistoryBase=canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf,homeLiveShelf)
+    val homeFocusShelf=homeFocus.shelf(homeFocusRole,homeBaseWithChart)
+    val homeLiveShelf=homeFocus.shelf(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf))
+    val homeHistoryBase=homeBaseWithChart+listOfNotNull(homeFocusShelf,homeLiveShelf)
     val homeHistoryShelf=homeHistory.shelf(homeHistoryBase)
     androidx.compose.runtime.SideEffect{
         homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf)
@@ -3096,6 +3108,14 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(shelfRole==homeChartRole){
+            if(selectedTab==TAB_HOME&&chartProvider==catalogAms&&homeChartShelf?.items?.contains(item)==true&&
+                viewModel.amsCountryCharts.containsAlbum("br",item)){
+                if(viewModel.openAppleMusicWebDetail(item))appleShelfReturnTab=TAB_HOME
+                else Toast.makeText(context,"Ative a Discografia deste provedor nas configurações.",Toast.LENGTH_SHORT).show()
+            }
+            return@click
+        }
         if(shelfRole==homeFocusRole||shelfRole==homeLiveRole){
             if(selectedTab==TAB_HOME&&(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{
                 it.catalogRole==shelfRole&&item in it.items
@@ -5669,14 +5689,17 @@ private fun AriaApp(
                             modulePagingRoles = (if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                 amsHomePaging?.homeModuleRoles.orEmpty() else emptySet())+
                                 (if(homeHistory.hasMore(homeHistoryBase))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet())+
-                                (if(homeFocus.hasMore(homeFocusRole,canonicalHomeDisplayShelves))setOf(homeFocusRole)else emptySet())+
-                                (if(homeFocus.hasMore(homeLiveRole,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet()),
+                                (if(homeFocus.hasMore(homeFocusRole,homeBaseWithChart))setOf(homeFocusRole)else emptySet())+
+                                (if(homeFocus.hasMore(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet())+
+                                (if((brAlbumSource?.shelf?.items?.size?:0)>homeChartCount)setOf(homeChartRole)else emptySet()),
                             onModuleRowEnd = { role ->
                                 if (pageRouteKey == "$TAB_KEY$TAB_HOME" && selectedTab == TAB_HOME && detail == null) {
                                     if(role==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)
                                         homeHistory.loadNext(homeHistoryBase)
-                                    else if(role==homeFocusRole)homeFocus.loadNext(role,canonicalHomeDisplayShelves)
-                                    else if(role==homeLiveRole)homeFocus.loadNext(role,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf))
+                                    else if(role==homeFocusRole)homeFocus.loadNext(role,homeBaseWithChart)
+                                    else if(role==homeLiveRole)homeFocus.loadNext(role,homeBaseWithChart+listOfNotNull(homeFocusShelf))
+                                    else if(role==homeChartRole&&chartProvider==catalogAms)
+                                        homeChartCount=(homeChartCount+20).coerceAtMost(brAlbumSource?.shelf?.items?.size?:homeChartCount)
                                     else if(canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                         viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
                                 }

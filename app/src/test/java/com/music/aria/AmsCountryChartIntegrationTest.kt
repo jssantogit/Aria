@@ -112,6 +112,12 @@ class AmsCountryChartIntegrationTest {
         assertEquals(listOf(1,3),collection.shelf.items.map { collection.ranks[it.browseId] })
         assertEquals(listOf("Song","Third"),collection.shelf.items.map { it.title })
         assertEquals(listOf("Artist","Artist"),collection.shelf.items.map { it.subtitle })
+        val home=projectAmsBrazilHomeAlbumChart(source,1)!!
+        assertEquals("Álbuns mais ouvidos no Brasil",home.title)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.HOME_BR_ALBUM_CHART,home.catalogRole)
+        assertEquals(listOf(collection.shelf.items.first()),home.items)
+        assertEquals(collection.shelf.items,projectAmsBrazilHomeAlbumChart(source)?.items)
+        assertNull(projectAmsBrazilHomeAlbumChart(source.copy(albums=source.albums.reversed())))
         assertNull(projectAmsAlbumChartCollection(source.copy(albums=source.albums.reversed())))
         assertNull(projectAmsAlbumChartCollection(source.copy(albums=listOf(source.albums.first().copy(nativeBrowseId="itunes:br:album:1")))))
     }
