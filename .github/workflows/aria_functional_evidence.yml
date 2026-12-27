@@ -1,0 +1,33 @@
+name: Aria — artist playlists, eras, scene and station evidence
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_functional_evidence.py','.github/workflows/aria_functional_evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Investigate exact artist, temporal, country, format and acoustic metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+        run: python3 -u scripts/aria_functional_evidence.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-functional-evidence
+          path: ${{ runner.temp }}/aria-functional-evidence.json
+          retention-days: 5
+          if-no-files-found: error
