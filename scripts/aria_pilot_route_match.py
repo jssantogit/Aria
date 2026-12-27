@@ -57,14 +57,25 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as d:
         batches[genre,market].append(code)
     codes=sorted(set(c for batch in batches.values() for c in batch))
     assert 0<len(codes)<=500
+    controls={}
+    for genre, sec in data["sections"].items():
+        for group, row in zip(sec["sample_groups"],sec["proposed_preview"]["launches"],strict=True):
+            for e in row.get("artwork_identity_hint",{}).get("editions",[]):
+                code=e["gtin"]
+                assert len(code)==14 and code.isdigit() and group in membership[genre]
+                assert controls.setdefault(code,group)==group
+    assert len(controls)>50
     matches=collections.defaultdict(set)
     editions=collections.Counter()
-    binds=",".join("?"*len(codes))
-    for code,group,count in db.execute("SELECT gtin,release_group,count(*) FROM plan.ams_source_edition WHERE gtin IN ("+binds+") GROUP BY gtin,release_group",codes):
+    targets=sorted(set(codes)|set(controls))
+    binds=",".join("?"*len(targets))
+    for code,group,count in db.execute("SELECT gtin,release_group,count(*) FROM plan.ams_source_edition WHERE gtin IN ("+binds+") GROUP BY gtin,release_group",targets):
         matches[code].add(group)
         editions[code]+=count
-    counts=dict(db.execute("SELECT gtin,release_groups FROM plan.ams_source_gtin_status WHERE gtin IN ("+binds+")",codes))
-    assert all(counts.get(c,0)==len(matches[c]) for c in codes)
+    counts=dict(db.execute("SELECT gtin,release_groups FROM plan.ams_source_gtin_status WHERE gtin IN ("+binds+")",targets))
+    assert all(counts.get(c,0)==len(matches[c]) for c in targets)
+    assert all(matches[c]=={group} for c,group in controls.items())
+    print("ARIA_CONTROL",len(controls),"verified_codes",len(set(controls.values())),"distinct_groups")
     for (genre,market),batch in sorted(batches.items()):
         obs=collections.Counter(classify(matches[c],membership[genre],previews[genre]) for c in batch)
         assert sum(obs.values())==len(batch)
