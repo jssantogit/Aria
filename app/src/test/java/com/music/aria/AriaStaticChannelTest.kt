@@ -55,4 +55,15 @@ class AriaStaticChannelTest {
         s.bytes=byteArrayOf(1,2,3)
         assertNull(u.prepare(2,1,{true},{envelope(2)},{true},force=true))
     }
+    @Test fun initialFailureHasShortRetryAndPreservesVerifiedFloor(){
+        val s=Mem();val u=AriaStaticChannelUpdater(key.public,s)
+        val trace=mutableListOf<String>();var network=0
+        assertNull(u.prepare(0,1,{true},{network++;null},{true},observe={trace+=it}))
+        assertTrue("channel_fetch_failed" in trace)
+        assertNull(u.prepare(1000,1,{true},{network++;envelope(1)},{true}))
+        assertEquals(1,network)
+        assertEquals(1L,u.prepare(30_000,1,{true},{network++;envelope(1)},{true})?.sequence)
+        assertEquals(2,network)
+        assertEquals(1L,u.prepare(31_000,1,{true},{network++;null},{true},force=true)?.sequence)
+    }
 }

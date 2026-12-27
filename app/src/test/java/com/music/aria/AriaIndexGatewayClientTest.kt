@@ -74,4 +74,15 @@ class AriaIndexGatewayClientTest {
         val before=seen.size;authorized=false
         assertNull(r.read("catalog-pack-00000.bin",0,3,8));assertEquals(before,seen.size)
     }
+    @Test fun transientGatewayEdgeStatusRetriesButDenialAndBadRangeNeverDo(){
+        var calls=0;val waits=mutableListOf<Long>()
+        val c=AriaIndexGatewayClient(base,{true},openConnection={u->
+            calls++
+            Connection(u,if(calls==1)404 else 200,if(calls==1)byteArrayOf() else byteArrayOf(1,2,3))
+        },pause={waits+=it})
+        assertArrayEquals(byteArrayOf(1,2,3),c.envelope(token))
+        assertEquals(2,calls);assertEquals(listOf(500L),waits)
+        var denied=0;val d=AriaIndexGatewayClient(base,{true},openConnection={u->denied++;Connection(u,401,byteArrayOf())},pause={fail("denial retried")})
+        assertNull(d.envelope(token));assertEquals(1,denied)
+    }
 }

@@ -89,28 +89,30 @@ internal class AriaStaticChannelUpdater(
     @Synchronized fun prepare(
         elapsedMillis:Long, credentialRevision:Long, authorized:()->Boolean,
         discover:()->ByteArray?, preflight:(AriaStaticChannel)->Boolean, force:Boolean=false,
+        observe:(String)->Unit={},
     ):AriaStaticChannel? {
         if(elapsedMillis<0||!authorized())return null
-        val saved=try{store.read()}catch(_:Exception){return null}
-        val prior=if(saved==null)null else AriaStaticChannel.verify(saved,key)?:return null
-        fun keep()=prior?.takeIf{authorized()}
+        val saved=try{store.read()}catch(_:Exception){observe("channel_store_read_failed");return null}
+        val prior=if(saved==null)null else AriaStaticChannel.verify(saved,key)?:run{observe("saved_channel_invalid");return null}
+        fun keep(reason:String):AriaStaticChannel?{observe(reason);return prior?.takeIf{authorized()}}
         if(revision!=credentialRevision){revision=credentialRevision;nextAt=0}
-        if(!force&&elapsedMillis<nextAt)return keep()
-        nextAt=elapsedMillis+15L*60*1000
-        val envelope=try{discover()}catch(_:Exception){null}?:return keep()
+        if(!force&&elapsedMillis<nextAt)return keep("channel_cooldown")
+        // Never strand an authenticated first launch for fifteen minutes after a transient edge error.
+        nextAt=elapsedMillis+if(prior==null)30_000L else 15L*60*1000
+        val envelope=try{discover()}catch(_:Exception){null}?:return keep("channel_fetch_failed")
         if(!authorized())return null
-        val candidate=AriaStaticChannel.verify(envelope,key)?:return keep()
+        val candidate=AriaStaticChannel.verify(envelope,key)?:return keep("channel_verification_failed")
         if(prior!=null){
-            if(candidate.sequence<prior.sequence)return keep()
+            if(candidate.sequence<prior.sequence)return keep("channel_rollback_rejected")
             if(candidate.sequence==prior.sequence){
                 if(candidate.payloadSha==prior.payloadSha)nextAt=elapsedMillis+24L*60*60*1000
-                return keep()
+                return keep(if(candidate.payloadSha==prior.payloadSha)"channel_unchanged" else "channel_equivocation_rejected")
             }
         }
         val ready=if(authorized())try{preflight(candidate)}catch(_:Exception){false}else false
-        if(!authorized()||!ready)return keep()
+        if(!authorized()||!ready)return keep("channel_preflight_failed")
         val committed=try{store.commit(envelope)}catch(_:Exception){false}
-        if(!authorized()||!committed)return keep()
+        if(!authorized()||!committed)return keep("channel_commit_failed")
         nextAt=elapsedMillis+24L*60*60*1000
         return candidate.takeIf{authorized()}
     }

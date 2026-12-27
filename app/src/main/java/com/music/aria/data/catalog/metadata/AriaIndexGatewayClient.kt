@@ -40,13 +40,33 @@ internal class AriaIndexGatewayClient(
     private val nano:()->Long=System::nanoTime,
     private val channelChanged:()->Unit={},
     private val sessionRejected:()->Unit={},
+    private val observe:(String,Map<String,String>)->Unit={_,_->},
+    private val pause:(Long)->Unit={Thread.sleep(it)},
 ){
     private val base=checkedAriaGatewayOrigin(origin)
     private class Reply(val status:Int,val bytes:ByteArray?)
     private fun request(path:String,method:String,token:String?,payload:ByteArray?,cap:Int,
         exactLength:Int?=null,range:String?=null,contentRange:String?=null):Reply?{
-        if(base==null||!allowed()||token?.let{if(path=="/v1/refresh")!validAriaGatewayRefreshToken(it)else !validAriaGatewaySession(it)}==true||cap<=0)return null
         val start=nano()
+        val kind=when { path=="/v1/login"->"login";path=="/v1/refresh"->"refresh"
+            path=="/v1/channel"->"channel";range!=null->"block";else->"small_asset" }
+        val attempts=if(method=="GET")3 else 1
+        repeat(attempts){attempt->
+            if(!allowed()||nano()-start !in 0L..45_000_000_000L)return null
+            val reply=requestOnce(path,method,token,payload,cap,exactLength,range,contentRange,start)
+            if(reply?.bytes!=null)return reply
+            val status=reply?.status
+            observe("gateway_response",mapOf("requestKind" to kind,"httpStatus" to (status?.toString()?:"none"),"attempt" to (attempt+1).toString()))
+            // Retry only temporary transport/edge responses; never retry declined credentials,
+            // invalid byte contracts, channel changes, or POST login/refresh.
+            if(status !in setOf(404,502,503,504)||attempt+1==attempts)return reply
+            try{pause(500L*(attempt+1))}catch(_:InterruptedException){Thread.currentThread().interrupt();return null}
+        }
+        return null
+    }
+    private fun requestOnce(path:String,method:String,token:String?,payload:ByteArray?,cap:Int,
+        exactLength:Int?,range:String?,contentRange:String?,start:Long):Reply?{
+        if(base==null||!allowed()||token?.let{if(path=="/v1/refresh")!validAriaGatewayRefreshToken(it)else !validAriaGatewaySession(it)}==true||cap<=0)return null
         fun active()=allowed()&&nano()-start in 0L..45_000_000_000L
         val uri=URI.create(base+path)
         if(uri.host!=URI.create(base).host||uri.rawQuery!=null)return null
@@ -83,7 +103,7 @@ internal class AriaIndexGatewayClient(
                 }
             }
             return null
-        }catch(_:Exception){return null}finally{conn.disconnect()}
+        }catch(_:Exception){observe("gateway_transport_exception",mapOf("requestKind" to if(range!=null)"block" else if(path=="/v1/channel")"channel" else "other"));return null}finally{conn.disconnect()}
     }
     private fun session(reply:Reply?):AriaGatewayLoginResult{
         if(reply?.status==401)return AriaGatewayLoginResult.Invalid

@@ -78,7 +78,8 @@ internal object MusicBrainzIndexAndroidRuntime {
                 fun permitted()=accountAllowed()&&credentials.currentGateway(credential)
                 if(!permitted())return null
                 val client=AriaIndexGatewayClient(origin,::permitted,
-                    channelChanged={gatewayStale.set(true)},sessionRejected={credentials.invalidateGateway(credential)})
+                    channelChanged={gatewayStale.set(true)},sessionRejected={credentials.invalidateGateway(credential)},
+                    observe=MusicBrainzIndexAndroidRuntime::staticStatus)
                 val token=credential.session.token
                 return prepareStaticTransport(credential.revision,::permitted,
                     discover={client.envelope(token)},asset={pin,cap->client.asset(token,pin,cap)},
@@ -99,16 +100,19 @@ internal object MusicBrainzIndexAndroidRuntime {
                 val p=channel.families[family]?:return null
                 val cached=synchronized(staticRoots){staticRoots[p.rootSha]}
                 val pair=cached?:run {
-                    val bytes=asset(p.root,AriaStaticChannel.MAX_ROOT)?:return null
-                    val signature=asset(p.signature,80)?:return null
+                    val bytes=asset(p.root,AriaStaticChannel.MAX_ROOT)?:run{MusicBrainzIndexAndroidRuntime.staticStatus("family_root_unavailable",mapOf("family" to family));return null}
+                    val signature=asset(p.signature,80)?:run{MusicBrainzIndexAndroidRuntime.staticStatus("family_signature_unavailable",mapOf("family" to family));return null}
                     bytes to signature
                 }
-                val reader=AriaPagedCatalogReader.openV2(pair.first,pair.second,pinnedKey,channel.generation,family,p,ranges(p),permitted)?:return null
+                val reader=AriaPagedCatalogReader.openV2(pair.first,pair.second,pinnedKey,channel.generation,family,p,ranges(p),permitted)?:run{MusicBrainzIndexAndroidRuntime.staticStatus("family_root_invalid",mapOf("family" to family));return null}
                 if(permitted())synchronized(staticRoots){staticRoots[p.rootSha]=pair}
                 return reader.takeIf{permitted()}
             }
             val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),revision,permitted,
-                discover=discover,preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}},force=force)
+                discover=discover,preflight={new->new.families.keys.all{family->
+                    (open(new,family)?.probeV2()==true).also{ok->MusicBrainzIndexAndroidRuntime.staticStatus(
+                        if(ok)"family_probe_ready" else "family_probe_failed",mapOf("family" to family))}
+                }},force=force,observe={reason->MusicBrainzIndexAndroidRuntime.staticStatus(reason)})
                 ?:run{MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_unavailable");return null}
             MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_ready",mapOf("sequence" to channel.sequence.toString()))
             return StaticPrepared(channel,{family->open(channel,family)},permitted)
