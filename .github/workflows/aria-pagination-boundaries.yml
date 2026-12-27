@@ -1,0 +1,66 @@
+name: Aria Android — pagination and required remote index trust
+on:
+  push:
+    branches: [fix/aria-pagination-boundaries-20261226]
+    paths: ['.github/workflows/aria-pagination-boundaries.yml','app/src/**','sharedUi/src/**','app/build.gradle.kts','scripts/stage_musicbrainz_index_assets.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Provision independent public trust anchor (not a credential)
+        env:
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 --decode > "$RUNNER_TEMP/aria-index-public.der"
+          python3 scripts/stage_musicbrainz_index_assets.py --trusted-key "$RUNNER_TEMP/aria-index-public.der" --output "$RUNNER_TEMP/trust-check"
+          cmp "$RUNNER_TEMP/aria-index-public.der" "$RUNNER_TEMP/trust-check/musicbrainz-index-trust/public.der"
+      - name: Full Android test suite
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false -Paria.musicBrainzIndexRemoteRequired=true -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/aria-index-public.der" :app:testDevDebugUnitTest
+      - name: Assemble and verify exact signed ARM64 APK with remote trust
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false -Paria.musicBrainzIndexRemoteRequired=true -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/aria-index-public.der" :app:assembleDevDebug
+          apk="$(find app/build/outputs/apk/dev/debug -maxdepth 1 -name '*arm64-v8a*.apk' -type f -print -quit)"
+          test -n "$apk"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          signer="$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$signer" verify "$apk"
+          unzip -p "$apk" assets/musicbrainz-index-trust/public.der > "$RUNNER_TEMP/from-apk.der"
+          cmp "$RUNNER_TEMP/aria-index-public.der" "$RUNNER_TEMP/from-apk.der"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -q "native-code:.*arm64-v8a" "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='com.dev.aria'" "$RUNNER_TEMP/badging.txt"
+          mkdir -p "$RUNNER_TEMP/aria-pagination-apk"
+          cp "$apk" "$RUNNER_TEMP/aria-pagination-apk/Aria-Pagination-dev-arm64-v8a.apk"
+          (cd "$RUNNER_TEMP/aria-pagination-apk"; sha256sum Aria-Pagination-dev-arm64-v8a.apk | tee SHA256SUMS)
+          echo "ARIA_REMOTE_TRUST_VERIFIED build_head=$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-Pagination-dev-arm64-v8a
+          path: ${{ runner.temp }}/aria-pagination-apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: aria-pagination-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore

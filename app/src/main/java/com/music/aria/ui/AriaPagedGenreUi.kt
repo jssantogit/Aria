@@ -281,9 +281,9 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         preparing=true;globalError=false
         try{
             val owner=ProviderRuntime.gateOrNull()?:return
-            val lease=acquireMusicBrainzIndexGenreDiscoveryLease(owner)?:return
+            val lease=acquireMusicBrainzIndexGenreDiscoveryLease(owner)?:run{MusicBrainzIndexAndroidRuntime.staticStatus("discovery_not_authorized");return}
             fun permitted()=alive.get()&&lease.isCurrent()&&ProviderRuntime.gateOrNull()===owner
-            val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
+            val cfg=MusicBrainzIndexAndroidRuntime.current()?:run{MusicBrainzIndexAndroidRuntime.staticStatus("trust_anchor_unavailable");return}
             val global=tag==ARIA_GLOBAL_CATALOG_TAG
             var readyStatic=false
             val candidate=withContext(Dispatchers.IO){

@@ -51,6 +51,34 @@ class AppleMusicWebDiscographyPagingTest {
         assertEquals(1,requests.size)
     }
 
+    @Test fun artistDetailFetchesNativeFullAlbumsWhenEmbeddedPreviewHasNoCursor() = runBlocking {
+        val requests=mutableListOf<Pair<String,Map<String,String>>>()
+        val root="/v1/catalog/br/artists/42"
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,args->
+            requests+=path to args
+            when(path){
+                root->"""{"data":[{"id":"42","type":"artists","attributes":{"name":"Group"},"views":{"full-albums":{"data":[{"id":"31","type":"albums","attributes":{"name":"Preview"}}]}}}]}"""
+                "$root/view/full-albums"->"""{"data":[{"id":"31","type":"albums","attributes":{"name":"First"}},{"id":"32","type":"albums","attributes":{"name":"Second"}}],"next":"$root/view/full-albums?offset=7&limit=20"}"""
+                else->error("unexpected path")
+            }
+        })
+        val artist=catalog.artist("42","br")
+        assertEquals(listOf("31","32"),artist.albums.map{it.id})
+        assertEquals("$root/view/full-albums?offset=7&limit=20",artist.nextCursors[AppleMusicWebArtistShelf.STUDIO_ALBUMS])
+        assertEquals("20",requests.last().second["limit"])
+    }
+
+    @Test fun recoveredArtistLinkagePreservesExactContinuation() = runBlocking {
+        val root="/v1/catalog/br/artists/42"
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_->
+            if(path==root) """{"data":[{"id":"42","type":"artists","attributes":{"name":"Group"},"views":{"full-albums":{"data":[{"id":"31","type":"albums"}],"next":"$root/view/full-albums?offset=7"}}}]}"""
+            else """{"data":[{"id":"31","type":"albums","attributes":{"name":"Recovered"}}],"next":"$root/view/full-albums?offset=7"}"""
+        })
+        val artist=catalog.artist("42","br",editorialOnly=true)
+        assertEquals(listOf("31"),artist.albums.map{it.id})
+        assertEquals("$root/view/full-albums?offset=7",artist.nextCursors[AppleMusicWebArtistShelf.STUDIO_ALBUMS])
+    }
+
     @Test fun albumTracksFollowOnlyItsOwnRelationshipCursor() = runBlocking {
         val requests = mutableListOf<String>()
         val transport = AppleMusicWebTransport { capability, path, args ->

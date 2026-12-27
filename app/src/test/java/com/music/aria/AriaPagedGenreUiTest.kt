@@ -20,6 +20,12 @@ class AriaPagedGenreUiTest{
         assertEquals(2,appendAriaPagedModule(module,route,"tracks",second)!!.rows.size)
         assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
     }
+    @Test fun deduplicationCannotExhaustAVisiblePageWhileSourceCursorRemains(){
+        assertTrue(ariaGenreRequiresFetch(5,40,true))
+        assertTrue(ariaGenreRequiresFetch(39,40,true))
+        assertFalse(ariaGenreRequiresFetch(40,40,true))
+        assertFalse(ariaGenreRequiresFetch(5,40,false))
+    }
     @Test fun twentyVisibleItemsWhileTransportRetainsFifty(){
         val route="genre:11111111-1111-1111-1111-111111111111:tracks"
         val first=AriaPagedCatalogPage((1..50).map{row(java.util.UUID(0,it.toLong()).toString(),"Index $it")},55,AriaPagedCursor("v",route,1))
