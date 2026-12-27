@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.util.Base64
+import java.util.zip.GZIPInputStream
 import kotlinx.serialization.json.*
 
 /** Only the deployed owner gateway is configured. Its origin is public, not a credential. */
@@ -49,7 +51,7 @@ internal class AriaIndexGatewayClient(
         exactLength:Int?=null,range:String?=null,contentRange:String?=null):Reply?{
         val start=nano()
         val kind=when { path=="/v1/login"->"login";path=="/v1/refresh"->"refresh"
-            path=="/v1/channel"->"channel";range!=null->"block";else->"small_asset" }
+            path=="/v1/channel"->"channel";path.startsWith("/v1/frame/")->"framed_asset";range!=null->"block";else->"small_asset" }
         val attempts=if(method=="GET")3 else 1
         repeat(attempts){attempt->
             if(!allowed()||nano()-start !in 0L..45_000_000_000L)return null
@@ -57,9 +59,9 @@ internal class AriaIndexGatewayClient(
             if(reply?.bytes!=null)return reply
             val status=reply?.status
             observe("gateway_response",mapOf("requestKind" to kind,"httpStatus" to (status?.toString()?:"none"),"attempt" to (attempt+1).toString()))
-            // Retry only temporary transport/edge responses; never retry declined credentials,
-            // invalid byte contracts, channel changes, or POST login/refresh.
-            if(status !in setOf(404,502,503,504)||attempt+1==attempts)return reply
+            // An interrupted/truncated response is not a permanent denial. Re-read
+            // only bounded authenticated GETs; no malformed bytes are ever admitted.
+            if(!allowed()||(status!=null&&status !in setOf(404,502,503,504))||attempt+1==attempts)return reply
             try{pause(500L*(attempt+1))}catch(_:InterruptedException){Thread.currentThread().interrupt();return null}
         }
         return null
@@ -73,6 +75,8 @@ internal class AriaIndexGatewayClient(
         val conn=try{openConnection(uri.toURL())}catch(_:Exception){return null}
         try{
             conn.instanceFollowRedirects=false;conn.requestMethod=method;conn.connectTimeout=5000;conn.readTimeout=12000
+            conn.useCaches=false
+            conn.setRequestProperty("Cache-Control","no-cache, no-store")
             conn.setRequestProperty("Accept-Encoding","identity")
             conn.setRequestProperty("User-Agent","Aria-Index")
             if(token!=null)conn.setRequestProperty("Authorization","Bearer $token")
@@ -88,21 +92,40 @@ internal class AriaIndexGatewayClient(
             if(code==410){channelChanged();return Reply(code,null)}
             if(code==401&&token!=null)sessionRejected()
             if(code!=(if(range==null)200 else 206))return Reply(code,null)
-            if(conn.getHeaderField("Content-Encoding")?.let{!it.equals("identity",true)}==true)return null
-            if(contentRange!=null&&conn.getHeaderField("Content-Range")!=contentRange)return null
-            val declared=conn.contentLengthLong
-            if(declared>cap||declared==0L||(declared>=0&&exactLength!=null&&declared!=exactLength.toLong()))return null
+            val kind=when{path.startsWith("/v1/frame/")->"framed_asset";path=="/v1/channel"->"channel";else->"other"}
+            fun rejected(reason:String):Reply?{
+                observe("gateway_contract_rejected",mapOf("requestKind" to kind,"httpStatus" to code.toString(),"failureKind" to reason))
+                return null
+            }
+            val encoding=conn.getHeaderField("Content-Encoding")?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+            // All new data endpoints return a bounded JSON envelope. Decode gzip if
+            // an intermediary applied it despite identity; the signed original bytes
+            // inside it are still checked by the reader. The legacy raw Range
+            // response remains strict and is never accepted when compressed.
+            val gzip=encoding=="gzip"&&range==null
+            if(encoding.isNotEmpty()&&encoding!="identity"&&!gzip)return rejected("content_encoding")
+            if(contentRange!=null&&conn.getHeaderField("Content-Range")!=contentRange)return rejected("content_range")
+            val declared=conn.getHeaderField("Content-Length")?.let{it.toLongOrNull()?:return rejected("content_length_header")}?:-1L
+            if(declared>cap||declared==0L||declared< -1L||(!gzip&&declared>=0&&exactLength!=null&&declared!=exactLength.toLong()))return rejected("content_length_bound")
             val out=ByteArrayOutputStream(minOf(cap,8192))
-            conn.inputStream.use{input->
-                val buffer=ByteArray(8192)
-                while(active()){
-                    val n=input.read(buffer)
-                    if(n<0)return out.toByteArray().takeIf{active()&&it.isNotEmpty()&&(exactLength==null||it.size==exactLength)&&(declared<0||declared==it.size.toLong())}?.let{Reply(code,it)}
-                    if(n==0||n>cap-out.size())return null
-                    out.write(buffer,0,n)
+            conn.inputStream.use{raw->
+                val input=if(gzip)GZIPInputStream(raw) else raw
+                input.use{
+                    val buffer=ByteArray(8192)
+                    while(active()){
+                        val n=input.read(buffer)
+                        if(n<0){
+                            val bytes=out.toByteArray()
+                            if(!active())return rejected("revoked_or_deadline")
+                            if(bytes.isEmpty()||(exactLength!=null&&bytes.size!=exactLength)||(!gzip&&declared>=0&&declared!=bytes.size.toLong()))return rejected("body_length")
+                            return Reply(code,bytes)
+                        }
+                        if(n==0||n>cap-out.size())return rejected("body_bound")
+                        out.write(buffer,0,n)
+                    }
                 }
             }
-            return null
+            return rejected("revoked_or_deadline")
         }catch(_:Exception){observe("gateway_transport_exception",mapOf("requestKind" to if(range!=null)"block" else if(path=="/v1/channel")"channel" else "other"));return null}finally{conn.disconnect()}
     }
     private fun session(reply:Reply?):AriaGatewayLoginResult{
@@ -127,18 +150,38 @@ internal class AriaIndexGatewayClient(
     }
     fun refresh(refreshToken:String)=session(request("/v1/refresh","POST",refreshToken,byteArrayOf(),4096))
     fun envelope(token:String)=request("/v1/channel","GET",token,null,AriaStaticChannel.MAX_ENVELOPE)?.bytes
+    /**
+     * The gateway reads the exact whitelisted upstream bytes (range for packs)
+     * and sends a bounded JSON frame. This avoids binary response header
+     * quirks on mobile connections without relaxing the signed root/block checks.
+     */
+    private fun frame(token:String,pin:AriaPagedAssetPin,offset:Long,length:Int):ByteArray?{
+        if(pin.id<=0||length !in 1..AriaStaticChannel.MAX_ROOT||offset<0||offset>pin.size-length)return null
+        val encodedSize=((length.toLong()+2)/3*4).toInt()
+        val reply=request("/v1/frame/${pin.id}/$offset/$length","GET",token,null,encodedSize+512)?.bytes?:return null
+        fun malformed():ByteArray?{observe("gateway_frame_rejected",mapOf("requestKind" to "framed_asset"));return null}
+        return try{
+            val o=Json.parseToJsonElement(reply.toString(Charsets.UTF_8)) as? JsonObject?:return malformed()
+            fun number(k:String)=(o[k] as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
+            if(o.keys!=setOf("schema","id","offset","length","total","data")||number("schema")!=1L||
+                number("id")!=pin.id||number("offset")!=offset||number("length")!=length.toLong()||number("total")!=pin.size)return malformed()
+            val encoded=(o["data"] as? JsonPrimitive)?.takeIf{it.isString}?.content?:return malformed()
+            if(encoded.length!=encodedSize)return malformed()
+            val bytes=Base64.getDecoder().decode(encoded)
+            if(bytes.size!=length||Base64.getEncoder().encodeToString(bytes)!=encoded||!allowed())return malformed()
+            bytes
+        }catch(_:Exception){malformed()}
+    }
     fun asset(token:String,pin:AriaPagedAssetPin,cap:Int):ByteArray?{
         if(pin.id<=0||pin.size !in 1..cap.toLong())return null
-        return request("/v1/assets/${pin.id}","GET",token,null,pin.size.toInt(),exactLength=pin.size.toInt())?.bytes
+        return frame(token,pin,0,pin.size.toInt())
     }
     fun ranges(token:String,assets:Map<String,AriaPagedAssetPin>):AriaPagedRangeSource=object:AriaPagedRangeSource{
         override fun read(asset:String,offset:Long,length:Int,total:Long):ByteArray?{
             if(!AriaPagedCatalogReader.PACK.matches(asset)||length !in 1..AriaPagedCatalogReader.MAX_COMPRESSED||
                 total !in 1..AriaStaticChannel.MAX_PACK||offset<0||offset>total-length)return null
             val pin=assets[asset]?.takeIf{it.id>0&&it.size==total}?:return null
-            val end=offset+length-1
-            return request("/v1/assets/${pin.id}","GET",token,null,length,exactLength=length,
-                range="bytes=$offset-$end",contentRange="bytes $offset-$end/$total")?.bytes
+            return frame(token,pin,offset,length)
         }
     }
 }

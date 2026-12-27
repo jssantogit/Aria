@@ -54,22 +54,26 @@ class AriaIndexGatewayClientTest {
         assertNull(c.envelope(refreshToken))
         assertEquals(3,seen.size)
     }
-    @Test fun rangeRequiresExactPartialResponseAndSession(){
-        var code=206;var header="bytes 0-2/8";var stale=false;var authorized=true
+    @Test fun framedRangeRequiresExactIdentityOffsetSizeAndSession(){
+        var code=200;var offset=0;var total=8;var stale=false;var authorized=true;var encoded="AQID";var gzip=false
         val seen=mutableListOf<Connection>()
         val c=AriaIndexGatewayClient(base,{authorized},openConnection={u->
-            Connection(u,code,byteArrayOf(1,2,3),mapOf("Content-Range" to header)).also{seen+=it}
-        },channelChanged={stale=true})
+            val raw="""{"schema":1,"id":5,"offset":$offset,"length":3,"total":$total,"data":"$encoded"}""".toByteArray()
+            val wire=if(gzip)ByteArrayOutputStream().also{out->java.util.zip.GZIPOutputStream(out).use{it.write(raw)}}.toByteArray()else raw
+            Connection(u,code,wire,if(gzip)mapOf("Content-Encoding" to "gzip","Content-Length" to wire.size.toString())else emptyMap()).also{seen+=it}
+        },channelChanged={stale=true},pause={})
         val r=c.ranges(token,mapOf("catalog-pack-00000.bin" to AriaPagedAssetPin(5,8)))
         assertArrayEquals(byteArrayOf(1,2,3),r.read("catalog-pack-00000.bin",0,3,8))
-        assertEquals("$base/v1/assets/5",seen.single().url.toString())
+        assertEquals("$base/v1/frame/5/0/3",seen.single().url.toString())
         assertEquals("Bearer $token",seen.single().headers["Authorization"])
-        assertEquals("bytes=0-2",seen.single().headers["Range"])
+        assertNull(seen.single().headers["Range"])
         assertNull(r.read("catalog-pack-00000.bin",0,3,9))
         assertNull(r.read("unknown",0,3,8))
-        header="bytes 1-3/8"
-        assertNull(r.read("catalog-pack-00000.bin",0,3,8))
-        code=200;assertNull(r.read("catalog-pack-00000.bin",0,3,8))
+        offset=1;assertNull(r.read("catalog-pack-00000.bin",0,3,8));offset=0
+        total=9;assertNull(r.read("catalog-pack-00000.bin",0,3,8));total=8
+        encoded="AAAAAA==";assertNull(r.read("catalog-pack-00000.bin",0,3,8));encoded="AQID"
+        gzip=true;assertArrayEquals(byteArrayOf(1,2,3),r.read("catalog-pack-00000.bin",0,3,8));gzip=false
+        code=206;assertNull(r.read("catalog-pack-00000.bin",0,3,8))
         code=410;assertNull(r.read("catalog-pack-00000.bin",0,3,8));assertTrue(stale)
         val before=seen.size;authorized=false
         assertNull(r.read("catalog-pack-00000.bin",0,3,8));assertEquals(before,seen.size)
@@ -84,5 +88,14 @@ class AriaIndexGatewayClientTest {
         assertEquals(2,calls);assertEquals(listOf(500L),waits)
         var denied=0;val d=AriaIndexGatewayClient(base,{true},openConnection={u->denied++;Connection(u,401,byteArrayOf())},pause={fail("denial retried")})
         assertNull(d.envelope(token));assertEquals(1,denied)
+    }
+    @Test fun interruptedBodyRetriesAndNeverAcceptsWrongLength(){
+        var calls=0
+        val c=AriaIndexGatewayClient(base,{true},openConnection={u->
+            calls++
+            if(calls==1)Connection(u,200,byteArrayOf(1),mapOf("Content-Length" to "3"))
+            else Connection(u,200,byteArrayOf(1,2,3),mapOf("Content-Length" to "3"))
+        },pause={})
+        assertArrayEquals(byteArrayOf(1,2,3),c.envelope(token));assertEquals(2,calls)
     }
 }
