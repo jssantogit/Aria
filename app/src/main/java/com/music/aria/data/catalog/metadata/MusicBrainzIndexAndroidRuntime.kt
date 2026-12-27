@@ -122,6 +122,17 @@ internal object MusicBrainzIndexAndroidRuntime {
             return AriaStaticMetadataSession(p.channel.generation,p.open("catalog")?.access()?:return null,
                 p.open("entities")?.access()?:return null,p.open("lookup")?.access()?:return null,p.permitted).takeIf{it.isCurrent()}
         }
+        /** All authorial routes are read from the same authenticated channel.
+         * Legacy roots and unsigned candidate packs cannot negotiate this feature. */
+        fun prepareStaticAuthorial(isAuthorized:()->Boolean):AriaSignedAuthorialCatalog? {
+            val p=prepareStatic(isAuthorized)?:return null
+            val genre=p.open("genre")?:return null
+            val revision=genre.authorialRevision?:return null
+            val catalog=p.open("catalog")?.takeIf{it.authorialRevision==revision}?:return null
+            val entity=p.open("entities")?.takeIf{it.authorialRevision==revision}?:return null
+            return AriaSignedAuthorialCatalog(p.channel.generation,revision,
+                genre.access(),catalog.access(),entity.access(),p.permitted).takeIf{it.isCurrent()}
+        }
         fun prepareStaticGenre(isAuthorized:()->Boolean):AriaGenrePageSession? {
             val p=prepareStatic(isAuthorized)?:return null
             val channel=p.channel

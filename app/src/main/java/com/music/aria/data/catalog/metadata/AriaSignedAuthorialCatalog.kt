@@ -1,0 +1,153 @@
+package com.music.aria.data.catalog.metadata
+
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
+import kotlinx.serialization.json.*
+
+private fun JsonObject.aText(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
+private fun JsonObject.aInt(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.intOrNull
+private fun JsonObject.aObj(k:String)=get(k) as? JsonObject
+private fun aUuid(s:String?)=s?.takeIf{runCatching{UUID.fromString(it).toString()==it}.getOrDefault(false)}
+private val aHash=Regex("[0-9a-f]{64}")
+private val aRoute=Regex("genre/([A-Za-z0-9_-]{1,512})/tracks(?::(year|decade):([0-9]{4}))?")
+private val directEvidence=setOf("direct_recording_membership","musicbrainz_signed_community_tag",
+    "reviewed_metallum_artist_genre","wikidata_artist_genre_claim","musicbrainz_signed_artist_json_tag")
+private val contextEvidence=setOf("official_tagged_release_context","solo_artist_discography_context")
+private fun uuid5(namespace:UUID,value:String):UUID{
+    val digest=MessageDigest.getInstance("SHA-1")
+    digest.update(ByteBuffer.allocate(16).putLong(namespace.mostSignificantBits).putLong(namespace.leastSignificantBits).array())
+    val b=digest.digest(value.toByteArray(Charsets.UTF_8)).copyOf(16)
+    b[6]=((b[6].toInt() and 15) or 80).toByte();b[8]=((b[8].toInt() and 63) or 128).toByte()
+    val buffer=ByteBuffer.wrap(b);return UUID(buffer.long,buffer.long)
+}
+private val ns=uuid5(UUID.fromString("6ba7b810-9dad-11d1-80b4-00c04fd430c8"),"aria.editorial.collection.identity.v1")
+internal fun ariaSignedCollectionId(kind:String,recipe:String,scope:String):String=
+    uuid5(ns,JsonArray(listOf(JsonPrimitive(kind),JsonPrimitive(recipe),JsonPrimitive(scope))).toString()).toString()
+
+internal data class AriaSignedPlaylistDescriptor(
+    val id:String,val recipe:String,val scope:String,val title:String,val revision:String,val memberCount:Int,
+    val generation:String,val route:String,
+)
+internal data class AriaSignedStationDescriptor(
+    val id:String,val scope:String,val title:String,val revision:String,val generation:String,val seedRoute:String,
+)
+internal data class AriaSignedAuthorialPage<T>(val rows:List<T>,val total:Int,val next:AriaPagedCursor?)
+internal data class AriaSignedPlaylistBuffer(
+    val descriptor:AriaSignedPlaylistDescriptor,val members:List<JsonObject>,val next:AriaPagedCursor?,
+)
+
+/** Only created from three independently authenticated roots of one channel.
+ * Descriptor identities and member ordinals are verified before presenting.
+ * Unsigned bank artifacts are not themselves a readable session. */
+internal class AriaSignedAuthorialCatalog(
+    val generation:String,val revision:String,
+    private val genre:AriaStaticPageAccess,private val catalog:AriaStaticPageAccess,
+    private val entities:AriaStaticPageAccess,private val authorized:()->Boolean,
+){
+    private val admitted=linkedMapOf<String,AriaSignedPlaylistDescriptor>()
+    private val buffers=linkedMapOf<String,AriaSignedPlaylistBuffer>()
+    fun isCurrent()=authorized()&&aHash.matches(generation)&&aHash.matches(revision)
+    private fun scopeMatches(recipe:String,scope:String,segment:String?):Boolean{
+        val m=aRoute.matchEntire(scope)?:return false
+        if(segment!=null&&m.groupValues[1]!=segment)return false
+        val type=m.groupValues[2];val year=m.groupValues[3].toIntOrNull()
+        return when(recipe){
+            "genre_panorama","genre_discovery","genre"->type.isEmpty()
+            "genre_year"->type=="year"&&year!=null&&year in 1900..2026
+            "genre_decade"->type=="decade"&&year!=null&&year in 1900..2020&&year.rem(10)==0
+            else->false
+        }
+    }
+    private fun descriptor(raw:JsonObject,segment:String?):AriaSignedPlaylistDescriptor?{
+        val identity=raw.aObj("identity")?:return null
+        val id=aUuid(identity.aText("id"))?:return null
+        val recipe=raw.aText("recipe")?:return null
+        val scope=raw.aText("scope")?:return null
+        val title=raw.aText("title")?.takeIf{it.isNotBlank()&&it.length<=512&&it.none(Char::isISOControl)}?:return null
+        val rev=raw.aText("editorial_revision")?.takeIf(aHash::matches)?:return null
+        val count=raw.aInt("member_count")?.takeIf{it in 6..1000}?:return null
+        val route="entity/aria_editorial_playlist/$id/members"
+        if(identity.aText("namespace")!="aria_editorial_playlist"||
+            raw.aText("generation")!=generation||raw.aText("ownership")!="aria"||
+            raw.aText("recipe_version")!="aria-authorial-bank-v1"||raw.aText("member_route")!=route||
+            !scopeMatches(recipe,scope,segment)||id!=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope))
+            return null
+        return AriaSignedPlaylistDescriptor(id,recipe,scope,title,rev,count,generation,route)
+    }
+    fun playlists(segment:String?=null,cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedPlaylistDescriptor>?{
+        if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
+        val source=if(segment==null)catalog else genre
+        val route=if(segment==null)"catalog/aria_editorial_playlists"else "genre/$segment/aria_editorial_playlists"
+        if(cursor!=null&&(cursor.route!=route||cursor.generation!=source.binding))return null
+        val p=source.page(route,cursor)?:return null
+        if(p.next?.let{it.route!=route||it.generation!=source.binding}==true)return null
+        val rows=p.rows.map{descriptor(it,segment)?:return null}
+        if(rows.map{it.id}.distinct().size!=rows.size||!isCurrent())return null
+        for(row in rows){
+            val prior=admitted[row.id]
+            if(prior!=null&&prior!=row)return null
+        }
+        rows.forEach{admitted[it.id]=it}
+        return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    fun stations(segment:String?=null,cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedStationDescriptor>?{
+        if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
+        val source=if(segment==null)catalog else genre
+        val route=if(segment==null)"catalog/aria_station_recipes"else "genre/$segment/aria_station_recipes"
+        if(cursor!=null&&(cursor.route!=route||cursor.generation!=source.binding))return null
+        val p=source.page(route,cursor)?:return null
+        val rows=p.rows.map{raw->
+            val identity=raw.aObj("identity")?:return null
+            val id=aUuid(identity.aText("id"))?:return null
+            val scope=raw.aText("scope")?:return null
+            val title=raw.aText("title")?.takeIf{it.isNotBlank()&&it.length<=512}?:return null
+            val rev=raw.aText("editorial_revision")?.takeIf(aHash::matches)?:return null
+            val policy=raw.aObj("queue_policy")?:return null
+            if(identity.aText("namespace")!="aria_station_recipe"||raw.aText("ownership")!="aria"||
+                raw.aText("recipe")!="genre"||raw.aText("generation")!=generation||
+                raw.aText("recipe_version")!="aria-station-v1"||raw.aText("seed_route")!=scope||
+                raw.aText("detail_route")!="entity/aria_station_recipe/$id/descriptor"||
+                !scopeMatches("genre",scope,segment)||id!=ariaSignedCollectionId("aria_station_recipe","genre",scope)||
+                policy.aInt("buffer")!=20||(policy["repeat_same_recording"] as? JsonPrimitive)?.booleanOrNull!=false||
+                policy.aText("availability")!="resolve_at_use")return null
+            AriaSignedStationDescriptor(id,scope,title,rev,generation,scope)
+        }
+        if(!isCurrent()||rows.map{it.id}.distinct().size!=rows.size||
+            p.next?.let{it.route!=route||it.generation!=source.binding}==true)return null
+        return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    private fun validMember(d:AriaSignedPlaylistDescriptor,row:JsonObject,position:Int):Boolean{
+        val id=row.aObj("identity")?:return false
+        if(id.aText("namespace")!="musicbrainz_recording"||aUuid(id.aText("id"))==null||
+            row.aInt("position")!=position||row.aText("origin")!="index"||
+            row.aText("title").isNullOrBlank()||row.aText("credit").isNullOrBlank())return false
+        val evidence=row.aText("evidence")?:return false
+        val membership=evidence in directEvidence||evidence.startsWith("inferred_from_")
+        if(d.recipe=="genre_discovery")return evidence in contextEvidence
+        if(!membership)return false
+        if(d.recipe in setOf("genre_year","genre_decade")){
+            val year=row.aInt("original_year")?:return false
+            val scoped=d.scope.substringAfterLast(':').toIntOrNull()?:return false
+            if(row.aText("year_evidence")!="earliest_known_ordinary_group_year"||year !in 1900..2026)return false
+            if(d.recipe=="genre_year"&&year!=scoped||d.recipe=="genre_decade"&&year/10*10!=scoped)return false
+        }
+        return true
+    }
+    fun members(descriptor:AriaSignedPlaylistDescriptor,previous:AriaSignedPlaylistBuffer?=null):AriaSignedPlaylistBuffer?{
+        if(!isCurrent()||admitted[descriptor.id]!=descriptor||previous?.descriptor?.let{it!=descriptor}==true)return null
+        val cursor=previous?.next
+        if(previous!=null&&(cursor==null||buffers[descriptor.id]!==previous))return null
+        if(cursor!=null&&(cursor.route!=descriptor.route||cursor.generation!=entities.binding))return null
+        val prefix=previous?.members.orEmpty()
+        if(prefix.size!=(cursor?.page?:0)*AriaPagedCatalogReader.PAGE)return null
+        val p=entities.page(descriptor.route,cursor)?:return null
+        if(p.total!=descriptor.memberCount||p.rows.isEmpty()||prefix.size+p.rows.size>p.total||
+            ((p.next==null)!=(prefix.size+p.rows.size==p.total)))return null
+        if(p.next?.let{it.route!=descriptor.route||it.generation!=entities.binding||it.page!=(cursor?.page?:0)+1}==true)return null
+        if(!p.rows.withIndex().all{(i,row)->validMember(descriptor,row,prefix.size+i)})return null
+        val rows=prefix+p.rows
+        if(rows.map{it.aObj("identity")?.aText("id")}.distinct().size!=rows.size||!isCurrent())return null
+        return AriaSignedPlaylistBuffer(descriptor,rows,p.next).also{buffers[descriptor.id]=it}
+    }
+}
