@@ -1,0 +1,42 @@
+name: Aria Home — actual composition and signed focus proof
+on:
+  push:
+    branches: [study/aria-home-editorial-20261227]
+    paths: ['.github/workflows/aria-home-composition-live.yml','app/src/test/java/com/music/aria/AriaHomeCompositionLiveTest.kt']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compose current BR audio rooms and verify active signed focus
+        env:
+          ARIA_HOME_COMPOSITION_LIVE: '1'
+          ARIA_INDEX_LIVE_USERNAME: ${{ secrets.ARIA_INDEX_LOGIN_USERNAME }}
+          ARIA_INDEX_LIVE_PASSWORD: ${{ secrets.ARIA_INDEX_LOGIN_PASSWORD }}
+          ARIA_INDEX_LIVE_PUBLIC_KEY: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaHomeCompositionLiveTest'
+      - name: Extract quantitative evidence only
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaHomeCompositionLiveTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter("system-out"):
+              for line in (n.text or "").splitlines():
+                  if line.startswith(("ARIA_HOME_COMPOSE ","ARIA_HOME_FOCUS ")):print(line)
+          assert int(r.attrib["tests"])==2 and int(r.attrib["skipped"])==0 and int(r.attrib["failures"])==0
+          PY
