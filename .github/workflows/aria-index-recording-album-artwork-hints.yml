@@ -1,0 +1,30 @@
+name: Aria Index — recording official-edition artwork candidates
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-index-recording-album-artwork-hints.yml','scripts/aria_index_recording_album_artwork_hints.py','scripts/test_aria_index_recording_album_artwork_hints.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hints:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_aria_index_recording_album_artwork_hints.py -v
+      - name: Restore pinned plan and compare exact source occurrence links
+        run: |
+          python3 scripts/aria_index_recording_album_artwork_hints.py --work "$RUNNER_TEMP/recording-album-work" --output "$RUNNER_TEMP/recording-album-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-recording-album-artwork-hints
+          path: ${{ runner.temp }}/recording-album-output/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 3
