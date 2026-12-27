@@ -15,6 +15,7 @@ from aria_index_genre_supplement_revision import attach_induction,attach_supplem
 from aria_index_query_bank import QUERIES,FORMS,routes,page
 from aria_index_static_v2 import route_segment
 from aria_index_editorial_order import ordered_rows,release_shelves,is_launch
+from aria_index_home_history import prepare as prepare_home_history,independent_counts as home_history_counts,rows as home_history_rows,window_weeks,route as home_history_route
 
 POLICY="aria_genre_editorial_v1"
 NEW=("launches","editorial_albums","editorial_singles_eps","compilations","live","remixes","reissues")
@@ -114,7 +115,7 @@ def membership_sql():
         UNION ALL SELECT i.route,i.release_group FROM induction.induced_group i WHERE """+old_guards()["groups"]+"""
         UNION ALL SELECT s.route,s.entity FROM supp.supp_group s WHERE """+extra_guard("groups")
 
-def editorial_expected(db,family,as_of,native_formats=False):
+def editorial_expected(db,family,as_of,native_formats=False,home_history=False):
     # Independent aggregate query, not counting the streaming output.
     out=merged_expected(db,family)
     for item in routes(db):
@@ -141,7 +142,9 @@ def editorial_expected(db,family,as_of,native_formats=False):
     for route,n in db.execute(cte+"""SELECT x.route,count(*) FROM member x
         JOIN base.disc_group g ON g.id=x.entity JOIN editorial_reissue e ON e.group_mbid=g.mbid GROUP BY x.route"""):
         out["genre/"+route_segment(route)+"/reissues"]=n
-    return discogs_native_expected(db,out) if native_formats else out
+    if native_formats:out=discogs_native_expected(db,out)
+    if home_history:out.update(home_history_counts(db,as_of))
+    return out
 
 def attach_discogs_formats(db,stage,pin):
     archive=stage/"discogs-formats.zip";download(pin["artifact"],archive)
@@ -271,7 +274,7 @@ def sample_iter(rows,route,samples):
         part=list(itertools.islice(it,100));return dict(rows=part,next=True if len(part)==100 else None)
     return sampled(fetch,route,samples)
 
-def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False,recording_album_hints=False):
+def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False,recording_album_hints=False,home_history=False):
     require(family=="genre","genre only")
     for item in routes(db):
         rid=item["id"];prefix="genre/"+route_segment(rid)+"/"
@@ -298,6 +301,12 @@ def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_for
                 for sec in DC_FORMS:yield prefix+sec,sample_iter(discogs_native_typed_rows(db,m,rid,sec),prefix+sec,samples)
             print("ARIA_EDITORIAL_ROUTE "+json.dumps({"route":rid,"counts":{sec:samples[prefix+sec]["count"] for sec in NEW+tuple(DC_FORMS if native_formats else ())}},sort_keys=True),flush=True)
 
+    if home_history:
+        for week in window_weeks(as_of):
+            route=home_history_route(week);rows=home_history_rows(db,week)
+            if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault('home_anniversary',{}),recording_album_hints)
+            yield route,sample_iter(rows,route,samples)
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("--work",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--format-pins",type=Path,required=True);p.add_argument("--as-of",required=True);a=p.parse_args()
@@ -322,9 +331,11 @@ def main():
             if recording_album_hints:
                 require(hint_counts is not None,"recording album hints require base artwork hints")
                 receipt["recording_album_hints"]=attach_recording_album_hints(db,m,full_sha,stage,pins["recording_album_hints"])
+            home_history=pins.get("home_history") is True
+            if home_history:receipt["home_history"]=prepare_home_history(db,as_of)
             print("ARIA_EDITORIAL_REVISION "+json.dumps(receipt,sort_keys=True),flush=True)
             project(db,m,full_sha,"genre",a.output,
-                expected_fn=lambda db,family:editorial_expected(db,family,as_of,native_formats),
-                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats,recording_album_hints),revision=receipt)
+                expected_fn=lambda db,family:editorial_expected(db,family,as_of,native_formats,home_history),
+                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats,recording_album_hints,home_history),revision=receipt)
         finally:db.close()
 if __name__=="__main__":main()

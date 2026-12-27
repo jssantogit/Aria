@@ -16,6 +16,7 @@ jobs:
       - name: Verify additive and publication compatibility contracts
         run: |
           python3 -m unittest discover -s scripts -p 'test_aria_index_editorial_revision.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_home_history.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_editorial_order.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_genre_supplement_revision.py' -v
           python3 -m unittest discover -s scripts -p 'test_aria_index_static_projection.py' -v
