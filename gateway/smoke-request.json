@@ -1,5 +1,5 @@
 {
   "origin": "https://aria-index-gateway.joaoprs2007.workers.dev",
-  "reason": "post-deploy signed page check",
-  "deployment_run": 52038396614
+  "reason": "recheck persistent refresh after Workers version propagation",
+  "deployment_run": 52039318401
 }
