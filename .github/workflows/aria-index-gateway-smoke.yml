@@ -26,4 +26,4 @@ jobs:
           set -euo pipefail
           url="$(jq -er .origin gateway/smoke-request.json)"
           [[ "$url" =~ ^https://aria-index-gateway\.[a-z0-9-]+\.workers\.dev$ ]]
-          node gateway/smoke.mjs "$url"
+          node gateway/smoke.mjs "$url" gateway/smoke-request.json
