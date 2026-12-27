@@ -42,7 +42,6 @@ private fun group(key:String,title:String,role:CatalogShelfRole,kinds:Set<String
     GenreDisplayGroup(key,title,role,setOf(role)+aliases,kinds,subtitle)
 private val genreGroups=listOf(
     group("launch","Lançamentos",CatalogShelfRole.GENRE_RELEASES,setOf("launches")),
-    group("upcoming","Em breve",CatalogShelfRole.GENRE_COMING_SOON,emptySet()),
     group("artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists"),
         CatalogShelfRole.GENRE_STYLE_ARTISTS,CatalogShelfRole.GENRE_MEMBER_ARTISTS,CatalogShelfRole.GENRE_EMERGING_ARTISTS,
         CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS),
@@ -64,7 +63,8 @@ private val genreGroups=listOf(
     group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,setOf("live","discogs_live")),
     group("remixes","Remixes",CatalogShelfRole.GENRE_REMIXES,setOf("remixes","discogs_remixes")),
     group("reissues","Reedições",CatalogShelfRole.GENRE_REISSUES,setOf("reissues","discogs_reissues")),
-)
+    group("upcoming","Em breve",CatalogShelfRole.GENRE_COMING_SOON,emptySet()),
+).also { require(it.map { group -> group.key } == AriaSectionComposer.genreOrder) }
 private val globalGroups=listOf(
     group("global-artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists","discogs_artists")),
     group("global-groups","Grupos de lançamentos",CatalogShelfRole.GENRE_ALBUMS,setOf("release_groups")),
@@ -305,15 +305,16 @@ internal fun ariaDeduplicateProvenRecordings(cards:List<ShelfItem>,prefix:List<S
     return cards.filter{cardKey(it) !in remove}
 }
 private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,prefix:List<String> = emptyList()):List<ShelfItem>{
-    // Each stream remains in its source order, with a round-robin weave
-    // rather than draining all records of the largest source first.
-    val sources=sourceShelves(g,base).map{it.items}+groupModules(g,modules).map(::moduleCards)
-    val seen=HashSet<String>();val out=ArrayList<ShelfItem>()
-    val max=sources.maxOfOrNull{it.size}?:0
-    for(i in 0 until max)for(source in sources){
-        val item=source.getOrNull(i)?:continue
-        if(seen.add(cardKey(item)))out+=item
+    // The current native landing has one admitted owner; all authenticated
+    // Index projections together are one family. Later multi-provider landings
+    // will supply their distinct verified owners to the same pure composer.
+    fun actionable(items:List<ShelfItem>)=items.filter{!it.browseId.isNullOrBlank()||!it.videoId.isNullOrBlank()}
+    val sources=sourceShelves(g,base).map{
+        AriaSectionContribution("native-landing",AriaContributionChannel.LIVE,actionable(it.items))
+    }+groupModules(g,modules).map{
+        AriaSectionContribution("signed-index",AriaContributionChannel.INDEX,actionable(moduleCards(it)))
     }
+    val out=AriaSectionComposer.compose(g.key,sources,::cardKey)
     // Complete dates are ordered before the initial publication. Later arrivals
     // still respect the committed visible prefix rather than jumping the scroll.
     fun date(card:ShelfItem)=card.catalogReleaseDate?.let{runCatching{java.time.LocalDate.parse(it)}.getOrNull()}

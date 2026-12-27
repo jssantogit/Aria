@@ -177,7 +177,7 @@ class AriaPagedGenreUiTest{
             s("Estações",CatalogShelfRole.GENRE_STATIONS,"apple_music_web:br:station:ra.123"),
             s("Subgêneros",CatalogShelfRole.GENRE_RELATIONS,"subgenre"))
         val display=ariaPagedGenreShelves(shelves,emptyList())
-        assertEquals(listOf("Lançamentos","Em breve","Álbuns","Playlists","Estações","Faixas","Ao vivo","Subgêneros"),display.map{it.title})
+        assertEquals(listOf("Lançamentos","Álbuns","Playlists","Estações","Faixas","Ao vivo","Em breve","Subgêneros"),display.map{it.title})
         assertEquals(2,display.single{it.title=="Playlists"}.items.size)
         assertEquals(CatalogShelfRole.GENRE_YEAR_HITS,ariaGenreNativePagingRole(shelves,CatalogShelfRole.GENRE_PLAYLISTS,setOf(CatalogShelfRole.GENRE_YEAR_HITS)))
     }
@@ -357,5 +357,10 @@ class AriaPagedGenreUiTest{
         assertEquals(albumEdition,card(edition,"Artist",proof).recordingArtworkReleaseMbid)
         assertEquals(albumEdition,card(id,"Wrong credit",proof).recordingArtworkReleaseMbid)
         assertEquals(albumEdition,card(id,"Artist","guessed").recordingArtworkReleaseMbid)
+    }
+    @Test fun approvedOrderingAndUnactionableRowsDoNotCreateSections(){
+        val invalid=HomeShelf("Artistas",listOf(ShelfItem("No action","Artist",null,null,null)),catalogRole=CatalogShelfRole.GENRE_FEATURED_ARTISTS)
+        val valid=HomeShelf("Faixas",listOf(ShelfItem("Track","Artist",null,null,"apple_music_web:br:song:1")),catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)
+        assertEquals(listOf("Faixas"),ariaPagedGenreShelves(listOf(invalid,valid),emptyList()).map{it.title})
     }
 }
