@@ -832,16 +832,18 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (editorialOnly && shelf in setOf(AppleMusicWebArtistShelf.SIMILAR_ARTISTS,
                     AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) return emptyList()
             val block = views?.obj(shelf.endpoint.removePrefix("view/"))
+            val pageable = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)
+            val primary = shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,AppleMusicWebArtistShelf.SINGLES_AND_EPS)
             val initial = try {
                 artistShelfItems(block, sf, shelf)
             } catch (malformed: AppleMusicWebProtocolException) {
-                if (!editorialOnly) throw malformed
+                if (!editorialOnly && !primary) throw malformed
                 // Discard the entire malformed expanded view. A separate,
                 // same-artist/same-storefront native view can replace it only
                 // after its own strict type, ID, envelope and cursor checks.
                 // No items or cursors from the rejected response survive.
                 val replacement = try {
-                    artistCollection(artistId, sf, shelf, limit = 25)
+                    artistCollection(artistId, sf, shelf, limit = 20)
                 } catch (failure: AppleMusicWebHttpException) {
                     if (failure.status in setOf(401,403,429)) throw failure
                     null
@@ -861,19 +863,32 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 replacement.nextCursor?.let { cursors[shelf] = it }
                 return replacement.items
             }
-            if (initial.unresolved.isEmpty()) {
-                if (shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,
-                    AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,
-                    AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) {
-                    val path = "/v1/catalog/$sf/artists/$artistId/" + shelf.endpoint
-                    block?.str("next")?.let { next ->
-                        // Never expose a cursor belonging to another artist/view.
-                        if (runCatching { follow(next,path) }.isSuccess) cursors[shelf] = next
-                        else unresolved[shelf] = 1
-                    }
+            if (pageable) {
+                val path = "/v1/catalog/$sf/artists/$artistId/" + shelf.endpoint
+                block?.str("next")?.let { next ->
+                    if (runCatching { follow(next,path) }.isSuccess) cursors[shelf]=next
+                    else unresolved[shelf]=1
                 }
-                return initial.items
             }
+            // Embedded artist views can be a preview without a continuation.
+            // The same native collection endpoint is authoritative for a full
+            // discography, including short previews and unresolved linkage.
+            if (!editorialOnly && primary && block!=null && (cursors[shelf]==null||initial.unresolved.isNotEmpty())) {
+                val direct = try {
+                    artistCollection(artistId,sf,shelf,limit=20)
+                } catch (failure:AppleMusicWebHttpException) {
+                    if(failure.status in setOf(401,403,429))throw failure else null
+                } catch (cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                catch (_:java.io.IOException){null}
+                catch (_:AppleMusicWebProtocolException){null}
+                if(direct!=null&&(direct.items.isNotEmpty()||direct.nextCursor!=null||initial.items.isEmpty())){
+                    cursors.remove(shelf)
+                    direct.nextCursor?.let{cursors[shelf]=it}
+                    if(direct.unresolvedReferences>0)unresolved[shelf]=direct.unresolvedReferences else unresolved.remove(shelf)
+                    return direct.items
+                }
+            }
+            if (initial.unresolved.isEmpty())return initial.items
             // One bounded, same-artist, same-view recovery. Only hydrate IDs
             // explicitly present in the original shelf; preserve its order.
             val recovered = try {

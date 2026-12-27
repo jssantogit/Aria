@@ -3539,10 +3539,15 @@ internal class AppleMusicWebNativeCatalogSession(
             return ProviderCallResult.Failed(IllegalArgumentException("Unsupported artist view"))
         return admitted(editorial) { gateway ->
             when (val result = gateway.artistCollection(route.id,route.storefront,request.view,
-                limit=24,continuation=request.cursor)) {
+                limit=20,continuation=request.cursor)) {
                 is ProviderCallResult.Success -> {
-                    val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
-                        ?: return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete artist continuation"))
+                    val outcome=result.value.outcome
+                    val page=when(outcome){
+                        is AppleMusicWebOutcome.Complete->outcome.value
+                        is AppleMusicWebOutcome.Partial->outcome.value
+                        is AppleMusicWebOutcome.Unavailable->return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Unavailable artist continuation"))
+                    }
+                    val incomplete=paging.incomplete||outcome is AppleMusicWebOutcome.Partial
                     val visited = request.visited + request.cursor
                     val next = page.nextCursor
                     if (next != null && next in visited)
@@ -3564,10 +3569,10 @@ internal class AppleMusicWebNativeCatalogSession(
                     val advanced = paging.pending.filterNot { it == request } +
                         listOfNotNull(next?.let { request.copy(cursor=it,visited=visited) })
                     val projected = com.music.aria.ui.screens.appleMusicWebAsSharedDetail(
-                        route.browseId,AppleMusicWebNativeDetail.Artist(source),paging.incomplete,extra)
+                        route.browseId,AppleMusicWebNativeDetail.Artist(source),incomplete,extra)
                         ?: return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid artist detail"))
                     ProviderCallResult.Success(AppleMusicWebOutcome.Complete(projected.copy(
-                        amsArtistPaging=paging.copy(source=source,supplemental=extra,pending=advanced,pages=paging.pages+1))))
+                        amsArtistPaging=paging.copy(source=source,supplemental=extra,pending=advanced,incomplete=incomplete,pages=paging.pages+1))))
                 }
                 is ProviderCallResult.Failed -> result
                 ProviderCallResult.Denied -> ProviderCallResult.Denied

@@ -63,8 +63,12 @@ val amsPhysicalSmoke = providers.gradleProperty("aria.amsPhysicalSmoke").orNull 
 val mbIndexBundle = providers.gradleProperty("aria.musicBrainzIndexBundle").orNull
 val mbIndexTrust = providers.gradleProperty("aria.musicBrainzIndexTrustKey").orNull
 val mbIndexRequired = providers.gradleProperty("aria.musicBrainzIndexRequired").orNull == "true"
-require((mbIndexBundle == null) == (mbIndexTrust == null)) {
-    "MusicBrainz index bundle and independent trust key must be supplied together"
+val mbIndexRemoteRequired = providers.gradleProperty("aria.musicBrainzIndexRemoteRequired").orNull == "true"
+require(mbIndexBundle == null || mbIndexTrust != null) {
+    "MusicBrainz index bundle requires an independent trust key"
+}
+require(!mbIndexRemoteRequired || mbIndexTrust != null) {
+    "Remote Aria Index build requires its independently pinned public trust key"
 }
 require(!mbIndexRequired || mbIndexBundle != null) {
     "A signed MusicBrainz index package is required for this build"
@@ -86,6 +90,13 @@ val stageMusicBrainzIndexAssets = tasks.register("stageMusicBrainzIndexAssets") 
                 "--output", output.absolutePath,
             ).inheritIO().start()
             check(process.waitFor() == 0) { "MusicBrainz signed index asset validation failed" }
+        } else if (mbIndexTrust != null) {
+            val process = ProcessBuilder(
+                "python3", rootProject.file("scripts/stage_musicbrainz_index_assets.py").absolutePath,
+                "--trusted-key", rootProject.file(mbIndexTrust).absolutePath,
+                "--output", output.absolutePath,
+            ).inheritIO().start()
+            check(process.waitFor() == 0) { "Aria Index remote trust anchor staging failed" }
         } else {
             check(output.mkdirs() || output.isDirectory)
         }

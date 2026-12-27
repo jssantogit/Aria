@@ -22,6 +22,9 @@ internal object MusicBrainzIndexAndroidRuntime {
 
     val configured: Boolean get() = configuration != null
     fun current(): Configuration? = configuration
+    fun staticStatus(reason:String,fields:Map<String,String> = emptyMap()) {
+        CatalogDecisionTrace.recordAggregate(mapOf("catalogProvider" to "musicbrainz","surface" to "GENRE","operation" to "aria_static_index","stage" to "channel","reason" to reason)+fields)
+    }
 
     fun configure(context: Context) {
         val app = context.applicationContext
@@ -31,6 +34,7 @@ internal object MusicBrainzIndexAndroidRuntime {
         val publicBytes = readMusicBrainzIndexFile(trust, "public.der", 512)
         val key = publicBytes?.let(::decodeMusicBrainzIndexTrustKey)
         configuration = key?.let { Configuration(app, it) }
+        staticStatus(if(key==null)"trust_anchor_unavailable" else "trust_anchor_ready")
     }
 
     internal class Configuration(context: Context, val pinnedKey: PublicKey) {
@@ -54,9 +58,9 @@ internal object MusicBrainzIndexAndroidRuntime {
         /** Refresh on entry after daily cooldown. Old signed generation remains authoritative on failure. */
         private data class StaticPrepared(val channel:AriaStaticChannel,val open:(String)->AriaPagedCatalogReader?,val permitted:()->Boolean)
         private fun prepareStatic(isAuthorized:()->Boolean):StaticPrepared? {
-            val credential=credentials.read()?:return null
+            val credential=credentials.read()?:run{staticStatus("reader_credential_missing");return null}
             fun permitted()=isAuthorized()&&credentials.current(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
-            if(!permitted())return null
+            if(!permitted()){staticStatus("not_authorized");return null}
             fun open(channel:AriaStaticChannel,family:String):AriaPagedCatalogReader? {
                 val p=channel.families[family]?:return null
                 val cached=synchronized(staticRoots){staticRoots[p.rootSha]}
@@ -74,7 +78,8 @@ internal object MusicBrainzIndexAndroidRuntime {
             }
             val channel=staticUpdates.prepare(android.os.SystemClock.elapsedRealtime(),credential.revision,::permitted,
                 discover={AriaIndexReleaseClient(credential.token,::permitted).staticChannelEnvelope()},
-                preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}})?:return null
+                preflight={new->new.families.keys.all{family->open(new,family)?.probeV2()==true}})?:run{staticStatus("signed_channel_unavailable");return null}
+            staticStatus("signed_channel_ready",mapOf("sequence" to channel.sequence.toString()))
             return StaticPrepared(channel,{family->open(channel,family)},::permitted)
         }
         fun prepareStaticMetadata(isAuthorized:()->Boolean):AriaStaticMetadataSession? {
@@ -91,7 +96,7 @@ internal object MusicBrainzIndexAndroidRuntime {
                 override fun isCurrent()=permitted()
                 override fun route(nativeId:String?,exactLabel:String?,kind:String):String?{
                     if(!permitted())return null
-                    val id=nativeId?.let(channel.genreRoutes::get)?:exactLabel?.let(channel.genreRoutes::get)?:return null
+                    val id=nativeId?.let(channel.genreRoutes::get)?:exactLabel?.let(channel.genreRoutes::get)?:exactLabel?.lowercase(java.util.Locale.ROOT)?.let(channel.genreRoutes::get)?:run{staticStatus("genre_route_unmapped");return null}
                     return "genre/$id/$kind"
                 }
                 override fun page(route:String,cursor:AriaPagedCursor?)=reader.page(route,cursor)

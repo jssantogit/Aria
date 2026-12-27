@@ -150,7 +150,7 @@ internal data class AmsArtistPaging(
     val incomplete: Boolean = false,
     val pages: Int = 0,
 ) {
-    val hasMore get() = pending.isNotEmpty() && pages < 40
+    val hasMore get() = pending.isNotEmpty()
 }
 
 private fun amsShelfCards(

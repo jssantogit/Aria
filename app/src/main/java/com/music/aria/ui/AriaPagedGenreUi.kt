@@ -256,6 +256,7 @@ private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<
 }
 private fun groupHasMore(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>):Boolean=
     groupModules(g,modules).any{it.next!=null}||eligibleCount(g,base,modules)>visibleLimit(g,modules,limits)
+internal fun ariaGenreRequiresFetch(eligible:Int,nextLimit:Int,hasCursor:Boolean):Boolean=hasCursor&&eligible<nextLimit
 internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
@@ -375,7 +376,8 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val members=if(current())groupModules(g,modules)else emptyList()
         val oldLimit=visibleLimit(g,modules,limits)
         val limit=ariaAdvanceVisibleLimit(oldLimit)
-        if(members.isEmpty()||members.all{it.next==null||it.bufferedCount>=limit}){
+        val eligible=eligibleCount(g,shelves,if(current())modules else emptyList())
+        if(!ariaGenreRequiresFetch(eligible,limit,members.any{it.next!=null})){
             if(eligibleCount(g,shelves,if(current())modules else emptyList())>oldLimit)
                 limits=limits+(g.key to limit)
             return
@@ -387,7 +389,9 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 var advanced=eligibleCount(g,shelves,modules)>oldLimit
                 for(old in members){
                     val cursor=old.next?:continue
-                    if(old.bufferedCount>=limit)continue
+                    // Deduplication and earlier shelves may exhaust eligible rows even
+                    // when a raw member buffer is larger than the visible limit.
+                    if(eligibleCount(g,shelves,modules)>=limit)break
                     val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
                     if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
                     val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue

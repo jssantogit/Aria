@@ -58,6 +58,23 @@ def decode_manifest(data, now, allow_aged=False):
     return entries
 
 
+def stage_remote_trust(trusted_key, destination):
+    """Remote-only APK: pin a named P-256 public key, never a private credential."""
+    trusted_key,destination=map(Path,(trusted_key,destination))
+    if destination.exists():raise ValueError("destination must be new")
+    key=read_bounded(trusted_key,512)
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    scratch=Path(tempfile.mkdtemp(prefix=".mb-trust-",dir=destination.parent))
+    try:
+        trust=scratch/"musicbrainz-index-trust";trust.mkdir()
+        path=trust/"public.der";path.write_bytes(key)
+        details=subprocess.run(["openssl","pkey","-pubin","-inform","DER","-in",str(path),"-text","-noout"],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE).stdout
+        if b"ASN1 OID: prime256v1" not in details.splitlines():raise ValueError("index trust anchor must be named P-256")
+        os.rename(scratch,destination)
+        return 0
+    finally:
+        if scratch.exists():shutil.rmtree(scratch)
+
 def stage(bundle, trusted_key, destination, now=None, *, allow_aged=False):
     bundle, trusted_key, destination = map(Path, (bundle, trusted_key, destination))
     now = int(time.time()) if now is None else now
@@ -108,9 +125,10 @@ def stage(bundle, trusted_key, destination, now=None, *, allow_aged=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--bundle", type=Path)
     parser.add_argument("--trusted-key", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--allow-aged", action="store_true", help="Reuse authenticated existing snapshot as candidate seed")
     args = parser.parse_args()
-    print("MB_INDEX_ASSETS_VERIFIED entries=" + str(stage(args.bundle, args.trusted_key, args.output, allow_aged=args.allow_aged)))
+    entries=stage(args.bundle,args.trusted_key,args.output,allow_aged=args.allow_aged) if args.bundle is not None else stage_remote_trust(args.trusted_key,args.output)
+    print("MB_INDEX_ASSETS_VERIFIED entries="+str(entries))
