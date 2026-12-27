@@ -573,10 +573,10 @@ internal class AppleMusicWebEditorialGateway(
             outcome
         }
 
-    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String):
+    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String,positiveArtworkOnly:Boolean=false):
         ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebIdentityBatch>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
-            val batch=catalog.filteredIdentityMetadata(kind,filter,requested,storefront)
+            val batch=catalog.filteredIdentityMetadata(kind,filter,requested,storefront,positiveArtworkOnly)
             validateItems(batch.rows.map { it.item },storefront,setOf(kind))
             AppleMusicWebOutcome.Complete(batch)
         }

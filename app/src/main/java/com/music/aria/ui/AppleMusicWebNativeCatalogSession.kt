@@ -1406,7 +1406,7 @@ internal class AppleMusicWebNativeCatalogSession(
         val linked=mutableMapOf<String,MutableSet<String>>()
         for(codes in inputs.values.flatMap{it.barcodes}.distinct().chunked(8)){
             if(!signedCurrent())return@admitted ProviderCallResult.Stale
-            when(val result=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br")){
+            when(val result=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br",positiveArtworkOnly=true)){
                 ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
                 ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
                 is ProviderCallResult.Failed->if((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted result

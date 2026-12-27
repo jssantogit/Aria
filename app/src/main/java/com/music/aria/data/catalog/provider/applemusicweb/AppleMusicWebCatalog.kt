@@ -1124,9 +1124,11 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
 
     /** Official UPC and equivalent filters return requested -> provider ID associations.
      * Preserve the association, never guess by response ordering or silently merge editions. */
-    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String): AppleMusicWebIdentityBatch {
+    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String,
+        positiveArtworkOnly:Boolean=false): AppleMusicWebIdentityBatch {
         require(kind in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM))
         require(filter=="equivalents" || (filter=="upc" && kind==AppleMusicWebKind.ALBUM))
+        require(!positiveArtworkOnly||filter=="upc"&&kind==AppleMusicWebKind.ALBUM)
         require(requested.size in 1..8 && requested.distinct().size==requested.size)
         if (filter=="upc") {
             require(requested.all { appleMusicWebGtin(it)!=null } && requested.map(::appleMusicWebGtin).distinct().size==requested.size)
@@ -1168,6 +1170,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val links=linkedMapOf<String,List<String>>()
         var partial=!body.str("next").isNullOrBlank() || mapping==null
         val byId=rows.associateBy { it.item.id }
+        val rawLinked=hashSetOf<String>()
         for (key in requested) {
             val entries=mappedKeys[key] ?: continue
             val ids=entries.map { value ->
@@ -1177,18 +1180,25 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 if (entry.str("type")!=kind.apiType ||
                     (entry.str("href")?.let { it!="$path/$id" }==true))
                     throw AppleMusicWebProtocolException("Wrong filter link type or storefront")
-                val row=byId[id]
-                if (row==null) partial=true
-                else if (filter=="upc" && appleMusicWebGtin(row.item.upc)!=appleMusicWebGtin(key))
-                    throw AppleMusicWebProtocolException("UPC mismatch in linked album")
+                rawLinked.add(id)
                 id
             }
             if (ids.distinct().size!=ids.size) throw AppleMusicWebProtocolException("Duplicate filter link")
-            links[key]=ids
+            links[key]=ids.filter{id->
+                val row=byId[id]
+                if(row==null){partial=true;!positiveArtworkOnly}
+                else if(filter=="upc"&&appleMusicWebGtin(row.item.upc)!=appleMusicWebGtin(key)){
+                    // A single bad code must not poison unrelated positive
+                    // artwork nominations. Keep strict identity import as
+                    // default, and never retain the mismatched link.
+                    if(!positiveArtworkOnly)throw AppleMusicWebProtocolException("UPC mismatch in linked album")
+                    partial=true;false
+                }else true
+            }
         }
-        if (rows.any { row -> links.values.none { row.item.id in it } })
-            throw AppleMusicWebProtocolException("Unlinked metadata returned")
-        return AppleMusicWebIdentityBatch(rows,links,partial)
+        if(rows.any{it.item.id !in rawLinked})throw AppleMusicWebProtocolException("Unlinked metadata returned")
+        val admitted=if(positiveArtworkOnly)rows.filter{row->links.values.any{row.item.id in it}}else rows
+        return AppleMusicWebIdentityBatch(admitted,links,partial)
     }
 
     /** Full direct native credit evidence for exact known IDs; partial credits remain unknown. */

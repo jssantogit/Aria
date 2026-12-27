@@ -564,4 +564,24 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertFalse(page.shelves.single().items.any{it.videoId!=null})
     }
 
+    @Test fun artworkUpcRetainsOnlyIndependentlyVerifiedPositiveLinks():Unit=runBlocking{
+        val g=gate(editorial)
+        val first="00036000291452";val second="00012345678905"
+        val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,_->
+            assertEquals("/v1/catalog/br/albums",path)
+            """{"data":[
+                {"id":"123","type":"albums","attributes":{"name":"Verified","artistName":"Artist","upc":"036000291452"}},
+                {"id":"456","type":"albums","attributes":{"name":"Conflicting","artistName":"Artist","upc":"036000291452"}}],
+                "meta":{"filters":{"upc":{"$first":[{"id":"123","type":"albums","href":"/v1/catalog/br/albums/123"}],
+                "$second":[{"id":"456","type":"albums","href":"/v1/catalog/br/albums/456"}]}}}}"""
+        }),g)
+        val strict=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(first,second),"br")
+        assertTrue(strict is ProviderCallResult.Failed)
+        val positive=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(first,second),"br",positiveArtworkOnly=true)
+        val batch=((positive as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("123"),batch.rows.map{it.item.id})
+        assertEquals(listOf("123"),batch.requestedLinks[first])
+        assertEquals(emptyList<String>(),batch.requestedLinks[second])
+        assertTrue(batch.truncated)
+    }
 }

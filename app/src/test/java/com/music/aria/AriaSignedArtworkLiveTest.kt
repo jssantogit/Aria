@@ -116,6 +116,7 @@ class AriaSignedArtworkLiveTest {
                     else->error("UPC provider access not current")
                 }
             }
+            // Positive-only artwork mode must salvage valid links, never accept mismatched UPC.
             val direct=native.signedAlbumArtworkBatch(editions,index::isCurrent)
             assertTrue("signed GTIN batch failed: "+genre,direct is ProviderCallResult.Success)
             val directArt=(direct as ProviderCallResult.Success).value
