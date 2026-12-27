@@ -79,6 +79,23 @@ class AppleMusicWebDiscographyPagingTest {
         assertEquals("$root/view/full-albums?offset=7",artist.nextCursors[AppleMusicWebArtistShelf.STUDIO_ALBUMS])
     }
 
+    @Test fun artistSimilarArtistsRetainAndAdvanceNativeCursor() = runBlocking {
+        val root="/v1/catalog/br/artists/42"
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,args->
+            when{
+                path==root->"""{"data":[{"id":"42","type":"artists","attributes":{"name":"Group"},"views":{"similar-artists":{"data":[{"id":"31","type":"artists","attributes":{"name":"First"}}],"next":"$root/view/similar-artists?offset=7&limit=20"}}}]}"""
+                path=="$root/view/similar-artists"&&args["offset"]=="7"->"""{"data":[{"id":"32","type":"artists","attributes":{"name":"Second"}}]}"""
+                else->error("unexpected request")
+            }
+        })
+        val artist=catalog.artist("42","br")
+        val cursor=artist.nextCursors[AppleMusicWebArtistShelf.SIMILAR_ARTISTS]
+        assertNotNull(cursor)
+        val next=catalog.artistCollection("42","br",AppleMusicWebArtistShelf.SIMILAR_ARTISTS,continuation=cursor)
+        assertEquals(listOf("32"),next.items.map{it.id})
+        assertFalse(next.hasMore)
+    }
+
     @Test fun albumTracksFollowOnlyItsOwnRelationshipCursor() = runBlocking {
         val requests = mutableListOf<String>()
         val transport = AppleMusicWebTransport { capability, path, args ->

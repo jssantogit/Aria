@@ -28,6 +28,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                     val optional=if(full) ""","similar-artists":{"data":[{"id":"22","type":"artists"}]}""" else ""
                     """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"albums","attributes":{"name":"Album"}}]}$optional}}]}"""
                 }
+                "/v1/catalog/br/artists/11/view/full-albums" -> """{"data":[{"id":"33","type":"albums","attributes":{"name":"Album"}}]}"""
                 "/v1/catalog/br/artists/11/view/similar-artists" -> """{"data":[]}"""
                 else -> error("Unexpected path $path")
             }

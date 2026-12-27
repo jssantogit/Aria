@@ -837,7 +837,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             val initial = try {
                 artistShelfItems(block, sf, shelf)
             } catch (malformed: AppleMusicWebProtocolException) {
-                if (!editorialOnly && !primary) throw malformed
+                if (!editorialOnly) throw malformed
                 // Discard the entire malformed expanded view. A separate,
                 // same-artist/same-storefront native view can replace it only
                 // after its own strict type, ID, envelope and cursor checks.
@@ -881,7 +881,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 } catch (cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
                 catch (_:java.io.IOException){null}
                 catch (_:AppleMusicWebProtocolException){null}
-                if(direct!=null&&(direct.items.isNotEmpty()||direct.nextCursor!=null||initial.items.isEmpty())){
+                if(direct!=null&&(direct.items.isNotEmpty()||direct.nextCursor!=null||(initial.items.isEmpty()&&initial.unresolved.isEmpty()))){
                     cursors.remove(shelf)
                     direct.nextCursor?.let{cursors[shelf]=it}
                     if(direct.unresolvedReferences>0)unresolved[shelf]=direct.unresolvedReferences else unresolved.remove(shelf)
