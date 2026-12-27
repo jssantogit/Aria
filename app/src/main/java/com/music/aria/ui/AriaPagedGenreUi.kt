@@ -207,7 +207,8 @@ internal fun ariaNativeGenreItem(kind:String,value:JsonObject):AriaNativeGenreIt
 }
 internal data class AriaPagedGenreModule(
     val route:String,val kind:String,val rows:List<CanonicalCatalogSearchRow>,val next:AriaPagedCursor?,val total:Int,
-    val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList()
+    val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList(),
+    val authorialEvidence:Map<String,AriaAuthorialEvidence> = emptyMap(),
 ){
     val bufferedCount get()=rows.size+nativeRows.size
     // Immutable page buffer: build card objects and exact lookup indexes once,
@@ -237,7 +238,9 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
     val merged=existing?.rows.orEmpty()+rows
     if(rows.map{it.musicBrainzId}.distinct().size!=rows.size||rows.any{it.musicBrainzId in existing?.canonicalIds.orEmpty()}||merged.size>page.total)return null
     if(page.next==null&&merged.size!=page.total)return null
-    return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE)
+    val proofs=page.rows.zip(rows).mapNotNull{(raw,row)->ariaAuthorialEvidence(kind,raw)?.let{row.musicBrainzId to it}}.toMap()
+    return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,
+        authorialEvidence=existing?.authorialEvidence.orEmpty()+proofs)
 }
 /** Editorial shelf labels do not carry the provider brand. Item titles are
  * never rewritten, and the original source role remains available for actions. */
@@ -309,8 +312,13 @@ private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:
     // Index projections together are one family. Later multi-provider landings
     // will supply their distinct verified owners to the same pure composer.
     fun actionable(items:List<ShelfItem>)=items.filter{!it.browseId.isNullOrBlank()||!it.videoId.isNullOrBlank()}
-    val sources=sourceShelves(g,base).map{
-        AriaSectionContribution("native-landing",AriaContributionChannel.LIVE,actionable(it.items))
+    val sources=sourceShelves(g,base).flatMap{
+        val cards=actionable(it.items)
+        val authorial=cards.filter{card->card.browseId.orEmpty().startsWith(ARIA_AUTHORIAL_PLAYLIST_PREFIX)}
+        listOf(
+            AriaSectionContribution("native-landing",AriaContributionChannel.LIVE,cards-authorial.toSet()),
+            AriaSectionContribution("aria-editorial",AriaContributionChannel.INDEX,authorial),
+        )
     }+groupModules(g,modules).map{
         AriaSectionContribution("signed-index",AriaContributionChannel.INDEX,actionable(moduleCards(it)))
     }
@@ -518,7 +526,20 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         }
         val shelves=(base.state as? UiState.Success)?.data
         if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits,visiblePrefix)))else base
-        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty(),modules,limits,visiblePrefix)))
+        val own=authorialPlaylists().takeIf{it.isNotEmpty()}?.let{
+            HomeShelf("Playlists",it.map{playlist->playlist.card},catalogRole=CatalogShelfRole.GENRE_PLAYLISTS)
+        }
+        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty()+listOfNotNull(own),modules,limits,visiblePrefix)))
+    }
+    private fun authorialPlaylists():List<AriaAuthorialPlaylist>{
+        if(tag==null||tag==ARIA_GLOBAL_CATALOG_TAG||!current())return emptyList()
+        return ariaGenreAuthorialPlaylists(canonicalMusicBrainzGenreLabel(tag)?:tag,modules)
+    }
+    fun openAuthorial(card:ShelfItem,visibleTag:String):AriaAuthorialPlaylistHandle?{
+        if(tag!=visibleTag||!current())return null
+        val owner=session?:return null
+        val chosen=authorialPlaylists().singleOrNull{it.card==card}?:return null
+        return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner}
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()

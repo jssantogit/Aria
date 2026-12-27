@@ -988,6 +988,10 @@ private fun AriaApp(
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
     var showAllLocalRecentAdditions by mainVisibility.showAllLocalRecentAdditions
     var detailActiveShelf by remember { mutableStateOf<HomeShelf?>(null) }
+    var authorialOpened by remember { mutableStateOf<Pair<Int,com.music.aria.ui.AriaAuthorialPlaylistHandle>?>(null) }
+    val authorialDetail=authorialOpened?.takeIf{it.first==selectedTab&&it.second.current()}?.second
+    LaunchedEffect(selectedTab){if(authorialOpened?.first!=selectedTab)authorialOpened=null}
+
     var librarySortMenuOpen by mainVisibility.librarySortMenuOpen
     var showLyricsSources by mainVisibility.showLyricsSources
     var showAppLanguage by mainVisibility.showAppLanguage
@@ -1648,7 +1652,8 @@ private fun AriaApp(
     val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
     val homeFocusShelf=homeFocus.shelf(homeFocusRole,homeBaseWithChart)
     val homeLiveShelf=homeFocus.shelf(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf))
-    val homeHistoryBase=homeBaseWithChart+listOfNotNull(homeFocusShelf,homeLiveShelf)
+    val homeAuthorialShelf=homeFocus.authorialShelf()
+    val homeHistoryBase=homeBaseWithChart+listOfNotNull(homeAuthorialShelf,homeFocusShelf,homeLiveShelf)
     val homeHistoryShelf=homeHistory.shelf(homeHistoryBase)
     androidx.compose.runtime.SideEffect{
         homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf)
@@ -2742,7 +2747,8 @@ private fun AriaApp(
      */
     val onShelfLongPress: (ShelfItem) -> Unit = { item ->
         val song = shelfSong(item)
-        if(item.browseId.orEmpty().matches(Regex("apple_music_web:[a-z]{2}:station:ra\\..+"))) Unit
+        if(item.browseId.orEmpty().matches(Regex("apple_music_web:[a-z]{2}:station:ra\\..+"))||
+            item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)) Unit
         else if (song != null) openSongMenu(song) else onBrowseLongPress(item)
     }
 
@@ -3113,6 +3119,18 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
+            val handle=when(selectedTab){
+                TAB_HOME->if((latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{item in it.items})
+                    homeFocus.openAuthorial(item)else null
+                TAB_EXPLORE->latestCatalogGenreTag.value?.let{tag->
+                    if((latestCatalogGenre.value as? UiState.Success)?.data.orEmpty().any{item in it.items})
+                        pagedGenre.openAuthorial(item,tag)else null}
+                else->null
+            }
+            if(handle!=null&&handle.current()){detailActiveShelf=null;authorialOpened=selectedTab to handle}
+            return@click
+        }
         if(shelfRole==homeChartRole){
             if(selectedTab==TAB_HOME&&chartProvider==catalogAms&&homeChartShelf?.items?.contains(item)==true&&
                 viewModel.amsCountryCharts.containsAlbum("br",item)){
@@ -4397,6 +4415,9 @@ private fun AriaApp(
 
         }
         routeBackHandlers()
+        BackHandler(enabled = authorialDetail!=null && communityMetadataRecording==null && !showSettings && !showReplay && !showSources) {
+            authorialOpened=null
+        }
         BackHandler(enabled = ariaContribution.detail!=null && !showSettings && !showReplay && !showSources) {
             if(detailActiveShelf!=null)detailActiveShelf=null else viewModel.ariaContributionUi.backDetail()
         }
@@ -4462,6 +4483,7 @@ private fun AriaApp(
                 // overlays that detail; Back restores the artist intact.
                 communityMetadataRecording != null -> "community_recording:" + communityMetadataRecording!!.musicBrainzId
                 openedPublicPlaylist != null -> "public_playlist:" + openedPublicPlaylist!!.mbid
+                authorialDetail!=null -> "aria-authorial:"+authorialDetail.playlist.id
                 ariaContribution.detail!=null -> "aria-native-detail:"+ariaContribution.detail.key
                 detail != null -> detail.browseId
                 // Exactly like MusicBrainz's native DetailPage, route by
@@ -5077,6 +5099,14 @@ private fun AriaApp(
                             onEditSignatureApi = { editingSignatureApi = true },
                             contentPadding = listPadding,
                         )
+                    } else if(key.startsWith("aria-authorial:")){
+                        authorialDetail?.takeIf{"aria-authorial:"+it.playlist.id==key}?.let { handle ->
+                            com.music.aria.ui.screens.AriaAuthorialPlaylistHost(handle,pageDetailListState,listPadding){ row ->
+                                fun admitted()=handle.contains(row)&&authorialOpened?.second===handle&&
+                                    selectedTab==authorialOpened?.first&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
+                                if(admitted()&&!tryMusicBrainzShelfPlayback(row,::admitted))communityMetadataRecording=row
+                            }
+                        }
                     } else if(key.startsWith("aria-native-detail:")){
                         ariaContribution.detail?.takeIf{"aria-native-detail:"+it.key==key}?.let{
                             com.music.aria.ui.screens.AriaContributionDetailHost(
@@ -5788,6 +5818,10 @@ private fun AriaApp(
                                 )
                             },
                             onShelfItemClick = pagedTap@{ item, shelf ->
+                                if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
+                                    onCanonicalShelfClick(item,shelf.title,canonicalEditorialPlaybackSource(explore=true),shelf.catalogRole)
+                                    return@pagedTap
+                                }
                                 if (shelf.moreBrowseId.orEmpty().startsWith(com.music.aria.ui.ARIA_PAGED_MODULE_PREFIX)) {
                                     val nativeIndex = pagedGenre.native(item, visibleGenre.tag)
                                     if (nativeIndex != null && selectedTab==TAB_EXPLORE && latestCatalogGenreTag.value==visibleGenre.tag) {
@@ -6819,6 +6853,7 @@ private fun AriaApp(
                         // and Discogs, regardless of which state owns the page.
                         visualDetail != null && detailActiveShelf != null ->
                             detailActiveShelf?.title.orEmpty()
+                        pageRouteKey.startsWith("aria-authorial:") -> authorialDetail?.playlist?.title.orEmpty()
                         pageRouteKey.startsWith("aria-native-detail:") ->
                             detailActiveShelf?.title ?: ariaContribution.detail?.title.orEmpty()
                         detail != null -> detail.title
@@ -6937,6 +6972,7 @@ private fun AriaApp(
                         showReplay -> ({ showReplay = false })
                         toolbarOwner == NativeTopBarRouteOwner.PUBLIC_PLAYLIST -> ({ openedPublicPlaylist = null })
                         detailActiveShelf != null -> ({ detailActiveShelf = null })
+                        pageRouteKey.startsWith("aria-authorial:") -> ({ authorialOpened=null })
                         pageRouteKey.startsWith("aria-native-detail:") -> ({
                             detailActiveShelf=null;viewModel.ariaContributionUi.backDetail();Unit
                         })

@@ -1,0 +1,63 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
+import com.music.aria.data.model.*
+import com.music.aria.ui.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class AriaAuthorialPlaylistTest {
+    private fun row(n:Int,evidence:String="direct_recording_membership",credit:String="Artist ${n%10}",votes:Int=2)=buildJsonObject{
+        putJsonObject("identity"){put("namespace","musicbrainz_recording");put("id",UUID(0,n.toLong()).toString())}
+        put("title","Recording $n");put("credit",credit);put("duration_ms",120000)
+        put("evidence",evidence);put("direct_votes",votes)
+        if(evidence.startsWith("inferred_from_")){
+            put("artist_votes",3);put("inferred_artist_mbid",UUID(1,n.toLong()).toString())
+        }
+    }
+    private fun module(kind:String,rows:List<JsonObject>)=appendAriaPagedModule(null,"genre/exact/$kind",kind,
+        AriaPagedCatalogPage(rows,rows.size,null))!!
+
+    @Test fun ownGenrePlaylistsUseOnlyAdmittedSignedIdentityAndDoNotRepeatPanorama(){
+        val direct=(1..28).map{row(it)}
+        val inferred=(29..34).map{row(it,"inferred_from_artist_genre")}
+        val unsupported=row(35,"direct_recording_membership",votes=0)
+        val tracks=module("tracks",direct+inferred+unsupported)
+        assertNull(tracks.authorialEvidence[UUID(0,35).toString()])
+        val context=module("related_releases",(1..48).map{row(it,"official_tagged_release_context")})
+        val playlists=ariaGenreAuthorialPlaylists("Example",listOf(tracks,context))
+        assertEquals(listOf(AriaAuthorialRecipe.PANORAMA,AriaAuthorialRecipe.DISCOVERY),playlists.map{it.recipe})
+        val panorama=playlists.first()
+        val discovery=playlists.last()
+        assertTrue(panorama.members.size>=20)
+        assertTrue(panorama.members.map{it.musicBrainzId}.toSet().intersect(discovery.members.map{it.musicBrainzId}.toSet()).isEmpty())
+        assertTrue(panorama.card.browseId!!.startsWith(ARIA_AUTHORIAL_PLAYLIST_PREFIX))
+        assertEquals("Playlist do Aria",panorama.card.subtitle)
+        assertNull(panorama.card.thumbnailUrl)
+        assertEquals(BrowseType.PLAYLIST,panorama.page().type)
+        assertEquals(emptyList<Song>(),(panorama.page().songs as UiState.Success).data)
+        // Same signed route = same playlist ID in Home and Explore, even when
+        // the later catalog has a different member revision.
+        val home=ariaGenreAuthorialPlaylists("Example",listOf(tracks)).single()
+        assertEquals(panorama.id,home.id)
+        val later=ariaGenreAuthorialPlaylists("Example",listOf(module("tracks",direct))).single()
+        assertEquals(panorama.id,later.id)
+        assertNotEquals(panorama.revision,later.revision)
+        var current=true
+        val handle=AriaAuthorialPlaylistHandle(panorama){current}
+        assertTrue(handle.contains(panorama.members.first()))
+        current=false
+        assertFalse(handle.contains(panorama.members.first()))
+    }
+    @Test fun sparseOrContextOnlyDoesNotManufactureGenrePanorama(){
+        val sparse=module("tracks",(1..4).map{row(it)})
+        assertTrue(ariaGenreAuthorialPlaylists("Example",listOf(sparse)).isEmpty())
+        val unproven=module("tracks",(1..20).map{row(it,"official_tagged_release_context")})
+        assertTrue(ariaGenreAuthorialPlaylists("Example",listOf(unproven)).isEmpty())
+        assertNull(ariaAuthorialEvidence("tracks",row(1,"inferred_from_artist_genre").let{
+            buildJsonObject{it.forEach{(k,v)->if(k!="inferred_artist_mbid")put(k,v)}}
+        }))
+    }
+}

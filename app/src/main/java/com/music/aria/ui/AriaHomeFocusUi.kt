@@ -89,6 +89,18 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
         val title=if(role==CatalogShelfRole.HOME_FOCUS)"Gênero em foco: ${style.title}" else "Ao vivo: ${style.title}"
         return visible.takeIf{it.isNotEmpty()}?.let{HomeShelf(title,it,catalogRole=role)}
     }
+    private fun authorialPlaylists():List<AriaAuthorialPlaylist>{
+        if(!current())return emptyList()
+        val module=modules[CatalogShelfRole.HOME_FOCUS]?.typed?:return emptyList()
+        return ariaGenreAuthorialPlaylists(style.title,listOf(module))
+    }
+    fun authorialShelf():HomeShelf?=authorialPlaylists().takeIf{it.isNotEmpty()}?.let{
+        HomeShelf("Playlists",it.map{playlist->playlist.card},catalogRole=CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS)
+    }
+    fun openAuthorial(card:ShelfItem):AriaAuthorialPlaylistHandle?{
+        val selected=authorialPlaylists().singleOrNull{it.card==card}?:return null
+        return AriaAuthorialPlaylistHandle(selected){current()}
+    }
     fun commitVisible(shelf:HomeShelf?){
         val role=shelf?.catalogRole?:return
         if(current()&&role in modules)prefixes[role]=shelf.items.mapNotNull{it.browseId}

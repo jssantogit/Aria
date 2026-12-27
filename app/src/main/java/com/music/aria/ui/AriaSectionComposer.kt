@@ -26,7 +26,7 @@ internal object AriaSectionComposer {
     )
 
     fun preferredChannel(section: String): AriaContributionChannel = when (section) {
-        "artists", "albums", "singles", "compilations", "live", "remixes", "reissues" ->
+        "artists", "albums", "singles", "essentials", "playlists", "compilations", "live", "remixes", "reissues" ->
             AriaContributionChannel.INDEX
         else -> AriaContributionChannel.LIVE
     }
