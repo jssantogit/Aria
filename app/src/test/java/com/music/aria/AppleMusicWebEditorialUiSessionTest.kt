@@ -256,6 +256,20 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.state.value.paging[null]!!.hasMore)
     }
 
+    @Test fun homeEssentialsRequiresOfficialCuratorAndOneExactAlbumRoom(){
+        val curator=AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val ref=room.copy(curatorId=curator.id,title="Álbuns essenciais")
+        val page=roomPage(ref,(10..16).map{album.copy(id=it.toString())})
+        val verified=projectAmsHomeEssentialRoom(curator,"metal",page)!!
+        assertEquals("Álbuns essenciais",verified.title)
+        assertEquals(CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,verified.catalogRole)
+        assertEquals(7,verified.items.size)
+        assertEquals(1,amsHomeOptionalProjection(emptyList(),verified).size)
+        assertNull(projectAmsHomeEssentialRoom(curator,"rock",page))
+        assertNull(projectAmsHomeEssentialRoom(curator,"metal",page.copy(room=ref.copy(title="Lançamentos"))))
+        assertNull(projectAmsHomeEssentialRoom(curator.copy(id="12"),"metal",page))
+    }
+
     @Test fun coldHomePublishesBeforeSlowRoomsAndRetainsQueuedPaging():Unit=runBlocking {
         val g=gate()
         val released=CompletableDeferred<Unit>()

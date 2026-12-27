@@ -51,6 +51,7 @@ internal sealed interface AmsEditorialRequest {
         val curator: AppleMusicWebCuratorRef? = null,
         val tag: String? = null,
         val resourceKind: AppleMusicWebKind = AppleMusicWebKind.ALBUM,
+        val homeEssentials:Boolean=false,
     ) : AmsEditorialRequest
     data class MixedRoom(val position:AppleMusicWebRoomContinuation,val curator:AppleMusicWebCuratorRef,val tag:String):AmsEditorialRequest
     data class SearchGenre(val tag:String,val nativeId:String?,val label:String,val market:String,
@@ -59,8 +60,10 @@ internal sealed interface AmsEditorialRequest {
 }
 
 /** Every verified Home room owns its native semantic continuation. */
-private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
-    when ((this as? AmsEditorialRequest.Room)?.homeKind) {
+private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? {
+    val r=this as? AmsEditorialRequest.Room?:return null
+    if(r.homeEssentials)return CatalogShelfRole.HOME_ESSENTIAL_ALBUMS
+    return when (r.homeKind) {
         AppleMusicWebHomeShelf.RECENT_RELEASES -> CatalogShelfRole.HOME_RELEASES
         AppleMusicWebHomeShelf.NEW_THIS_WEEK -> CatalogShelfRole.HOME_NEW_THIS_WEEK
         AppleMusicWebHomeShelf.TRENDING_SONGS -> CatalogShelfRole.HOME_TRENDING_SONGS
@@ -73,6 +76,7 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
         AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> CatalogShelfRole.HOME_STATIONS
         else -> null
     }
+}
 
 /** Only exact curator room requests may target a genre module.
  * Whole-curator refresh remains a separate supplemental request. */
@@ -85,7 +89,7 @@ private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
         else->null
     }
     val request = this as? AmsEditorialRequest.Room ?: return null
-    if (request.homeKind != null || request.curator == null || request.tag == null) return null
+    if (request.homeKind != null || request.homeEssentials || request.curator == null || request.tag == null) return null
     val extra = amsCuratorExtraShelf(request.position.room)
     return if (extra != null) amsGenreModuleRole(extra.heading)
         else if (request.resourceKind == AppleMusicWebKind.PLAYLIST) CatalogShelfRole.GENRE_PLAYLISTS
@@ -166,6 +170,7 @@ private val amsHomeRoleByHeading = linkedMapOf(
         "Em breve" to CatalogShelfRole.HOME_COMING_SOON,
         "DJ mixes" to CatalogShelfRole.HOME_DJ_MIXES,
         "Estações de rádio" to CatalogShelfRole.HOME_STATIONS,
+        "Álbuns essenciais" to CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,
     )
 
 /** The source role, exact market and native resource kind must survive both
@@ -178,7 +183,7 @@ internal fun amsHomeContinuationCardAdmitted(heading:String,role:CatalogShelfRol
     return when(semantic){
         CatalogShelfRole.HOME_TRENDING_SONGS,CatalogShelfRole.HOME_BEST_NEW_SONGS->
             amsSongStorefront(card.browseId)=="br"&&com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
-        CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON,CatalogShelfRole.HOME_DJ_MIXES->
+        CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON,CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.ALBUM
         CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_CITY_CHARTS,CatalogShelfRole.HOME_ON_TOUR->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.PLAYLIST
@@ -204,7 +209,7 @@ internal fun amsHomeWithTrendingContinuation(
         // Never append its contents arbitrarily to the first ambiguous room.
         if (matches.size > 1) continue
         val index = matches.singleOrNull() ?: -1
-        if(index<0&&role in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS)){
+        if(index<0&&role in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)){
             result=amsHomeOptionalProjection(result,HomeShelf(heading,extra,catalogRole=role))
             seen+=result.flatMap{it.items}.mapNotNull{it.browseId}
             continue

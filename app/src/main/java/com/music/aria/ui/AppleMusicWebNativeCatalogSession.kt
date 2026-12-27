@@ -941,7 +941,7 @@ internal fun projectAppleMusicWebHomeRoom(
  * same destination, never a fabricated episode or a duplicate rail. */
 internal fun amsHomeOptionalProjection(initial:List<HomeShelf>,candidate:HomeShelf):List<HomeShelf>{
     val role=candidate.catalogRole
-    if(role !in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS))return initial
+    if(role !in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS))return initial
     val existing=initial.indexOfFirst{it.catalogRole==role}
     val seen=initial.flatMap{it.items}.mapNotNull{it.browseId}.toSet()
     val valid=candidate.items.filter{amsHomeContinuationCardAdmitted(candidate.title,role,it)}.distinctBy{it.browseId}
@@ -953,6 +953,23 @@ internal fun amsHomeOptionalProjection(initial:List<HomeShelf>,candidate:HomeShe
     val minimum=if(role==CatalogShelfRole.HOME_STATIONS)3 else 6
     if(fresh.size<minimum||fresh.size*5<valid.size*3)return initial
     return initial+candidate.copy(items=fresh)
+}
+
+/** Rotate independently of personal history and resolve just one public
+ * curator whose actual current essential-album room can be authenticated. */
+internal fun amsHomeEssentialTag(day:java.time.LocalDate):String{
+    val tags=listOf("k-pop","rock","jazz","metal","electronic","pop")
+    val week=day.minusDays((day.dayOfWeek.value-1).toLong())
+    return tags[Math.floorMod(Math.floorDiv(week.toEpochDay(),7L),tags.size.toLong()).toInt()]
+}
+internal fun amsHomeEssentialRoom(curator:AppleMusicWebCuratorRef,tag:String,room:AppleMusicWebRoomRef):Boolean =
+    appleMusicWebPublicCuratorReference(room.storefront,tag)==curator.id&&
+        appleMusicWebCuratorMatches(curator,room.storefront,tag)&&room.curatorId==curator.id&&room.genreId==null&&
+        amsCuratorExtraShelf(room)?.let{it.kind==AppleMusicWebKind.ALBUM&&it.heading=="Álbuns essenciais"}==true
+internal fun projectAmsHomeEssentialRoom(curator:AppleMusicWebCuratorRef,tag:String,page:AppleMusicWebRoomPage):HomeShelf?{
+    if(!amsHomeEssentialRoom(curator,tag,page.room))return null
+    return projectAmsCuratorExtraRoom(curator,tag,page)?.takeIf{it.catalogRole==CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS}
+        ?.copy(title="Álbuns essenciais",catalogRole=CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)
 }
 
 /** Nominate only exact linked artists from cards admitted on this Home.
@@ -3501,6 +3518,52 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
                 if(shelves.isNotEmpty())onProgress(AmsEditorialPage(shelves.toList(),continuations.toList()))
             }
+            // One optional verified curator, no genre fan-out and no release
+            // room prefetch. A missing or ambiguous essential room is omitted.
+            val essentialTag=amsHomeEssentialTag(java.time.LocalDate.now())
+            val curatorId=appleMusicWebPublicCuratorReference(storefront,essentialTag)
+            if(curatorId!=null){
+                val read=gateway.appleCurator(curatorId,storefront)
+                val curator=when(read){
+                    ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed->{
+                        if((read.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted read
+                        null
+                    }
+                    is ProviderCallResult.Success->(read.value.outcome as? AppleMusicWebOutcome.Complete)?.value
+                }
+                val essentialRoom=curator?.let{value->value.rooms.filter{amsHomeEssentialRoom(value.identity,essentialTag,it)}
+                    .distinctBy{it.id}.singleOrNull()}
+                if(curator!=null&&essentialRoom!=null){
+                    when(val readRoom=gateway.roomContents(essentialRoom,AppleMusicWebKind.ALBUM,limit=20)){
+                        ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                        ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                        is ProviderCallResult.Failed->if((readRoom.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted readRoom
+                        is ProviderCallResult.Success->{
+                            val outcome=readRoom.value.outcome
+                            val page=when(outcome){
+                                is AppleMusicWebOutcome.Complete->outcome.value
+                                is AppleMusicWebOutcome.Partial->outcome.value
+                                else->null
+                            }
+                            if(page!=null){
+                                val projected=projectAmsHomeEssentialRoom(curator.identity,essentialTag,page)
+                                projected?.let{candidate->
+                                    val updated=amsHomeOptionalProjection(shelves,candidate)
+                                    if(updated!=shelves){shelves.clear();shelves.addAll(updated);seen+=shelves.flatMap{it.items}.mapNotNull{it.browseId}}
+                                }
+                                page.nextCursor?.let{cursor->
+                                    continuations+=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(essentialRoom,cursor),
+                                        curator=curator.identity,tag=essentialTag,resourceKind=AppleMusicWebKind.ALBUM,homeEssentials=true)
+                                    if(incomplete==null)incomplete=AppleMusicWebCompleteness.PAGE_LIMIT
+                                }
+                                if(shelves.isNotEmpty())onProgress(AmsEditorialPage(shelves.toList(),continuations.toList()))
+                            }
+                        }
+                    }
+                }
+            }
             var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
             homeArtistAudit?.invoke("stage=room_links|count=${artistIds.size}")
             if (artistIds.size < 8) {
@@ -3640,7 +3703,8 @@ internal class AppleMusicWebNativeCatalogSession(
         val curator = request.curator
         val homeKind = request.homeKind
         val resourceKind = request.resourceKind
-        val valid = if (homeKind != null) curator == null && tag == null &&
+        val valid = if(request.homeEssentials)homeKind==null&&curator!=null&&tag!=null&&resourceKind==AppleMusicWebKind.ALBUM&&amsHomeEssentialRoom(curator,tag,room)
+        else if (homeKind != null) curator == null && tag == null &&
             resolveAppleMusicWebHomeRoom(listOf(room),market,homeKind) == room &&
             homeKind.kind == resourceKind
         else tag != null && curator != null && appleMusicWebGenreSupported(tag) &&
@@ -3665,7 +3729,9 @@ internal class AppleMusicWebNativeCatalogSession(
                     val next = page.nextCursor
                     if (page.room != room || page.kind != resourceKind || (next != null && next in visited))
                         return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid editorial page or cyclic cursor"))
-                    val shelf = if (homeKind != null)
+                    val shelf = if(request.homeEssentials)
+                        projectAmsHomeEssentialRoom(requireNotNull(curator),requireNotNull(tag),page)
+                    else if (homeKind != null)
                         projectAppleMusicWebHomeRoom(room,page,market,homeKind)
                     else if (amsCuratorExtraShelf(room) != null)
                         projectAmsCuratorExtraRoom(requireNotNull(curator),requireNotNull(tag),page)
