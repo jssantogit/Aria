@@ -1625,8 +1625,11 @@ private fun AriaApp(
             weeklyArtistShelf, canonicalHomePaging,
             appleHomeVerifiedPool, appleHomeRevealedCount, discogsHomePaging, amsHomePaging, canonicalFeedDate,
         )
+    val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
+    val homeHistoryShelf=homeHistory.shelf(canonicalHomeDisplayShelves)
+    androidx.compose.runtime.SideEffect{homeHistory.commitVisible(homeHistoryShelf)}
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
-        canonicalHomeDisplayShelves, canonicalHomeEditorialSelection,
+        canonicalHomeDisplayShelves+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
     )
     /** Refresh only the preferred authorized editorial provider; retry
      * fallback is decided by the same ordered policy after an empty result. */
@@ -3085,6 +3088,12 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(shelfRole==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY){
+            if(selectedTab==TAB_HOME&&(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{
+                it.catalogRole==shelfRole&&item in it.items
+            })homeHistory.row(item)?.let(viewModel::openCanonicalNativeDetail)
+            return@click
+        }
         com.music.aria.ui.parseCanonicalAppleChartRoute(item.browseId,chartProvider,true)?.let { territory ->
             if (chartAuthorized) {
                 chartNavigation.openAlbums(territory)
@@ -5612,6 +5621,17 @@ private fun AriaApp(
                             contentPadding = listPadding,
                             title = stringResource(R.string.home),
                             onItemLongPress = onShelfLongPress,
+                            onShelfItemLongPress = homeHold@{ item,shelf ->
+                                if(shelf.catalogRole==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY){
+                                    val row=homeHistory.row(item)
+                                    if(selectedTab==TAB_HOME&&row!=null&&homeHistoryShelf?.items?.contains(item)==true){
+                                        heldPublicPlaylistSearchRow=null;heldPublicPlaylistSearchOrigin=null
+                                        heldCatalogSearchOrigin=LongPressOrigin.consume();heldCatalogSearchRow=row;heldCatalogTrackAction=null
+                                    }else LongPressOrigin.consume()?.releaseLift()
+                                    return@homeHold
+                                }
+                                onShelfLongPress(item)
+                            },
                             signedIn = true,
                             editorialAttribution = if (
                                 canonicalHomeEditorialSelection.admittedProvider ==
@@ -5619,7 +5639,7 @@ private fun AriaApp(
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             leadHero = true,
-                            loadingMore = when (canonicalHomeEditorialSelection.admittedProvider) {
+                            loadingMore = homeHistory.loading || when (canonicalHomeEditorialSelection.admittedProvider) {
                                 catalogMb -> canonicalHomePaging.loading
                                 catalogDiscogs -> discogsHomePaging.loading
                                 catalogAms -> amsHomePaging?.loading == true
@@ -5628,13 +5648,16 @@ private fun AriaApp(
                             onAdditionalGenrePage = if (
                                 homeHasMoreVerified
                             ) ({ loadNextVerifiedHomePage() }) else null,
-                            modulePagingRoles = if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
-                                amsHomePaging?.homeModuleRoles.orEmpty() else emptySet(),
+                            modulePagingRoles = (if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
+                                amsHomePaging?.homeModuleRoles.orEmpty() else emptySet())+
+                                (if(homeHistory.hasMore(canonicalHomeDisplayShelves))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet()),
                             onModuleRowEnd = { role ->
-                                if (pageRouteKey == "$TAB_KEY$TAB_HOME" &&
-                                    selectedTab == TAB_HOME && detail == null &&
-                                    canonicalHomeEditorialSelection.admittedProvider == catalogAms)
-                                    viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
+                                if (pageRouteKey == "$TAB_KEY$TAB_HOME" && selectedTab == TAB_HOME && detail == null) {
+                                    if(role==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)
+                                        homeHistory.loadNext(canonicalHomeDisplayShelves)
+                                    else if(canonicalHomeEditorialSelection.admittedProvider == catalogAms)
+                                        viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
+                                }
                             },
                             currentSong = player.song,
                             isPlaying = player.isPlaying,

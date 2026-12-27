@@ -33,6 +33,23 @@ private fun routeBucket(route:String):String?{
     return p[0]+"/"+p[1].take(2)
 }
 
+internal data class AriaHomeHistoryWindow(val first:java.time.LocalDate,val endExclusive:java.time.LocalDate){
+    fun route(day:java.time.LocalDate):String?{
+        val monday=day.minusDays((day.dayOfWeek.value-1).toLong())
+        return if(monday>=first&&monday<endExclusive)"home/anniversary/"+monday.toString() else null
+    }
+}
+/** Only an authenticated editorial root may advertise the exact calendar
+ * window. An old root remains compatible without speculative requests. */
+internal fun ariaHomeHistoryWindow(value:JsonObject?):AriaHomeHistoryWindow?{
+    if(value?.txt("policy")!="home_original_album_anniversary_v1"||value.num("weeks")!=54L||
+        value.num("rows")?.let{it>=0}!=true)return null
+    val first=runCatching{java.time.LocalDate.parse(value.txt("first_week"))}.getOrNull()?:return null
+    val end=runCatching{java.time.LocalDate.parse(value.txt("end_exclusive"))}.getOrNull()?:return null
+    if(first.dayOfWeek!=java.time.DayOfWeek.MONDAY||runCatching{first.plusWeeks(54)}.getOrNull()!=end)return null
+    return AriaHomeHistoryWindow(first,end)
+}
+
 internal class AriaPagedCatalogReader private constructor(
     val generation:String,private val assets:Map<String,Long>,
     private val directory:JsonObject,private val source:AriaPagedRangeSource,
@@ -41,6 +58,7 @@ internal class AriaPagedCatalogReader private constructor(
     private val cursorGeneration:String=generation,
     val editorialGenreV1:Boolean=false,
     val discogsFormatV1:Boolean=false,
+    val homeHistoryWindow:AriaHomeHistoryWindow?=null,
 ){
     private val cache=object:LinkedHashMap<String,JsonObject>(16,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JsonObject>?)=size>16
@@ -224,7 +242,9 @@ internal class AriaPagedCatalogReader private constructor(
                 val directory=json.obj("directory")?:return null
                 AriaPagedCatalogReader(generation,assets,directory,source,authorized,schema=2,cursorGeneration="$generation:${pin.rootSha}",
                     editorialGenreV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1",
-                    discogsFormatV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1"&&json.obj("provenance")?.obj("genre_revision")?.txt("discogs_format_policy")=="discogs_native_explicit_v1")
+                    discogsFormatV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1"&&json.obj("provenance")?.obj("genre_revision")?.txt("discogs_format_policy")=="discogs_native_explicit_v1",
+                    homeHistoryWindow=if(family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1")
+                        ariaHomeHistoryWindow(json.obj("provenance")?.obj("genre_revision")?.obj("home_history"))else null)
                     .takeIf{authorized()}
             }catch(_:Exception){null}
         }
