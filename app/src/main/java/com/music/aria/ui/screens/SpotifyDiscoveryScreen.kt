@@ -310,18 +310,28 @@ internal fun SpotifyDiscoveryScreen(padding: PaddingValues, publicOnly: Boolean,
                 }
                 page.groups.keys.forEach { section ->
                     val entries = options.entries(section,page)
-                    if (entries.isNotEmpty()) item {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp,vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(section.spotifyLabel(),style = MaterialTheme.typography.titleLarge)
-                            if (entries.size > 4 || page.next?.let(::authorized) == true)
-                                TextButton(onClick = { goSection(section,page) }) { Text("Ver tudo") }
+                    if (entries.isNotEmpty()) {
+                        val canExpand = entries.size > 4 || page.next?.let(::authorized) == true
+                        if(section == Section.MEMBERS) {
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp,vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(section.spotifyLabel(),style = MaterialTheme.typography.titleLarge)
+                                    if(canExpand) TextButton(onClick = { goSection(section,page) }) { Text("Ver tudo") }
+                                }
+                            }
+                            items(entries.take(SPOTIFY_VISIBLE_PAGE)) { entry ->
+                                LibraryRow((entry.position?.let { "$it. " } ?: "")+entry.title,entry.subtitle(),
+                                    entry.image.takeIf { options.art },onClick = { open(entry) },
+                                    onLongPress = { if(options.current(session)) runCatching{uri.openUri(entry.key.url)} })
+                            }
+                        } else item(key="spotify-detail-section:"+section.name) {
+                            SupplementalShelf(HomeShelf(section.spotifyLabel(),
+                                entries.take(SPOTIFY_VISIBLE_PAGE).map { it.shelfCard(options) },
+                                catalogRole=spotifySectionRole(section)),
+                                open = { card -> entries.firstOrNull { it.key.uri==card.browseId }?.let(::open) },
+                                expand = if(canExpand) ({goSection(section,page)}) else null)
                         }
-                    }
-                    items(entries.take(SPOTIFY_VISIBLE_PAGE)) { entry ->
-                        LibraryRow((entry.position?.let { "$it. " } ?: "") + entry.title,
-                            entry.subtitle(),entry.image.takeIf { options.art },onClick = { open(entry) },
-                            onLongPress = { runCatching { uri.openUri(entry.key.url) } })
                     }
                 }
                 if (page.partial && !publicOnly) item { Text("Alguns itens não estão disponíveis.",Modifier.padding(20.dp)) }

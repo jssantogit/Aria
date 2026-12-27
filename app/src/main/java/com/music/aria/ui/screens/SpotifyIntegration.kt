@@ -16,8 +16,13 @@ import com.music.aria.data.catalog.provider.spotify.Key
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.ui.components.appleSettingsSwitchColors
 import kotlinx.coroutines.flow.MutableStateFlow
+
+private val spotifyIdentityLinks = SpotifyIdentityLinks()
 
 private object SpotifyPreferences {
     val state = MutableStateFlow(SpotifyOptions(false,emptySet()))
@@ -95,14 +100,42 @@ internal fun SpotifyOptions.current(session: String) = active && this === Spotif
     val options = spotifyOptions()
     val session by AppSettings.spotifySpdcToken.collectAsState()
     val exact = Key.parse(sourceId)?.takeIf { it.kind == Kind.TRACK }
-    if (!options.allows(SpotifySlot.TRACK) || (session.isBlank() && exact == null) || title.isBlank()) return
-    var open by remember(title,artist,duration,sourceId,session,options) { mutableStateOf(false) }
+    val mb = spotifyMbSubject(sourceId)?.takeIf { it.kind == Kind.TRACK }
+    val policy = ProviderRuntime.state?.collectAsState()?.value
+    val gate = ProviderRuntime.gateOrNull()
+    val ticket = if(mb != null && policy != null) gate?.open(ProviderCapability.IDENTITY,BuiltInProviderKeys.MUSICBRAINZ) else null
+    if (!options.allows(SpotifySlot.TRACK) || (session.isBlank() && exact == null && ticket == null) || title.isBlank()) return
+    var open by remember(title,artist,duration,sourceId,session,options,gate,ticket) { mutableStateOf(false) }
+    var resolving by remember(open,sourceId,ticket) { mutableStateOf(open && exact == null && ticket != null) }
+    var linked by remember(open,sourceId,ticket) { mutableStateOf(exact) }
     row { open = true }
+    LaunchedEffect(open,sourceId,ticket) {
+        if(open && resolving) try {
+            linked = spotifyIdentityLinks.resolve(sourceId,Kind.TRACK,gate,ticket) {
+                options.current(session) && gate != null && ticket != null &&
+                    ProviderRuntime.gateOrNull() === gate && gate.accept(ticket)
+            }
+        } finally { resolving=false }
+    }
     if (open) {
-        val query = exact?.let { Query.forKey(it) } ?: Query(Operation.SEARCH,spotifyTerm(title,artist))
-        SpotifyWindow(query, { open = false }, section = if(exact == null) Section.TRACKS else null,
-            title = if(exact == null) "Correspondências de faixa" else title,
-            trackContext = if(exact == null) SpotifyTrackContext(title,artist,duration) else null)
+        val linkedCurrent = linked?.takeIf { exact != null || (gate != null && ticket != null &&
+            ProviderRuntime.gateOrNull() === gate && gate.accept(ticket)) }
+        if(resolving || (session.isBlank() && linkedCurrent == null)) {
+            Dialog(onDismissRequest = { open=false }) {
+                Surface(shape=MaterialTheme.shapes.large) {
+                    Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        if(resolving) CircularProgressIndicator()
+                        else Text("Não encontramos um vínculo para esta faixa.")
+                        TextButton(onClick = { open=false }) { Text("Voltar") }
+                    }
+                }
+            }
+        } else {
+            val query = linkedCurrent?.let { Query.forKey(it) } ?: Query(Operation.SEARCH,spotifyTerm(title,artist))
+            SpotifyWindow(query, { open = false }, section = if(linkedCurrent == null) Section.TRACKS else null,
+                title = if(linkedCurrent == null) "Correspondências de faixa" else title,
+                trackContext = if(linkedCurrent == null) SpotifyTrackContext(title,artist,duration) else null)
+        }
     }
 }
 
@@ -110,17 +143,36 @@ internal fun SpotifyOptions.current(session: String) = active && this === Spotif
     val options = spotifyOptions()
     if (!options.allows(SpotifySlot.valueOf(area.name))) return
     val session by AppSettings.spotifySpdcToken.collectAsState()
+    val expectedKind = when(area) { CatalogArea.ARTIST -> Kind.ARTIST; CatalogArea.ALBUM -> Kind.ALBUM; else -> null }
+    val policy = ProviderRuntime.state?.collectAsState()?.value
+    val gate = ProviderRuntime.gateOrNull()
+    val identityTicket = if(expectedKind != null && policy != null)
+        gate?.open(ProviderCapability.IDENTITY,BuiltInProviderKeys.MUSICBRAINZ) else null
     val uri = LocalUriHandler.current
-    key(options,session,area,title,credit,duration,sourceId) {
+    key(options,session,area,title,credit,duration,sourceId,gate,identityTicket) {
         var rows by remember { mutableStateOf(emptyList<SpotifyRoom>()) }
+        var linkedRequiresMb by remember { mutableStateOf(false) }
+        fun visibleCurrent() = options.current(session) && (!linkedRequiresMb || (gate != null && identityTicket != null &&
+            ProviderRuntime.gateOrNull() === gate && gate.accept(identityTicket)))
         var destination by remember { mutableStateOf<Query?>(null) }
         var expandedRoom by remember { mutableStateOf<SpotifyRoom?>(null) }
         var opened by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
-            val current = { options.current(session) }
+            val spotifyCurrent = { options.current(session) }
+            fun mbCurrent() = gate != null && identityTicket != null && ProviderRuntime.gateOrNull() === gate &&
+                gate.accept(identityTicket)
+            val native = Key.parse(sourceId)?.takeIf { it.kind == expectedKind }
+            val linked = if(expectedKind != null && native == null && mbCurrent())
+                spotifyIdentityLinks.resolve(sourceId,expectedKind,gate,identityTicket){
+                    spotifyCurrent() && mbCurrent()
+                } else native
+            val requiresMb = linked != null && native == null
+            linkedRequiresMb = requiresMb
+            val current = { spotifyCurrent() && (!requiresMb || mbCurrent()) }
+            if(!current())return@LaunchedEffect
             val source = if (session.isBlank()) PublicMetadata() else SpotifyMetadataHttp(current)
             val client = Discovery(source,current)
-            val loaded = spotifyRooms(options,area,title,credit,duration,session.isNotBlank(),sourceId,
+            val loaded = spotifyRooms(options,area,title,credit,duration,session.isNotBlank(),linked?.uri ?: sourceId,
                 publish = { if(current()) rows = it }) {
                 (client.load(it) as? Outcome.Ready)?.page
             }
@@ -134,17 +186,17 @@ internal fun SpotifyOptions.current(session: String) = active && this === Spotif
                     SupplementalShelf(HomeShelf(room.title,room.entries.map { it.shelfCard(options) },
                         catalogRole = room.role),open = { item ->
                         val id = Key.parse(item.browseId)
-                        if (id != null && options.current(session) && options.allowsKey(id)) {
+                        if (id != null && visibleCurrent() && options.allowsKey(id)) {
                             if (id.kind == Kind.CONCERT) runCatching { uri.openUri(id.url) }
                             else { expandedRoom = null; destination = Query.forKey(id); opened = true }
                         }
                     },expand = if(canExpand) ({
-                        expandedRoom = room; destination = room.more; opened = true
+                        if(visibleCurrent()){ expandedRoom = room; destination = room.more; opened = true }
                     }) else null)
                 }
             }
         }
-        if (opened) SpotifyWindow(destination, { opened = false }, expandedRoom?.section, expandedRoom?.sourcePage, expandedRoom?.title)
+        if (opened && visibleCurrent()) SpotifyWindow(destination, { opened = false }, expandedRoom?.section, expandedRoom?.sourcePage, expandedRoom?.title)
     }
 }
 
