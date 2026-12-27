@@ -76,6 +76,34 @@ class AriaSignedArtworkLiveTest {
             val albums=cards("albums").take(12)
             val editions=albums.mapNotNull{card->readAriaSignedArtworkEvidence(card,index,true)?.let{card to it}}.toMap()
             editionCount+=editions.size
+            val diagnostic=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+                admission=RateLimitedProviderTransport{gate})),gate)
+            val canonical=editions.values.flatMap{it.barcodes}.distinct().take(8)
+            if(canonical.isNotEmpty())for(width in listOf(14,13,12,8)){
+                val codes=canonical.mapNotNull{code->
+                    if(code.length!=14||code.take(14-width).any{it!='0'})null else
+                        code.takeLast(width).takeIf{appleMusicWebGtin(it)==code}
+                }
+                if(codes.isEmpty())continue
+                when(val response=diagnostic.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",codes,"br")){
+                    is ProviderCallResult.Success->{
+                        val batch=(response.value.outcome as? AppleMusicWebOutcome.Complete)?.value
+                        val rows=batch?.rows?.map{it.item}.orEmpty()
+                        val linked=batch?.requestedLinks.orEmpty()
+                        val matched=editions.values.count{proof->
+                            val ids=linked.filterKeys{appleMusicWebGtin(it) in proof.barcodes}.values.flatten().toSet()
+                            amsIdentityArtworkRows(proof,rows.filter{it.id in ids},AppleMusicWebKind.ALBUM).isNotEmpty()
+                        }
+                        println("ARIA_SIGNED_ARTWORK_UPC genre=$genre width=$width queries=${codes.size} rows=${rows.size} linked=${linked.values.flatten().distinct().size} matched=$matched truncated=${batch?.truncated}")
+                    }
+                    is ProviderCallResult.Failed->{
+                        val status=(response.cause as? AppleMusicWebHttpException)?.status
+                        println("ARIA_SIGNED_ARTWORK_UPC genre=$genre width=$width queries=${codes.size} status=${status?:response.cause.javaClass.simpleName}")
+                        if(status in setOf(401,403,429))error("UPC provider access stopped: "+status)
+                    }
+                    else->error("UPC provider access not current")
+                }
+            }
             val direct=native.signedAlbumArtworkBatch(editions,index::isCurrent)
             assertTrue("signed GTIN batch failed: "+genre,direct is ProviderCallResult.Success)
             val directArt=(direct as ProviderCallResult.Success).value
