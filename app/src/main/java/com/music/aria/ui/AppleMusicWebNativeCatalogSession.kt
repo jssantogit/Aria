@@ -4067,5 +4067,9 @@ internal class AppleMusicWebNativeCatalogSession(
     }
 
     suspend fun search(request: CatalogSearchRequest): ProviderCallResult<CatalogSearchPage> =
-        admitted(ProviderCapability.CATALOG_SEARCH) { gateway -> AppleMusicWebSearchAdapter(gateway).search(request) }
+        admitted(ProviderCapability.CATALOG_SEARCH) { gateway ->
+            com.music.aria.data.providers.AriaCatalogContributionReader(
+                currentGate,listOf(AppleMusicWebSearchAdapter(gateway)),
+            ).read(provider,request)
+        }
 }

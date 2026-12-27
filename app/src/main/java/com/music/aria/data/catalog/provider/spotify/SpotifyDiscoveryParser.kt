@@ -27,7 +27,11 @@ internal data class Page(
     val partial: Boolean = false,
     val rejected: Int = 0,
     val revision: String? = null, val request: Query? = null,
+    val searchSlices: Map<Section,SearchSlice> = emptyMap(),
 )
+/** Each search bucket has its own physical positions. The general mixed
+ * page cursor cannot be reused for a single kind. */
+internal data class SearchSlice(val rawCount:Int,val nextOffset:Int?,val incomplete:Boolean)
 internal typealias Obj = JsonObject
 internal fun Obj.child(key: String) = get(key) as? JsonObject
 private fun Obj.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -88,6 +92,7 @@ private fun Obj.entry(kind: Kind): Entry? {
 
 internal fun decode(q: Query, response: Obj): Page {
     val groups = linkedMapOf<Section,List<Entry>>()
+    val searchSlices = linkedMapOf<Section,SearchSlice>()
     val notes = mutableListOf<String>()
     var rejected = 0
     var next: Query? = null
@@ -139,7 +144,14 @@ internal fun decode(q: Query, response: Obj): Page {
             require(mapping.any { node.child(it.first) != null })
             for ((key, section, kind) in mapping) {
                 val container = node.child(key) ?: continue
-                list(section,page(container).mapNotNull { (it.child("item") ?: it).child("data") },kind)
+                val physicalRows=page(container)
+                val count=physicalRows.size
+                val end=q.offset+count
+                val declared=container.count()
+                val pending=declared?.let{end<it} ?: (count>=q.limit)
+                val nextOffset=end.takeIf{pending&&count>0&&end<=1_000_000}
+                searchSlices[section]=SearchSlice(count,nextOffset,pending&&nextOffset==null)
+                list(section,physicalRows.mapNotNull { (it.child("item") ?: it).child("data") },kind)
             }
         }
         Operation.TRACK -> {
@@ -249,7 +261,7 @@ internal fun decode(q: Query, response: Obj): Page {
             if (unique.isEmpty()) groups.remove(section) else groups[section] = unique
         }
     }
-    return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"),q)
+    return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"),q,searchSlices)
 }
 
 internal fun decodePublic(query: Query, node: Obj): Page {

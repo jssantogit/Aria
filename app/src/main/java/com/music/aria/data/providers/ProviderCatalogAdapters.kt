@@ -16,6 +16,7 @@ internal object BuiltInProviderKeys {
     val ITUNES = ProviderKey("itunes")
     val APPLE_MUSIC_WEB = ProviderKey("apple_music_web")
     val YOUTUBE_MUSIC = ProviderKey("youtube_music")
+    val SPOTIFY = ProviderKey("spotify")
     val APPLE_ARTIST_ART = ProviderKey("apple_artist_art")
     val COVER_ART_ARCHIVE = ProviderKey("coverartarchive")
     val DISCOGS = ProviderKey("discogs")
