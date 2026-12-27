@@ -1,0 +1,6 @@
+{
+  "request": "owner-confirmed-private-gateway",
+  "requested_at": "2026-12-27T01:28:24Z",
+  "target": "aria-index-gateway",
+  "scope": "private metadata only"
+}
