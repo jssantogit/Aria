@@ -181,6 +181,29 @@ internal object ProviderCapabilityRegistry {
                 notes = "Kotlin-native Apple Music; explicit provider choice required",
             ))
         }
+        add(ProviderInventoryEntry(
+            key = BuiltInProviderKeys.YOUTUBE_MUSIC,
+            capability = ProviderCapability.CHART_MOST_PLAYED,
+            tab = ProviderSettingsTab.STATISTICS_AND_CHARTS,
+            displayName = "YouTube Music",
+            readiness = ProviderReadiness.READY,
+            supportsReordering = true,
+            notes = "Kotlin-native YouTube Music charts (audio-only, no video charts); explicit provider choice required",
+        ))
+        for (capability in listOf(
+            ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY,
+        )) {
+            add(ProviderInventoryEntry(
+                key = BuiltInProviderKeys.YOUTUBE_MUSIC,
+                capability = capability,
+                tab = ProviderSettingsTab.CATALOG,
+                displayName = "YouTube Music",
+                readiness = ProviderReadiness.READY,
+                supportsReordering = true,
+                notes = "Kotlin-native YouTube Music catalog (no video, playback or download); explicit provider choice required",
+            ))
+        }
 
         add(
             ProviderInventoryEntry(

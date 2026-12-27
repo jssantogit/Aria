@@ -20,6 +20,21 @@ class AriaPagedGenreUiTest{
         assertEquals(2,appendAriaPagedModule(module,route,"tracks",second)!!.rows.size)
         assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
     }
+    @Test fun immutableModuleReusesCardsAndRetainsExactActionIdentity(){
+        val route="genre/example/tracks"
+        val first=AriaPagedCatalogPage(listOf(row("11111111-1111-1111-1111-111111111111","Indexed")),2,AriaPagedCursor("v",route,1))
+        val module=appendAriaPagedModule(null,route,"tracks",first)!!
+        assertSame(module.cards,module.cards)
+        val card=module.cards.single()
+        val original=module.rows.single()
+        assertEquals(original,module.canonicalRow(card))
+        assertNull(module.canonicalRow(card.copy(title="Different")))
+        assertTrue(module.contains(original))
+        assertFalse(module.contains(original.copy(title="Different")))
+        assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
+        val second=AriaPagedCatalogPage(listOf(row("22222222-2222-2222-2222-222222222222","Next")),2,null)
+        assertEquals(listOf("Indexed","Next"),appendAriaPagedModule(module,route,"tracks",second)!!.cards.map{it.title})
+    }
     @Test fun deduplicationCannotExhaustAVisiblePageWhileSourceCursorRemains(){
         assertTrue(ariaGenreRequiresFetch(5,40,true))
         assertTrue(ariaGenreRequiresFetch(39,40,true))
@@ -313,5 +328,34 @@ class AriaPagedGenreUiTest{
         assertNotNull(readAriaEmbeddedArtworkEvidence(validIsrc))
         assertNull(validIsrc.recordingArtworkReleaseMbid)
         assertNull(ariaPagedCatalogRow("videos",track(id,"Artist",positive))!!.artworkIdentityHint)
+    }
+    @Test fun caaRecordingCandidateOnlyNominatesExactEditionForLiveVerification(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val edition="49204a7a-ed85-407a-828f-6fd46f1d8127"
+        val albumEdition="49204a7a-ed85-407a-828f-6fd46f1d8128"
+        val proof="official_recording_occurrence_caa_front_type_candidate"
+        fun raw(subject:String,credit:String,evidence:String)=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","musicbrainz_recording");put("id",id)})
+            put("title","Track");put("credit","Artist")
+            put("artwork_identity_hint",buildJsonObject{
+                put("scope","source_identity_hint_v1");put("namespace","musicbrainz_recording");put("id",id)
+                put("recording_caa",buildJsonObject{
+                    put("recording_id",subject);put("evidence",evidence);put("edition_id",edition);put("credit",credit)
+                })
+                put("recording_album",buildJsonObject{
+                    put("recording_id",id);put("evidence","official_track_in_unique_gtin_edition_same_credit")
+                    put("edition_id",albumEdition);put("gtin","00036000291452");put("title","Album");put("credit","Artist")
+                })
+            })
+        }
+        fun card(subject:String,credit:String,evidence:String)=ariaPagedShelfCard(ariaPagedCatalogRow("tracks",raw(subject,credit,evidence))!!)
+        val exact=card(id,"Artist",proof)
+        assertEquals("catalog:RECORDING:$id",exact.browseId)
+        assertEquals(edition,exact.recordingArtworkReleaseMbid)
+        assertNull(exact.thumbnailUrl)
+        assertEquals(setOf("00036000291452"),readAriaEmbeddedRecordingAlbumEvidence(exact)!!.barcodes)
+        assertEquals(albumEdition,card(edition,"Artist",proof).recordingArtworkReleaseMbid)
+        assertEquals(albumEdition,card(id,"Wrong credit",proof).recordingArtworkReleaseMbid)
+        assertEquals(albumEdition,card(id,"Artist","guessed").recordingArtworkReleaseMbid)
     }
 }

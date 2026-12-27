@@ -321,6 +321,30 @@ class CoverArtArchiveFallbackTest {
         assertEquals(2, calls)
     }
 
+    @Test fun exactRecordingCandidateGetsBoundedExtraTimeWithoutChangingOrdinaryReleaseBudget() = runBlocking {
+        var calls = 0
+        var allowed = true
+        val archive = CoverArtArchive(
+            transport = object : CoverArtArchiveTransport {
+                override suspend fun get(path: String): CoverArtArchiveResponse {
+                    calls++
+                    assertEquals("release/$release", path)
+                    kotlinx.coroutines.delay(150L)
+                    return CoverArtArchiveResponse(200,
+                        """{"images":[{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/recording-front.jpg"}]}""")
+                }
+            },
+            requestTimeoutMs = 20L,
+            recordingRequestTimeoutMs = 1000L,
+        )
+        assertNull(archive.findPublicReleaseFront(release))
+        assertEquals("https://archive.org/recording-front.jpg",
+            archive.findPublicRecordingReleaseFront(release) { allowed })
+        allowed = false
+        assertNull(archive.findPublicRecordingReleaseFront(release) { allowed })
+        assertEquals(2, calls)
+    }
+
     @Test fun release503DoesNotSilentlyReplaceEditionCoverWithGroupArtwork() = runBlocking {
         val requests = mutableListOf<String>()
         var releaseRecovered = false

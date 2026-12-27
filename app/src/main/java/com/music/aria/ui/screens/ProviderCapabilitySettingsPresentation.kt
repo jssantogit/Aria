@@ -62,8 +62,11 @@ internal fun ProviderInventoryEntry.functionSettingsText(): ProviderFunctionText
             ProviderFunctionText("Prévias de 30 s", "Reproduz prévias de áudio do Apple Music no player.")
         key == BuiltInProviderKeys.ITUNES && capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
             ProviderFunctionText("Discografia", "Consulta artistas, álbuns e edições do iTunes; não alimenta Início ou Explorar.")
-        key in setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB, BuiltInProviderKeys.MUSICBRAINZ) &&
-            capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
+        key in setOf(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            BuiltInProviderKeys.YOUTUBE_MUSIC,
+            BuiltInProviderKeys.MUSICBRAINZ,
+        ) && capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
             ProviderFunctionText("Discografia", "Mostra discografias e alimenta Início e Explorar quando habilitado.")
         else -> capability.functionSettingsText()
     }

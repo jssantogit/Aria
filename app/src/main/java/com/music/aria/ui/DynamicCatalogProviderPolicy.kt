@@ -421,7 +421,7 @@ internal fun readAriaEmbeddedArtworkEvidence(card:com.music.aria.data.model.Shel
     }
     val group=parts[1]=="RELEASE_GROUP"&&h.namespace=="musicbrainz_release_group"
     val edition=parts[1]=="RELEASE"&&h.namespace=="musicbrainz_release"
-    if(!(group||edition)||h.isrcs.isNotEmpty()||h.editions.size !in 1..3||h.recordingAlbum!=null)return null
+    if(!(group||edition)||h.isrcs.isNotEmpty()||h.editions.size !in 1..3||h.recordingAlbum!=null||h.recordingCaa!=null)return null
     val valid=h.editions.filter{e->
         (group||e.editionId==h.id)&&ariaSignedGtin(e.gtin)==e.gtin&&
         artworkText(e.credit)==artworkText(card.subtitle)&&e.title.isNotBlank()

@@ -98,12 +98,20 @@ internal fun ariaArtworkIdentityHint(value:JsonObject,namespace:String,id:String
             val credit=r.text("credit")?.takeIf{it.isNotBlank()&&it.length<=512&&it.none(Char::isISOControl)}?:return@let null
             com.music.aria.data.model.CatalogArtworkEditionHint(edition,gtin,title,credit)
         }
-        if(codes.isEmpty()&&album==null)return null
-        return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,isrcs=codes,recordingAlbum=album)
+        // A source Front-type nomination is not approval or an image URL.
+        // It supplies only the exact edition for the existing live CAA check.
+        val caa=(hint["recording_caa"] as? JsonObject)?.let{r->
+            if(r.text("recording_id")!=id||r.text("evidence")!="official_recording_occurrence_caa_front_type_candidate")return@let null
+            val edition=validUuid(r.text("edition_id"))?:return@let null
+            val credit=r.text("credit")?.takeIf{it.isNotBlank()&&it.length<=512&&it.none(Char::isISOControl)}?:return@let null
+            com.music.aria.data.model.CatalogRecordingCaaHint(edition,credit)
+        }
+        if(codes.isEmpty()&&album==null&&caa==null)return null
+        return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,isrcs=codes,recordingAlbum=album,recordingCaa=caa)
     }
     if(namespace !in setOf("musicbrainz_release","musicbrainz_release_group"))return null
     val raw=hint["editions"] as? JsonArray?:return null
-    if(raw.isEmpty()||raw.size>3||hint.containsKey("isrcs")||hint.containsKey("recording_album"))return null
+    if(raw.isEmpty()||raw.size>3||hint.containsKey("isrcs")||hint.containsKey("recording_album")||hint.containsKey("recording_caa"))return null
     val editions=raw.map{
         val row=it as? JsonObject?:return null
         val edition=validUuid(row.text("edition_id"))?:return null
@@ -154,7 +162,9 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
 internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     title=row.title,subtitle=row.subtitle.orEmpty(),thumbnailUrl=null,videoId=null,
     browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,catalogReleaseDate=row.releaseDate,catalogArtworkIdentityHint=row.artworkIdentityHint,
-    recordingArtworkReleaseMbid=row.artworkIdentityHint?.recordingAlbum?.takeIf{row.kind==CanonicalSearchKind.RECORDING&&amsIndexedArtworkName(it.credit)==amsIndexedArtworkName(row.subtitle)}?.editionId,
+    recordingArtworkReleaseMbid=if(row.kind!=CanonicalSearchKind.RECORDING)null else
+        row.artworkIdentityHint?.recordingCaa?.takeIf{amsIndexedArtworkName(it.credit)==amsIndexedArtworkName(row.subtitle)}?.editionId
+            ?:row.artworkIdentityHint?.recordingAlbum?.takeIf{amsIndexedArtworkName(it.credit)==amsIndexedArtworkName(row.subtitle)}?.editionId,
 )
 internal const val ARIA_NATIVE_GENRE_PREFIX="aria-index-discogs:"
 internal data class AriaNativeGenreItem(val identity:String,val card:ShelfItem,val release:DiscogsNativeReleaseSearchRow?,val artist:DiscogsNativeArtistSearchRow?=null)
@@ -200,18 +210,32 @@ internal data class AriaPagedGenreModule(
     val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList()
 ){
     val bufferedCount get()=rows.size+nativeRows.size
+    // Immutable page buffer: build card objects and exact lookup indexes once,
+    // not on every composition, paging decision or artwork completion.
+    private val canonicalCards by lazy { rows.map(::ariaPagedShelfCard) }
+    val cards:List<ShelfItem> by lazy { canonicalCards+nativeRows.map{it.card} }
+    val canonicalIds:Set<String> by lazy { rows.mapTo(HashSet()){it.musicBrainzId} }
+    val nativeIds:Set<String> by lazy { nativeRows.mapTo(HashSet()){it.identity} }
+    private val canonicalByBrowse by lazy { canonicalCards.zip(rows).associateBy{it.first.browseId} }
+    private val nativeByBrowse by lazy { nativeRows.associateBy{it.card.browseId} }
+    fun canonicalRow(card:ShelfItem):CanonicalCatalogSearchRow? =
+        canonicalByBrowse[card.browseId]?.takeIf{it.first==card}?.second
+    fun nativeRow(card:ShelfItem):AriaNativeGenreItem? =
+        nativeByBrowse[card.browseId]?.takeIf{it.card==card}
+    fun contains(row:CanonicalCatalogSearchRow):Boolean =
+        canonicalByBrowse["catalog:${row.kind.name}:${row.musicBrainzId}"]?.second==row
 }
 internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,kind:String,page:AriaPagedCatalogPage):AriaPagedGenreModule?{
-    if(existing!=null&&(existing.route!=route||existing.total!=page.total))return null
+    if(existing!=null&&(existing.route!=route||existing.kind!=kind||existing.total!=page.total))return null
     if(kind.startsWith("discogs_")){
         val rows=page.rows.map{ariaNativeGenreItem(kind,it)?:return null}
         val merged=existing?.nativeRows.orEmpty()+rows
-        if(merged.distinctBy{it.identity}.size!=merged.size||merged.size>page.total||page.next==null&&merged.size!=page.total)return null
+        if(rows.map{it.identity}.distinct().size!=rows.size||rows.any{it.identity in existing?.nativeIds.orEmpty()}||merged.size>page.total||page.next==null&&merged.size!=page.total)return null
         return AriaPagedGenreModule(route,kind,emptyList(),page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,merged)
     }
     val rows=page.rows.map{ariaPagedCatalogRow(kind,it)?:return null}
     val merged=existing?.rows.orEmpty()+rows
-    if(merged.distinctBy{it.musicBrainzId}.size!=merged.size||merged.size>page.total)return null
+    if(rows.map{it.musicBrainzId}.distinct().size!=rows.size||rows.any{it.musicBrainzId in existing?.canonicalIds.orEmpty()}||merged.size>page.total)return null
     if(page.next==null&&merged.size!=page.total)return null
     return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE)
 }
@@ -221,7 +245,7 @@ private fun neutralShelfLabel(value:String):String=value
     .replace(Regex("(?i)\\b(?:MusicBrainz|Discogs|Apple Music|iTunes|Last\\.fm|ListenBrainz)\\b"),"")
     .replace(Regex("\\s{2,}")," ").trim(' ','·','-',':','–','—','|')
 private fun cardKey(card:ShelfItem)=card.browseId?:card.videoId?:card.title+"\u0000"+card.subtitle
-private fun moduleCards(m:AriaPagedGenreModule)=m.rows.map(::ariaPagedShelfCard)+m.nativeRows.map{it.card}
+private fun moduleCards(m:AriaPagedGenreModule)=m.cards
 private fun groupModules(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>)=modules.filter{groupFor(it)?.key==g.key}
 internal fun ariaExplicitEssentialPlaylist(item:ShelfItem):Boolean{
     if(!item.browseId.orEmpty().contains(":playlist:"))return false
@@ -516,15 +540,15 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     }
     fun row(card:ShelfItem,visibleTag:String):CanonicalCatalogSearchRow? {
         if(visibleTag!=tag||!current())return null
-        return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
+        return modules.asSequence().mapNotNull{it.canonicalRow(card)}.firstOrNull()
     }
-    fun isVideo(card:ShelfItem,visibleTag:String):Boolean = visibleTag==tag&&current()&&modules.any{it.kind=="videos"&&it.rows.any{r->ariaPagedShelfCard(r)==card}}
+    fun isVideo(card:ShelfItem,visibleTag:String):Boolean = visibleTag==tag&&current()&&modules.any{it.kind=="videos"&&it.canonicalRow(card)!=null}
     fun native(card:ShelfItem,visibleTag:String):AriaNativeGenreItem? {
         if(visibleTag!=tag||!current())return null
-        return modules.asSequence().flatMap{it.nativeRows.asSequence()}.firstOrNull{it.card==card}
+        return modules.asSequence().mapNotNull{it.nativeRow(card)}.firstOrNull()
     }
     fun contains(row:CanonicalCatalogSearchRow,visibleTag:String):Boolean=
-        visibleTag==tag&&current()&&modules.any{row in it.rows}
+        visibleTag==tag&&current()&&modules.any{it.contains(row)}
     fun nativePagingNeeded(destination:String,base:CatalogGenreDisplay):Boolean{
         val g=genreGroups.singleOrNull{marker(it)==destination}?:return false
         val native=ariaGenreNativeUniqueCount((base.state as? UiState.Success)?.data.orEmpty(),g.role)

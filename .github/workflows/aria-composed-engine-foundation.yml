@@ -1,0 +1,48 @@
+name: Aria — combined engine foundation
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths:
+      - 'app/src/**'
+      - 'shared/src/**'
+      - 'sharedUi/src/**'
+      - '.github/workflows/aria-composed-engine-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify combined metadata and existing editorial contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.AppleMusicWebBrowseTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AriaHomeHistoryTest' --tests 'com.music.aria.AriaHomeFocusTest' --tests 'com.music.aria.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AriaPagedCatalogReaderTest' --tests 'com.music.aria.AppleMusicWebSharedDetailAdapterTest' --tests 'com.music.aria.AppleMusicWebCuratorLandingTest' --tests 'com.music.aria.AppleMusicWebCuratorsTest' --tests 'com.music.aria.AriaPagedGenreUiTest' --tests 'com.music.aria.ui.DynamicCatalogProviderPolicyTest' --tests 'com.music.aria.AppleCoverRecoveryTest' --tests 'com.music.aria.CoverArtArchiveFallbackTest' --tests 'com.music.aria.AriaSourceArtworkHintsTest' --tests 'com.music.aria.YouTubeMusicMarketColdStartTest' --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' --tests 'com.music.aria.ProviderGroupedPresentationTest' --tests 'com.music.aria.ProviderCapabilityPolicyTest' --tests 'com.music.aria.CatalogSearchAdapterReaderTest' --tests 'com.music.aria.data.catalog.provider.spotify.*'
+      - name: Prove all three provider and editorial test groups executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          tests = [t for p in Path('app/build/test-results/testDevDebugUnitTest').glob('TEST-*.xml') for t in ET.parse(p).iter('testcase') if t.find('skipped') is None]
+          names = [t.get('classname','') for t in tests]
+          for family in ['AppleMusicWeb','AriaPagedGenreUi','AriaHome','YouTubeMusic','SpotifyDiscovery']:
+              count=sum(family in n for n in names)
+              print('ARIA_FOUNDATION_FAMILY',family,count)
+              assert count>0,family
+          print('ARIA_FOUNDATION_TOTAL',len(tests))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-composed-engine-foundation
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14

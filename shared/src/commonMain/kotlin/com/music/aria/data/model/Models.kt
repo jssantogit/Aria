@@ -422,7 +422,8 @@ enum class SearchFilter(val label: String, val params: String?) {
 /** A card in a home-feed carousel: either a track (videoId) or an album/playlist (browseId). */
 /** Positive identity nominations from an authenticated Aria Index page; never provider IDs. */
 data class CatalogArtworkEditionHint(val editionId:String,val gtin:String,val title:String,val credit:String)
-data class CatalogArtworkIdentityHint(val namespace:String,val id:String,val isrcs:List<String> = emptyList(),val editions:List<CatalogArtworkEditionHint> = emptyList(), val recordingAlbum:CatalogArtworkEditionHint?=null)
+data class CatalogRecordingCaaHint(val editionId:String,val credit:String)
+data class CatalogArtworkIdentityHint(val namespace:String,val id:String,val isrcs:List<String> = emptyList(),val editions:List<CatalogArtworkEditionHint> = emptyList(), val recordingAlbum:CatalogArtworkEditionHint?=null,val recordingCaa:CatalogRecordingCaaHint?=null)
 
 data class ShelfItem(
     val title: String,
