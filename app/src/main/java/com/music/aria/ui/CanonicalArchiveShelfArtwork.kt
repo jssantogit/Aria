@@ -228,6 +228,7 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
                         CatalogDecisionTrace.within(trace) {
                             if (!authorized()) null
                             else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL, ::authorized)
+                            else if (recordingRelease != null) archive.value.findPublicRecordingReleaseFront(recordingRelease, ::authorized)
                             else if (release != null) archive.value.findPublicReleaseFront(release, ::authorized) else null
                         }
                     }

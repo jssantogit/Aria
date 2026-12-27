@@ -184,6 +184,7 @@ internal class CoverArtArchive(
     private val requestTimeoutMs: Long = 6_000L,
     private val telemetry: CatalogCoverTelemetry = CatalogCoverTelemetry.process,
     private val networkPermits: Semaphore? = null,
+    private val recordingRequestTimeoutMs: Long = 10_000L,
 ) {
     private fun cachePermitted(): Boolean {
         // Custom transports are used by legacy unit tests; production's
@@ -310,11 +311,25 @@ internal class CoverArtArchive(
             ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() && requestAllowed() }
     }
 
+    /** The signed recording-to-edition route supplies an independently proven
+     * sleeve candidate. A real exact metadata response exceeded six seconds;
+     * give this visible-card route a bounded ten-second budget, without
+     * broadening the authority, worker count, cache or Front eligibility. */
+    suspend fun findPublicRecordingReleaseFront(
+        releaseMbid: String, requestAllowed: () -> Boolean,
+    ): String? {
+        if (!validMbid(releaseMbid) || !cachePermitted() || !requestAllowed()) return null
+        return (fetch("public-release", releaseMbid.lowercase(Locale.ROOT), requestAllowed,
+            recordingRequestTimeoutMs) as? CoverLookup.Found)
+            ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() && requestAllowed() }
+    }
+
     private fun CoverLookup.Found.urlFor(size: CoverArtSize): String =
         if (size == CoverArtSize.THUMBNAIL) thumbnailUri ?: uri else uri
 
     private suspend fun fetch(
         type: String, mbid: String, requestAllowed: () -> Boolean = { true },
+        timeoutMs: Long = requestTimeoutMs,
     ): CoverLookup {
         val key = type to mbid
         while (true) {
@@ -341,7 +356,7 @@ internal class CoverArtArchive(
                 }
             }
             try {
-                val result = fetchUnshared(type, mbid, requestAllowed)
+                val result = fetchUnshared(type, mbid, requestAllowed, timeoutMs)
                 proposed.complete(result)
                 observeLookupResult(result, "owner")
                 return result
@@ -367,7 +382,7 @@ internal class CoverArtArchive(
     }
 
     private suspend fun fetchUnshared(
-        type: String, mbid: String, requestAllowed: () -> Boolean,
+        type: String, mbid: String, requestAllowed: () -> Boolean, timeoutMs: Long,
     ): CoverLookup {
         val now = nowEpochMs()
         val cached = try {
@@ -416,7 +431,7 @@ internal class CoverArtArchive(
                 CatalogDecisionTrace.observeCurrent("cover_lookup", "network_admitted",
                     mapOf("count_queue_wait_ms" to elapsedMs().toString()))
             }
-            return withTimeoutOrNull(requestTimeoutMs) {
+            return withTimeoutOrNull(timeoutMs) {
                 val endpoint = type.removePrefix("public-")
                 transport.get("$endpoint/$mbid")
             }
