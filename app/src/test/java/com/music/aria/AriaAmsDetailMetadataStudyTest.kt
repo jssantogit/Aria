@@ -15,6 +15,12 @@ class AriaAmsDetailMetadataStudyTest{
     private fun JsonObject.s(key:String)=(this[key] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.a(key:String)=(this[key] as? JsonArray).orEmpty().mapNotNull{it as? JsonObject}
     private fun present(x:JsonElement?)=x!=null&&x!=JsonNull&&x.toString() !in setOf("\"\"","[]","{}")
+    private fun shape(x:JsonElement?):String=when(x){
+        is JsonObject->"object:"+x.entries.joinToString(","){(k,v)->k+"="+shape(v)}
+        is JsonPrimitive->if(x.isString)"text:"+x.content.length+":markup="+x.content.contains('<') else "primitive"
+        is JsonArray->"array:"+x.size
+        else->"absent"
+    }
     @Test fun detailMetadataCoverage():Unit=runBlocking{
         assumeTrue(System.getenv("ARIA_AMS_DETAIL_METADATA_STUDY")=="1")
         val key=BuiltInProviderKeys.APPLE_MUSIC_WEB
@@ -44,7 +50,7 @@ class AriaAmsDetailMetadataStudyTest{
             artists++
             val attr=exact.o("attributes")?:continue
             val stations=exact.o("relationships")?.o("station")?.a("data").orEmpty().filter{it.s("type")=="stations"}
-            println("ARIA_AMS_DETAIL_METADATA artist=$label bio=${present(attr["artistBio"])} plain_notes=${present(attr["plainEditorialNotes"])} editorial_notes=${present(attr["editorialNotes"])} editorial_art=${present(attr["editorialArtwork"])} station_rel=${stations.size} station_attrs=${stations.count{it.o("attributes")!=null}}")
+            println("ARIA_AMS_DETAIL_METADATA artist=$label bio=${present(attr["artistBio"])} plain_notes=${present(attr["plainEditorialNotes"])} editorial_notes=${present(attr["editorialNotes"])} editorial_art=${present(attr["editorialArtwork"])} station_rel=${stations.size} station_attrs=${stations.count{it.o("attributes")!=null}} bio_shape=${shape(attr["artistBio"])} station_url_valid=${stations.count{st->com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(st.o("attributes")?.s("url"),"apple_music_web:br:station:"+st.s("id"))!=null}}")
             for(view in listOf("compilation-albums","live-albums")){
                 val page=exact("/v1/catalog/br/artists/$id",id,"artists",mapOf("views" to view))
                 val typed=page?.o("views")?.o(view)?.a("data").orEmpty().filter{it.s("type")=="albums"}
@@ -60,7 +66,7 @@ class AriaAmsDetailMetadataStudyTest{
             val attr=exact.o("attributes")?:continue
             val labels=exact.o("relationships")?.o("record-labels")?.a("data").orEmpty()
             val variants=(attr["audioVariants"] as? JsonArray).orEmpty().mapNotNull{(it as? JsonPrimitive)?.contentOrNull}
-            println("ARIA_AMS_DETAIL_METADATA album=$title artist=$artist record_label=${present(attr["recordLabel"])} label_rel=${labels.size} audio_variants=${variants.joinToString(",")} plain_notes=${present(attr["plainEditorialNotes"])} editorial_notes=${present(attr["editorialNotes"])} editorial_art=${present(attr["editorialArtwork"])}")
+            println("ARIA_AMS_DETAIL_METADATA album=$title artist=$artist record_label=${present(attr["recordLabel"])} label_rel=${labels.size} audio_variants=${variants.joinToString(",")} plain_notes=${present(attr["plainEditorialNotes"])} editorial_notes=${present(attr["editorialNotes"])} editorial_art=${present(attr["editorialArtwork"])} record_label_shape=${shape(attr["recordLabel"])} notes_shape=${shape(attr["plainEditorialNotes"])}")
         }
         assertTrue("No real artist detail",artists>0);assertTrue("No real album detail",albums>0)
     }
