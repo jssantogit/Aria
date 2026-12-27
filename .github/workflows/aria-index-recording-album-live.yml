@@ -39,7 +39,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "${{ steps.selected.outputs.app_head }}"
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ARIA_RECORDING_ALBUM_SAMPLE="$RUNNER_TEMP/rec-album-sample.json" ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaRecordingAlbumArtworkLiveTest'
+          caa=0; if jq -e '.measure_caa == true' ../scripts/aria_index_recording_album_sample_pin.json >/dev/null; then caa=1; fi
+          ARIA_RECORDING_ALBUM_CAA="$caa" ARIA_RECORDING_ALBUM_SAMPLE="$RUNNER_TEMP/rec-album-sample.json" ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaRecordingAlbumArtworkLiveTest'
       - name: Extract quantitative evidence only
         if: always()
         run: |
@@ -49,6 +50,13 @@ jobs:
           r=ET.parse(p).getroot()
           for n in r.iter('system-out'):
               for line in (n.text or '').splitlines():
-                  if line.startswith('ARIA_INHERITED_ARTWORK '):print(line)
+                  if line.startswith(('ARIA_INHERITED_ARTWORK ','ARIA_CAA_INHERITED ')):print(line)
           assert int(r.attrib['tests'])==1 and int(r.attrib['skipped'])==0 and int(r.attrib['failures'])==0
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-recording-album-pinned-sample
+          path: ${{ runner.temp }}/rec-album-sample.json
+          if-no-files-found: ignore
+          retention-days: 14

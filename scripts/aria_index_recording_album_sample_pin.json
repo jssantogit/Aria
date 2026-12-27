@@ -1,5 +1,5 @@
 {
-  "app_head": "1f35a9190b5ca49cc9527d2c5c87e211320dee38",
+  "app_head": "59caf46195f64534f69e432a9c4276db082e82e2",
   "artwork_hints": {
     "artifact": {
       "run": 52120390379,
@@ -19,5 +19,6 @@
     },
     "database_sha256": "dbb9a8efb4b996e754d11bf1c87b2d9f4419d65bb115375f6f9fa7c4014d4e60",
     "manifest_sha256": "ec78a54b6d95702455602699cb416ef0edb80b8bdd7b63b84af13d5c696b359a"
-  }
+  },
+  "measure_caa": true
 }
