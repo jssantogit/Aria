@@ -1,0 +1,51 @@
+name: YouTube Music Native Kotlin Contracts
+
+on:
+  pull_request:
+    paths:
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/youtubemusic/**'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderCapabilityRegistry.kt'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderCatalogAdapters.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/ProviderCapabilitySettingsPresentation.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/ProviderGroupedPresentation.kt'
+      - 'app/src/test/java/com/music/aria/YouTubeMusicCatalogProviderTest.kt'
+      - '.github/workflows/youtube-music-contracts.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: youtube-music-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native-contracts:
+    name: Android JVM · YouTube Music contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Native Kotlin YouTube Music hermetic tests (zero network)
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' \
+            --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' \
+            --tests 'com.music.aria.ProviderGroupedPresentationTest' \
+            --tests 'com.music.aria.ProviderCapabilityPolicyTest' \
+            --tests 'com.music.aria.CatalogSearchAdapterReaderTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: youtube-music-test-results-${{ github.sha }}
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
