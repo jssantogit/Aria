@@ -5405,7 +5405,8 @@ private fun AriaApp(
                             songSort = songSort,
                             folder = folder,
                             canonicalTracks = canonicalTracksForPage,
-                            onArtistReleaseLoadMore = if(staticEntity.canContinueShelf(detailActiveShelf)) ({ staticEntity.next("artist_release_groups") }) else null,
+                            onArtistReleaseLoadMore = if(staticEntity.canContinueShelf(detailActiveShelf,page)&&!staticEntity.loading("artist_release_groups")) ({ staticEntity.nextReleaseShelf(detailActiveShelf,page) }) else null,
+                            artistShelfCanContinue = { shelf -> staticEntity.canContinueShelf(shelf,page) },
                             footerContent = { palette ->
                                 ariaStaticEntityFooter(staticEntity,canonicalTracksForPage.isNotEmpty(),palette,
                                     onOpen = { row -> if(row.kind==CanonicalSearchKind.RECORDING)playCanonicalRecording(row) else viewModel.openCanonicalNativeDetail(row) },

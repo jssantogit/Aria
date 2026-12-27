@@ -32,6 +32,12 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ARIA_ENTITY_DISCOGRAPHY="aria-entity:discography"
+private val ariaTypedReleaseShelves=linkedMapOf("aria-entity:albums" to "Álbuns","aria-entity:singles" to "Singles e EPs","aria-entity:other" to "Outros lançamentos")
+internal fun ariaEntityTypedMarker(kind:String?)=when(kind?.trim()?.lowercase(java.util.Locale.ROOT)){
+    "album"->"aria-entity:albums"
+    "single","ep"->"aria-entity:singles"
+    else->"aria-entity:other"
+}
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
 private fun JsonObject.num(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
 private fun validUuid(v:String)=try{UUID.fromString(v).toString()==v}catch(_:Exception){false}
@@ -92,8 +98,9 @@ internal class AriaStaticEntityState(private val subject:AriaEntitySubject?,priv
     private var session:AriaStaticMetadataSession?=null
     private var modules by mutableStateOf<Map<String,AriaEntityBuffer>>(emptyMap())
     private var busy by mutableStateOf<Set<String>>(emptySet())
+    private var typedLimits by mutableStateOf<Map<String,Int>>(emptyMap())
     private fun current()=alive.get()&&session?.isCurrent()==true
-    fun close(){alive.set(false);session=null;modules=emptyMap();busy=emptySet()}
+    fun close(){alive.set(false);session=null;modules=emptyMap();busy=emptySet();typedLimits=emptyMap()}
     fun module(section:String)=modules[section]?.takeIf{current()}
     fun loading(section:String)=section in busy
     suspend fun prepare(){
@@ -117,6 +124,10 @@ internal class AriaStaticEntityState(private val subject:AriaEntitySubject?,priv
         val limit=ariaAdvanceVisibleLimit(old.limit)
         val cursor=old.cursor
         if(cursor==null||old.items.size>=limit){modules=modules+(section to old.copy(limit=limit));return}
+        fetch(section,old,limit,cursor,selected,s)
+    }
+    private fun fetch(section:String,old:AriaEntityBuffer,limit:Int,cursor:AriaPagedCursor,selected:AriaStaticMetadataSession,s:AriaEntitySubject){
+        if(section in busy)return
         busy=busy+section
         scope.launch{
             try{
@@ -127,15 +138,49 @@ internal class AriaStaticEntityState(private val subject:AriaEntitySubject?,priv
             }finally{busy=busy-section}
         }
     }
+    private fun typedCards(page:DetailPage,marker:String,m:AriaEntityBuffer):List<ShelfItem>{
+        val title=ariaTypedReleaseShelves[marker]?:return emptyList()
+        val native=page.sections.firstOrNull{it.title==title}?.items.orEmpty()
+        val indexed=m.items.mapNotNull{it.row?.takeIf{r->ariaEntityTypedMarker(r.releaseKind)==marker}?.let(::ariaPagedShelfCard)}
+        return (native+indexed).distinctBy{it.browseId?:it.title+"\u0000"+it.subtitle}
+    }
+    private fun typedLimit(marker:String)=typedLimits[marker]?:ARIA_VISIBLE_PAGE_SIZE
     fun augment(page:DetailPage):DetailPage{
-        val releases=module("artist_release_groups")?.visible.orEmpty().mapNotNull{it.row?.let(::ariaPagedShelfCard)}
+        val m=module("artist_release_groups")?:return page
+        val releases=m.visible.mapNotNull{it.row?.let(::ariaPagedShelfCard)}
         if(releases.isEmpty())return page
+        val base=page.sections.toMutableList()
+        for((marker,title) in ariaTypedReleaseShelves){
+            val cards=typedCards(page,marker,m)
+            if(cards.isEmpty())continue
+            val i=base.indexOfFirst{it.title==title}
+            val shelf=if(i>=0)base[i].copy(items=cards.take(typedLimit(marker)),moreBrowseId=marker)
+                else HomeShelf(title,cards.take(typedLimit(marker)),moreBrowseId=marker)
+            if(i>=0)base[i]=shelf else base+=shelf
+        }
         val shelf=HomeShelf("Discografia completa",releases,moreBrowseId=ARIA_ENTITY_DISCOGRAPHY)
-        return page.copy(sections=page.sections.filterNot{it.moreBrowseId==ARIA_ENTITY_DISCOGRAPHY}+shelf)
+        return page.copy(sections=base.filterNot{it.moreBrowseId==ARIA_ENTITY_DISCOGRAPHY}+shelf)
     }
     fun selectedRelease(browseId:String):CanonicalCatalogSearchRow?=
-        module("artist_release_groups")?.visible?.mapNotNull{it.row}?.firstOrNull{ariaPagedShelfCard(it).browseId==browseId}
-    fun canContinueShelf(shelf:HomeShelf?)=shelf?.moreBrowseId==ARIA_ENTITY_DISCOGRAPHY&&module("artist_release_groups")?.hasMore==true
+        module("artist_release_groups")?.items?.mapNotNull{it.row}?.firstOrNull{ariaPagedShelfCard(it).browseId==browseId}
+    fun canContinueShelf(shelf:HomeShelf?,page:DetailPage):Boolean{
+        val m=module("artist_release_groups")?:return false
+        val marker=shelf?.moreBrowseId?:return false
+        return if(marker==ARIA_ENTITY_DISCOGRAPHY)m.hasMore else marker in ariaTypedReleaseShelves&&
+            (typedCards(page,marker,m).size>typedLimit(marker)||m.cursor!=null)
+    }
+    fun nextReleaseShelf(shelf:HomeShelf?,page:DetailPage){
+        val marker=shelf?.moreBrowseId?:return
+        if(marker==ARIA_ENTITY_DISCOGRAPHY){next("artist_release_groups");return}
+        if(!canContinueShelf(shelf,page)||loading("artist_release_groups"))return
+        val m=module("artist_release_groups")?:return
+        val nextLimit=ariaAdvanceVisibleLimit(typedLimit(marker))
+        typedLimits=typedLimits+(marker to nextLimit)
+        val cursor=m.cursor?:return
+        if(typedCards(page,marker,m).size>=nextLimit)return
+        val s=subject?:return;val selected=session?:return
+        fetch("artist_release_groups",m,m.limit,cursor,selected,s)
+    }
     fun footerSection(hasLiveTracks:Boolean):String?=when(subject?.namespace){
         "musicbrainz_artist"->"artist_recordings"
         "musicbrainz_release_group"->"group_editions"

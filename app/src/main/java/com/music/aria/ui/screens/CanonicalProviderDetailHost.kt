@@ -229,7 +229,7 @@ internal fun CanonicalProviderDetailHost(
     val amsPaging = applePage?.amsArtistPaging
     val canContinueAms = amsEntry != null && appleReadAllowed &&
         amsPaging?.hasMore == true && !searching
-    val amsShelfView = when (activeShelf?.title) {
+    fun amsShelfView(title:String?)=when (title) {
         "Álbuns" -> AppleMusicWebArtistShelf.STUDIO_ALBUMS
         "Singles e EPs" -> AppleMusicWebArtistShelf.SINGLES_AND_EPS
         "Álbuns essenciais" -> AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS
@@ -239,6 +239,26 @@ internal fun CanonicalProviderDetailHost(
         "Com participação em" -> AppleMusicWebArtistShelf.APPEARS_ON
         else -> null
     }
+    val activeAmsView=amsShelfView(activeShelf?.title)
+    var amsVisibleLimits by remember(routeKey){mutableStateOf<Map<String,Int>>(emptyMap())}
+    fun amsLimit(title:String)=amsVisibleLimits[title]?:com.music.aria.ui.ARIA_VISIBLE_PAGE_SIZE
+    fun amsMore(shelf:HomeShelf):Boolean{
+        val view=amsShelfView(shelf.title)?:return false
+        val raw=page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
+        return isAms&&!searching&&(raw>amsLimit(shelf.title)||canContinueAms&&amsPaging?.pending?.any{it.view==view}==true)
+    }
+    fun loadAmsShelf(shelf:HomeShelf){
+        val view=amsShelfView(shelf.title)?:return
+        if(!amsMore(shelf)||amsEntry?.pagingLoading==true)return
+        val next=com.music.aria.ui.ariaAdvanceVisibleLimit(amsLimit(shelf.title))
+        amsVisibleLimits=amsVisibleLimits+(shelf.title to next)
+        val raw=page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
+        if(raw<next&&canContinueAms&&amsPaging?.pending?.any{it.view==view}==true)
+            viewModel.appleMusicWebDetailNavigation.loadNextArtist(routeKey,view)
+    }
+    val visiblePage=if(isAms&&amsPaging!=null)page.copy(sections=page.sections.map{shelf->
+        if(amsShelfView(shelf.title)!=null)shelf.copy(items=shelf.items.take(amsLimit(shelf.title)))else shelf
+    })else page
     com.music.aria.ui.CanonicalGenreGranularPagingEffect(
         tag=routeKey,enabled=canContinueAms && activeShelf == null,
         hasMore=amsPaging?.hasMore == true,loading=amsEntry?.pagingLoading == true,
@@ -249,7 +269,7 @@ internal fun CanonicalProviderDetailHost(
         amsPreviewPlaybackAllowed(gate) && onPlayMetadataSongs != null && onShuffleMetadataSongs != null
     val previewSongs = if (previewAllowed) amsDetailPreviewSongs(page,metadata) else emptyMap()
     DetailScreen(
-        page = page,
+        page = visiblePage,
         currentSong = currentSong,
         isPlaying = isPlaying,
         listState = listState,
@@ -309,11 +329,11 @@ internal fun CanonicalProviderDetailHost(
             viewModel::searchMoreAppleEditorialArtist else null,
         onArtistReleaseLoadMore = when {
             canContinueApple -> viewModel::loadMoreAppleEditorialArtist
-            canContinueAms && amsShelfView != null && amsEntry?.pagingLoading == false &&
-                amsPaging?.pending?.any { it.view == amsShelfView } == true ->
-                ({ viewModel.appleMusicWebDetailNavigation.loadNextArtist(routeKey,amsShelfView) })
+            activeShelf!=null&&activeAmsView!=null&&amsMore(activeShelf)&&amsEntry?.pagingLoading!=true -> ({loadAmsShelf(activeShelf)})
+            canContinueDiscogs&&activeShelf!=null -> ({viewModel.discogsNativeCatalog.loadNextArtistPage()})
             else -> null
         },
+        artistShelfCanContinue={shelf->amsMore(shelf)||canContinueApple||canContinueDiscogs},
         onSectionItemLongPress = onSectionItemLongPress,
         onCanonicalFeaturedReleaseOpen = if (isDiscogs || isAms) null
             else viewModel::openCanonicalNativeDetail,

@@ -453,6 +453,7 @@ internal fun DetailScreen(
     onArtistReleaseSearch: ((String) -> Unit)? = null,
     /** Same Apple discography pager from the native "Ver tudo" grid. */
     onArtistReleaseLoadMore: (() -> Unit)? = null,
+    artistShelfCanContinue: (HomeShelf) -> Boolean = { false },
     /** Exact product link accompanying a verified external promotional cover. */
     sourceArtworkStoreUrl: String? = null,
 ) {
@@ -1490,7 +1491,7 @@ internal fun DetailScreen(
                 }
             } else page.sections
             items(visibleReleaseSections) { shelf ->
-                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
+                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS || artistShelfCanContinue(shelf)
                 val displayItems = remember(shelf.items) {
                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
                 }
@@ -2456,7 +2457,8 @@ private fun ArtistShelfGridPage(
     onNearEnd: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
-    LaunchedEffect(gridState, shelf.items.size, onNearEnd) {
+    val latestNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
+    LaunchedEffect(gridState, shelf.items.size, onNearEnd != null) {
         if (onNearEnd != null) {
             snapshotFlow {
                 val layout = gridState.layoutInfo
@@ -2466,7 +2468,7 @@ private fun ArtistShelfGridPage(
                     totalItems = layout.totalItemsCount,
                 )
             }.first { it }
-            onNearEnd()
+            latestNearEnd?.invoke()
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
@@ -2495,6 +2497,11 @@ private fun ArtistShelfGridPage(
                         item.browseId, item.thumbnailUrl, appleGroupCardPromotions,
                     ),
                 )
+            }
+            if(onNearEnd!=null)item(span={GridItemSpan(maxLineSpan)}){
+                androidx.compose.material3.TextButton(onClick=onNearEnd,modifier=Modifier.fillMaxWidth()){
+                    Text("Carregar mais",color=palette.onBackground)
+                }
             }
         }
     }
