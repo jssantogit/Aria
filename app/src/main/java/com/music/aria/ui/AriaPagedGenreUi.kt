@@ -109,7 +109,7 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
 }
 internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     title=row.title,subtitle=row.subtitle.orEmpty(),thumbnailUrl=null,videoId=null,
-    browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,
+    browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,catalogReleaseDate=row.releaseDate,
 )
 internal const val ARIA_NATIVE_GENRE_PREFIX="aria-index-discogs:"
 internal data class AriaNativeGenreItem(val identity:String,val card:ShelfItem,val release:DiscogsNativeReleaseSearchRow?,val artist:DiscogsNativeArtistSearchRow?=null)
@@ -206,7 +206,14 @@ private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:
         val item=source.getOrNull(i)?:continue
         if(seen.add(cardKey(item)))out+=item
     }
-    return out
+    // Complete dates are ordered before the initial publication. Later arrivals
+    // still respect the committed visible prefix rather than jumping the scroll.
+    fun date(card:ShelfItem)=card.catalogReleaseDate?.let{runCatching{java.time.LocalDate.parse(it)}.getOrNull()}
+    return when(g.key){
+        "launch"->out.sortedWith(compareByDescending<ShelfItem>{date(it)})
+        "upcoming"->out.sortedWith(compareBy<ShelfItem>{date(it)==null}.thenBy{date(it)})
+        else->out
+    }
 }
 private fun visibleLimit(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>)=
     maxOf(limits[g.key]?:ARIA_VISIBLE_PAGE_SIZE,groupModules(g,modules).maxOfOrNull{it.visibleLimit}?:ARIA_VISIBLE_PAGE_SIZE)
@@ -233,18 +240,20 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
     for(g in groups){
         val native=sourceShelves(g,base)
         val raw=combinedGroupCards(g,base,modules)
-        val cards=if(g.key in setOf("discover","other"))raw.filter{cardKey(it) !in seen}else raw
-        seen.addAll(cards.map(::cardKey))
+        val destination=marker(g)
+        val committed=visiblePrefix[destination].orEmpty().toSet()
+        val cards=if(g.key=="discover")raw.filter{cardKey(it) !in seen||cardKey(it) in committed}else raw
         if(cards.isEmpty())continue
         val old=native.firstOrNull()
         val limit=visibleLimit(g,modules,limits)
         // Keep one native continuation if no index exists; never retag its
         // actions as a different provider or synthesize a latest ranking.
-        val destination=marker(g)
-        // The grouped shelf keeps a stable expansion key even when the index
-        // arrives late. Original provider roles are restored for actions.
+        // Only visible cards can suppress a new discovery. A buffered row
+        // outside the displayed window must not hide an independent shelf.
+        val shown=preserveVisiblePrefix(cards,visiblePrefix[destination].orEmpty()).take(limit)
+        seen.addAll(shown.map(::cardKey))
         val subtitle=g.subtitle
-        result+=HomeShelf(g.title,preserveVisiblePrefix(cards,visiblePrefix[destination].orEmpty()).take(limit),subtitle,destination,old?.moreParams,g.role)
+        result+=HomeShelf(g.title,shown,subtitle,destination,old?.moreParams,g.role)
     }
     // Unknown legacy editorial modules are retained (not silently discarded)
     // after known core sections, and navigation always remains last.
@@ -279,15 +288,18 @@ internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreMod
     val g=groupFor(module)?:return false
     return module.next!=null||combinedGroupCards(g,base,listOf(module)).size>module.visibleLimit
 }
-private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):Int{
+private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,
+    limits:Map<String,Int>,prefix:Map<String,List<String>>):Int{
     val cards=combinedGroupCards(g,base,modules)
-    if(g.key !in setOf("discover","other"))return cards.size
-    val groups=if(isGlobal(modules))globalGroups else genreGroups
-    val earlier=groups.takeWhile{it.key!=g.key}.flatMap{combinedGroupCards(it,base,modules)}.mapTo(HashSet(),::cardKey)
-    return cards.count{cardKey(it) !in earlier}
+    if(g.key!="discover")return cards.size
+    val earlier=genreGroups.takeWhile{it.key!=g.key}.flatMap{
+        preserveVisiblePrefix(combinedGroupCards(it,base,modules),prefix[marker(it)].orEmpty()).take(visibleLimit(it,modules,limits))
+    }.mapTo(HashSet(),::cardKey)
+    val committed=prefix[marker(g)].orEmpty().toSet()
+    return cards.count{cardKey(it) !in earlier||cardKey(it) in committed}
 }
-private fun groupHasMore(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>):Boolean=
-    groupModules(g,modules).any{it.next!=null}||eligibleCount(g,base,modules)>visibleLimit(g,modules,limits)
+private fun groupHasMore(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,limits:Map<String,Int>,prefix:Map<String,List<String>>):Boolean=
+    groupModules(g,modules).any{it.next!=null}||eligibleCount(g,base,modules,limits,prefix)>visibleLimit(g,modules,limits)
 internal fun ariaGenreRequiresFetch(eligible:Int,nextLimit:Int,hasCursor:Boolean):Boolean=hasCursor&&eligible<nextLimit
 internal fun ariaGenreNativeUniqueCount(base:List<HomeShelf>,role:CatalogShelfRole):Int{
     val group=genreGroups.singleOrNull{role in it.roles}?:return 0
@@ -303,6 +315,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     private var modules by mutableStateOf<List<AriaPagedGenreModule>>(emptyList())
     private var limits by mutableStateOf<Map<String,Int>>(emptyMap())
     private val busy=mutableSetOf<String>()
+    private var hiddenDiscoveryAttempts=0
     // Committed only after a successful composition, and never used to
     // authorize rows: derive always intersects with currently admitted data.
     private var visiblePrefix:Map<String,List<String>> = emptyMap()
@@ -341,7 +354,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             // A replacement session may represent a different signed index
             // generation. Never carry buffered rows, cursors or order across it.
             if(session!=null&&session!==candidate){
-                modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap()
+                modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();hiddenDiscoveryAttempts=0
             }
             session=candidate
             if(tag==null){
@@ -383,8 +396,23 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
-        (if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).filter{groupHasMore(it,shelves,if(current())modules else emptyList(),limits)}.mapTo(mutableSetOf(),::marker)
+        (if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).filter{groupHasMore(it,shelves,if(current())modules else emptyList(),limits,visiblePrefix)}.mapTo(mutableSetOf(),::marker)
     }else emptySet()
+    /** A valid cursor must not become unreachable just because the first page
+     * overlaps the visible shelves. Bounded background fill, no fake cards. */
+    fun hiddenDiscoveryPrimeKey(base:CatalogGenreDisplay):String?{
+        if(tag==ARIA_GLOBAL_CATALOG_TAG||!current()||hiddenDiscoveryAttempts>=3)return null
+        val group=genreGroups.single{it.key=="discover"}
+        val shelves=(base.state as? UiState.Success)?.data.orEmpty()
+        if(eligibleCount(group,shelves,modules,limits,visiblePrefix)>0)return null
+        return groupModules(group,modules).mapNotNull{it.next?.let{cursor->cursor.route+":"+cursor.page}}
+            .takeIf{it.isNotEmpty()}?.joinToString("|")
+    }
+    fun primeHiddenDiscovery(base:CatalogGenreDisplay){
+        if(hiddenDiscoveryPrimeKey(base)==null||"discover" in busy)return
+        hiddenDiscoveryAttempts++
+        loadNext(ARIA_PAGED_MODULE_PREFIX+"group:discover",base)
+    }
     fun row(card:ShelfItem,visibleTag:String):CanonicalCatalogSearchRow? {
         if(visibleTag!=tag||!current())return null
         return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
@@ -412,9 +440,9 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val members=if(current())groupModules(g,modules)else emptyList()
         val oldLimit=visibleLimit(g,modules,limits)
         val limit=ariaAdvanceVisibleLimit(oldLimit)
-        val eligible=eligibleCount(g,shelves,if(current())modules else emptyList())
+        val eligible=eligibleCount(g,shelves,if(current())modules else emptyList(),limits,visiblePrefix)
         if(!ariaGenreRequiresFetch(eligible,limit,members.any{it.next!=null})){
-            if(eligibleCount(g,shelves,if(current())modules else emptyList())>oldLimit)
+            if(eligibleCount(g,shelves,if(current())modules else emptyList(),limits,visiblePrefix)>oldLimit)
                 limits=limits+(g.key to limit)
             return
         }
@@ -426,11 +454,11 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 // Follow each authenticated cursor in bounded rounds until the
                 // requested visible window has eligible cards, or no progress.
                 for(round in 0 until 3){
-                    if(eligibleCount(g,shelves,modules)>=limit)break
+                    if(eligibleCount(g,shelves,modules,limits,visiblePrefix)>=limit)break
                     var progressed=false
                     for(old in groupModules(g,modules)){
                         val cursor=old.next?:continue
-                        if(eligibleCount(g,shelves,modules)>=limit)break
+                        if(eligibleCount(g,shelves,modules,limits,visiblePrefix)>=limit)break
                         val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
                         if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
                         val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
@@ -440,7 +468,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                     if(!progressed)break
                 }
                 if(!current()||session!==owner)return@launch
-                if(eligibleCount(g,shelves,modules)>oldLimit)limits=limits+(g.key to limit)
+                if(eligibleCount(g,shelves,modules,limits,visiblePrefix)>oldLimit)limits=limits+(g.key to limit)
             }finally{busy.remove(g.key)}
         }
     }

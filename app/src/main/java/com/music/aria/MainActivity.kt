@@ -1776,6 +1776,10 @@ private fun AriaApp(
     val pagedGenre = com.music.aria.ui.rememberAriaPagedGenreUiState(activeCanonicalGenre?.tag, selectedTab == TAB_EXPLORE)
     val canonicalGenreDisplay = pagedGenre.derive(canonicalGenreSourceDisplay)
     androidx.compose.runtime.SideEffect { pagedGenre.commitVisible(canonicalGenreDisplay) }
+    val hiddenDiscoveryKey=pagedGenre.hiddenDiscoveryPrimeKey(canonicalGenreSourceDisplay)
+    androidx.compose.runtime.LaunchedEffect(pagedGenre,hiddenDiscoveryKey) {
+        if(hiddenDiscoveryKey!=null)pagedGenre.primeHiddenDiscovery(canonicalGenreSourceDisplay)
+    }
     val canonicalGenreState = canonicalGenreDisplay.state
     val genreMbOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogMb
     val genreDiscogsOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogDiscogs

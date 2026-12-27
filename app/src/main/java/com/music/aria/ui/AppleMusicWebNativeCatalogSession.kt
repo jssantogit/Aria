@@ -452,7 +452,9 @@ internal fun amsStyleRecentReleaseShelf(
             if (date.isAfter(today) || date.isBefore(today.minusDays(maxAgeDays))) null else id to date
         }.toMap()
     val ordered = ids.distinct().filter { it in dates }.sortedByDescending { dates[it] }
-    return amsStyleTrackAlbumShelf(ordered,market,albums)?.withAmsGenreHeading(heading)
+    return amsStyleTrackAlbumShelf(ordered,market,albums)?.let{shelf->
+        shelf.copy(items=shelf.items.map{card->card.copy(catalogReleaseDate=AppleMusicWebNativeRoute.parse(card.browseId)?.id?.let{dates[it]?.toString()})}).withAmsGenreHeading(heading)
+    }
 }
 
 /** Only source-confirmed album credits nominate artists. Neither search rank nor
@@ -696,16 +698,21 @@ internal fun amsStyleCuratorPlaylistDetailMatches(
         amsVerifiedProfessionalStylePlaylist(identity,tag,market)
 }
 
+internal fun amsRecentCompleteDate(raw:String?,today:java.time.LocalDate):java.time.LocalDate? =
+    raw?.let{runCatching{java.time.LocalDate.parse(it)}.getOrNull()}?.takeIf{!it.isAfter(today)&&!it.isBefore(today.minusDays(180))}
+
 /** Existing HomeShelf model; no new screen and no fake playable IDs. */
 internal fun projectAppleMusicWebGenreLanding(
     landing: AppleMusicWebCuratorLanding, storefront: String, tag: String,
     releasesHeading: String = "Lançamentos",
+    today:java.time.LocalDate=java.time.LocalDate.now(),
 ): List<HomeShelf> {
     if (landing.tag != tag || !appleMusicWebGenreSupported(tag) ||
         !appleMusicWebCuratorMatches(landing.curator.identity, storefront, tag)) return emptyList()
     val seen = hashSetOf<String>()
     val items = landing.albums.mapNotNull { row ->
         val item = row.item
+        val date=amsRecentCompleteDate(item.releaseDate,today)?:return@mapNotNull null
         val route = AppleMusicWebNativeRoute.parse(item.scopedId) ?: return@mapNotNull null
         if (route.kind != AppleMusicWebKind.ALBUM || route.storefront != storefront ||
             row.room !in landing.curator.rooms ||
@@ -715,8 +722,8 @@ internal fun projectAppleMusicWebGenreLanding(
         ShelfItem(title = item.title, subtitle = item.artistName.orEmpty(),
             thumbnailUrl = appleMusicWebArtworkUrl(item.artworkUrl),
             videoId = null, browseId = route.browseId,
-            appleStoreUrl = appleMusicWebVerifiedStoreUrl(item))
-    }
+            appleStoreUrl = appleMusicWebVerifiedStoreUrl(item),catalogReleaseDate=date.toString())
+    }.sortedByDescending{it.catalogReleaseDate}
     return if (items.isEmpty()) emptyList() else listOf(HomeShelf(releasesHeading,items, catalogRole = CatalogShelfRole.GENRE_RELEASES))
 }
 
@@ -777,9 +784,10 @@ internal fun projectAmsCuratorExtraRoom(
         if (route.kind != spec.kind) return@mapNotNull null
         ShelfItem(title=item.title,subtitle=if (item.kind == AppleMusicWebKind.ARTIST) "" else item.artistName.orEmpty(),
             thumbnailUrl=appleMusicWebArtworkUrl(item.artworkUrl),videoId=null,browseId=route.browseId,
-            appleStoreUrl=appleMusicWebVerifiedStoreUrl(item))
+            appleStoreUrl=appleMusicWebVerifiedStoreUrl(item),catalogReleaseDate=item.releaseDate)
     }
-    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(spec.heading,it, catalogRole = amsGenreModuleRole(spec.heading)) }
+    val ordered=if(spec.heading=="Em breve")cards.sortedBy{it.catalogReleaseDate}else cards
+    return ordered.takeIf { it.isNotEmpty() }?.let { HomeShelf(spec.heading,it, catalogRole = amsGenreModuleRole(spec.heading)) }
 }
 
 /** The existing Explore grid can use only art already admitted by its
@@ -3524,11 +3532,12 @@ internal class AppleMusicWebNativeCatalogSession(
                                 ?: return@mapNotNull null
                             if (route.kind != AppleMusicWebKind.ALBUM || route.storefront != market ||
                                 item.title.isBlank()) return@mapNotNull null
+                            val date=amsRecentCompleteDate(item.releaseDate,java.time.LocalDate.now())?:return@mapNotNull null
                             ShelfItem(title=item.title,subtitle=item.artistName.orEmpty(),
                                 thumbnailUrl=appleMusicWebArtworkUrl(item.artworkUrl),
                                 videoId=null,browseId=route.browseId,
-                                appleStoreUrl=appleMusicWebVerifiedStoreUrl(item))
-                        }
+                                appleStoreUrl=appleMusicWebVerifiedStoreUrl(item),catalogReleaseDate=date.toString())
+                        }.sortedByDescending{it.catalogReleaseDate}
                         cards.takeIf { it.isNotEmpty() }?.let { HomeShelf("Lançamentos",it, catalogRole = CatalogShelfRole.GENRE_RELEASES) }
                     }
                     val pending = next?.let {

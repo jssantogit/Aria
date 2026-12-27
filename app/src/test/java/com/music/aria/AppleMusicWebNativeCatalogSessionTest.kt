@@ -299,7 +299,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                   {"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}}
                   ]}}}]}}}]}}}]}"""
                 else """{"data":[
-                    {"id":"123","type":"albums","attributes":{"name":"Accepted","artistName":"Artist","genreNames":["R&B/Soul"]}},
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","artistName":"Artist","genreNames":["R&B/Soul"],"releaseDate":"${java.time.LocalDate.now().minusDays(1)}"}},
                     {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
                     ]}"""
             }),policy)
@@ -347,7 +347,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                 assertEquals("/v1/editorial/br/rooms/456/contents",path)
                 assertEquals("25",args["offset"])
                 """{"data":[
-                    {"id":"123","type":"albums","attributes":{"name":"Accepted","genreNames":["R&B/Soul"]}},
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","genreNames":["R&B/Soul"],"releaseDate":"${java.time.LocalDate.now().minusDays(1)}"}},
                     {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
                     ],"next":"$next"}"""
             }),policy)
@@ -495,4 +495,12 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(listOf(card),shelf.items)
     }
 
+    @Test fun datedNativeLaunchesExcludeOldFutureAndPartialDates(){
+        val today=java.time.LocalDate.of(2026,12,27)
+        assertEquals(today,amsRecentCompleteDate("2026-12-27",today))
+        assertEquals(today.minusDays(180),amsRecentCompleteDate(today.minusDays(180).toString(),today))
+        assertNull(amsRecentCompleteDate(today.minusDays(181).toString(),today))
+        assertNull(amsRecentCompleteDate("2026-12-28",today))
+        assertNull(amsRecentCompleteDate("2026-12",today))
+    }
 }

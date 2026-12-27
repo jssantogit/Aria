@@ -436,6 +436,8 @@ data class ShelfItem(
     /** Source-reported recording identity evidence, never preview length. */
     val recordingDurationMs: Long? = null,
     val recordingIsrc: String? = null,
+    /** Source-observed date, display ordering only. Partial years are not exact dates. */
+    val catalogReleaseDate:String?=null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */

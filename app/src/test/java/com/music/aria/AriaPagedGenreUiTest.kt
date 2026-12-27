@@ -195,4 +195,24 @@ class AriaPagedGenreUiTest{
         assertEquals(25,ariaGenreNativeUniqueCount(base,CatalogShelfRole.GENRE_PLAYLISTS))
         assertTrue(ariaGenreRequiresFetch(ariaGenreNativeUniqueCount(base,CatalogShelfRole.GENRE_PLAYLISTS),40,true))
     }
+    @Test fun discoveryIgnoresOnlyVisibleOverlapAndKeepsCommittedPrefix(){
+        val cards=(1..50).map{ShelfItem("Song $it","Artist",null,null,"apple_music_web:br:song:$it")}
+        val base=listOf(HomeShelf("Faixas",cards,catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS),
+            HomeShelf("Para descobrir",cards,catalogRole=CatalogShelfRole.GENRE_DISCOVERY))
+        val first=ariaPagedGenreShelves(base,emptyList())
+        val discover=first.single{it.catalogRole==CatalogShelfRole.GENRE_DISCOVERY}
+        assertEquals(cards.subList(20,40),discover.items)
+        val later=ariaPagedGenreShelves(base,emptyList(),mapOf("tracks" to 40),ariaGenreVisiblePrefix(first))
+        assertEquals(discover.items,later.single{it.catalogRole==CatalogShelfRole.GENRE_DISCOVERY}.items)
+    }
+    @Test fun launchAndUpcomingUseActualDatesBeforeSourceOrder(){
+        val old=ShelfItem("Old","Artist",null,null,"album:1",catalogReleaseDate="2026-12-01")
+        val latest=old.copy(title="New",browseId="album:2",catalogReleaseDate="2026-12-26")
+        val later=old.copy(title="Later",browseId="album:3",catalogReleaseDate="2027-02-10")
+        val soon=old.copy(title="Soon",browseId="album:4",catalogReleaseDate="2027-01-10")
+        val result=ariaPagedGenreShelves(listOf(HomeShelf("Lançamentos",listOf(old,latest),catalogRole=CatalogShelfRole.GENRE_RELEASES),
+            HomeShelf("Em breve",listOf(later,soon),catalogRole=CatalogShelfRole.GENRE_COMING_SOON)),emptyList())
+        assertEquals(listOf(latest,old),result[0].items)
+        assertEquals(listOf(soon,later),result[1].items)
+    }
 }
