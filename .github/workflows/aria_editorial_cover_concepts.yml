@@ -1,0 +1,31 @@
+name: Aria — original cover concept research
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_editorial_cover_concepts.py','.github/workflows/aria_editorial_cover_concepts.yml']
+permissions:
+  contents: read
+jobs:
+  concept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install open typography and pinned renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
+          python -m pip install Pillow==11.3.0 fonttools==4.59.0
+      - name: Generate bounded original concepts and validate artwork contracts
+        run: python -u scripts/aria_editorial_cover_concepts.py --out "$RUNNER_TEMP/aria-cover-concepts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-original-cover-concepts
+          path: ${{ runner.temp }}/aria-cover-concepts/
+          retention-days: 14
+          if-no-files-found: error
