@@ -1,0 +1,38 @@
+name: Aria Index — explicit Discogs native release formats
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-discogs-release-format-evidence.yml','scripts/aria_discogs_release_format_evidence.py','scripts/test_aria_discogs_release_format_evidence.py']
+permissions:
+  contents: read
+jobs:
+  formats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python3 -m pip install 'stream-unzip==0.0.101'
+          python3 -m unittest discover -s scripts -p test_aria_discogs_release_format_evidence.py -v
+      - name: Verify same CC0 mirror and extract exact native format descriptions
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-formats"; mkdir -p "$root/output"
+          dataset=ofurkancoban/discogs-data-dumps-december-2026
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/view/$dataset" -o "$root/metadata.json"
+          jq -e '.licenseName=="CC0: Public Domain" and .title=="Discogs Data Dumps (December 2026)"' "$root/metadata.json" >/dev/null
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/list/$dataset" -o "$root/files.json"
+          jq -e '[(.datasetFiles // .files // .resources // [])[]|select(.name=="discogs_20261201_releases.csv" and .totalBytes==33024619121)]|length==1' "$root/files.json" >/dev/null
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --max-time 8100 --speed-limit 32768 --speed-time 180 "https://www.kaggle.com/api/v1/datasets/download/$dataset/discogs_20261201_releases.csv" | python3 scripts/aria_discogs_release_format_evidence.py --database "$root/output/discogs-formats.sqlite" --manifest "$root/output/manifest.json" --csv-bytes 33024619121 --csv-sha c2ddf507f57e4147445f6de864421260b61857b87509fe09998757309b1c8c11
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-discogs-native-format-evidence
+          path: ${{ runner.temp }}/discogs-formats/output/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 3
