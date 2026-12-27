@@ -20,6 +20,21 @@ class AriaPagedGenreUiTest{
         assertEquals(2,appendAriaPagedModule(module,route,"tracks",second)!!.rows.size)
         assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
     }
+    @Test fun immutableModuleReusesCardsAndRetainsExactActionIdentity(){
+        val route="genre/example/tracks"
+        val first=AriaPagedCatalogPage(listOf(row("11111111-1111-1111-1111-111111111111","Indexed")),2,AriaPagedCursor("v",route,1))
+        val module=appendAriaPagedModule(null,route,"tracks",first)!!
+        assertSame(module.cards,module.cards)
+        val card=module.cards.single()
+        val original=module.rows.single()
+        assertEquals(original,module.canonicalRow(card))
+        assertNull(module.canonicalRow(card.copy(title="Different")))
+        assertTrue(module.contains(original))
+        assertFalse(module.contains(original.copy(title="Different")))
+        assertNull(appendAriaPagedModule(module,route,"tracks",first.copy(next=null)))
+        val second=AriaPagedCatalogPage(listOf(row("22222222-2222-2222-2222-222222222222","Next")),2,null)
+        assertEquals(listOf("Indexed","Next"),appendAriaPagedModule(module,route,"tracks",second)!!.cards.map{it.title})
+    }
     @Test fun deduplicationCannotExhaustAVisiblePageWhileSourceCursorRemains(){
         assertTrue(ariaGenreRequiresFetch(5,40,true))
         assertTrue(ariaGenreRequiresFetch(39,40,true))

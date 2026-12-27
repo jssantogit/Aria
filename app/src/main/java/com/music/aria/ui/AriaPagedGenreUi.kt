@@ -210,18 +210,32 @@ internal data class AriaPagedGenreModule(
     val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList()
 ){
     val bufferedCount get()=rows.size+nativeRows.size
+    // Immutable page buffer: build card objects and exact lookup indexes once,
+    // not on every composition, paging decision or artwork completion.
+    private val canonicalCards by lazy { rows.map(::ariaPagedShelfCard) }
+    val cards:List<ShelfItem> by lazy { canonicalCards+nativeRows.map{it.card} }
+    val canonicalIds:Set<String> by lazy { rows.mapTo(HashSet()){it.musicBrainzId} }
+    val nativeIds:Set<String> by lazy { nativeRows.mapTo(HashSet()){it.identity} }
+    private val canonicalByBrowse by lazy { canonicalCards.zip(rows).associateBy{it.first.browseId} }
+    private val nativeByBrowse by lazy { nativeRows.associateBy{it.card.browseId} }
+    fun canonicalRow(card:ShelfItem):CanonicalCatalogSearchRow? =
+        canonicalByBrowse[card.browseId]?.takeIf{it.first==card}?.second
+    fun nativeRow(card:ShelfItem):AriaNativeGenreItem? =
+        nativeByBrowse[card.browseId]?.takeIf{it.card==card}
+    fun contains(row:CanonicalCatalogSearchRow):Boolean =
+        canonicalByBrowse["catalog:${row.kind.name}:${row.musicBrainzId}"]?.second==row
 }
 internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,kind:String,page:AriaPagedCatalogPage):AriaPagedGenreModule?{
-    if(existing!=null&&(existing.route!=route||existing.total!=page.total))return null
+    if(existing!=null&&(existing.route!=route||existing.kind!=kind||existing.total!=page.total))return null
     if(kind.startsWith("discogs_")){
         val rows=page.rows.map{ariaNativeGenreItem(kind,it)?:return null}
         val merged=existing?.nativeRows.orEmpty()+rows
-        if(merged.distinctBy{it.identity}.size!=merged.size||merged.size>page.total||page.next==null&&merged.size!=page.total)return null
+        if(rows.map{it.identity}.distinct().size!=rows.size||rows.any{it.identity in existing?.nativeIds.orEmpty()}||merged.size>page.total||page.next==null&&merged.size!=page.total)return null
         return AriaPagedGenreModule(route,kind,emptyList(),page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,merged)
     }
     val rows=page.rows.map{ariaPagedCatalogRow(kind,it)?:return null}
     val merged=existing?.rows.orEmpty()+rows
-    if(merged.distinctBy{it.musicBrainzId}.size!=merged.size||merged.size>page.total)return null
+    if(rows.map{it.musicBrainzId}.distinct().size!=rows.size||rows.any{it.musicBrainzId in existing?.canonicalIds.orEmpty()}||merged.size>page.total)return null
     if(page.next==null&&merged.size!=page.total)return null
     return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE)
 }
@@ -231,7 +245,7 @@ private fun neutralShelfLabel(value:String):String=value
     .replace(Regex("(?i)\\b(?:MusicBrainz|Discogs|Apple Music|iTunes|Last\\.fm|ListenBrainz)\\b"),"")
     .replace(Regex("\\s{2,}")," ").trim(' ','·','-',':','–','—','|')
 private fun cardKey(card:ShelfItem)=card.browseId?:card.videoId?:card.title+"\u0000"+card.subtitle
-private fun moduleCards(m:AriaPagedGenreModule)=m.rows.map(::ariaPagedShelfCard)+m.nativeRows.map{it.card}
+private fun moduleCards(m:AriaPagedGenreModule)=m.cards
 private fun groupModules(g:GenreDisplayGroup,modules:List<AriaPagedGenreModule>)=modules.filter{groupFor(it)?.key==g.key}
 internal fun ariaExplicitEssentialPlaylist(item:ShelfItem):Boolean{
     if(!item.browseId.orEmpty().contains(":playlist:"))return false
@@ -526,15 +540,15 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     }
     fun row(card:ShelfItem,visibleTag:String):CanonicalCatalogSearchRow? {
         if(visibleTag!=tag||!current())return null
-        return modules.asSequence().flatMap{it.rows.asSequence()}.firstOrNull{ariaPagedShelfCard(it)==card}
+        return modules.asSequence().mapNotNull{it.canonicalRow(card)}.firstOrNull()
     }
-    fun isVideo(card:ShelfItem,visibleTag:String):Boolean = visibleTag==tag&&current()&&modules.any{it.kind=="videos"&&it.rows.any{r->ariaPagedShelfCard(r)==card}}
+    fun isVideo(card:ShelfItem,visibleTag:String):Boolean = visibleTag==tag&&current()&&modules.any{it.kind=="videos"&&it.canonicalRow(card)!=null}
     fun native(card:ShelfItem,visibleTag:String):AriaNativeGenreItem? {
         if(visibleTag!=tag||!current())return null
-        return modules.asSequence().flatMap{it.nativeRows.asSequence()}.firstOrNull{it.card==card}
+        return modules.asSequence().mapNotNull{it.nativeRow(card)}.firstOrNull()
     }
     fun contains(row:CanonicalCatalogSearchRow,visibleTag:String):Boolean=
-        visibleTag==tag&&current()&&modules.any{row in it.rows}
+        visibleTag==tag&&current()&&modules.any{it.contains(row)}
     fun nativePagingNeeded(destination:String,base:CatalogGenreDisplay):Boolean{
         val g=genreGroups.singleOrNull{marker(it)==destination}?:return false
         val native=ariaGenreNativeUniqueCount((base.state as? UiState.Success)?.data.orEmpty(),g.role)
