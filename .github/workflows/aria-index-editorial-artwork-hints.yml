@@ -1,0 +1,30 @@
+name: Aria Index — compact signed artwork identity hint candidate
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-index-editorial-artwork-hints.yml','scripts/aria_index_editorial_identity_hints.py','scripts/test_aria_index_editorial_identity_hints.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hints:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_aria_index_editorial_identity_hints.py -v
+      - name: Restore pinned plan only and compact exact source hints
+        run: |
+          python3 scripts/aria_index_editorial_identity_hints.py --work "$RUNNER_TEMP/artwork-hint-work" --output "$RUNNER_TEMP/artwork-hint-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-editorial-artwork-hints
+          path: ${{ runner.temp }}/artwork-hint-output/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 3
