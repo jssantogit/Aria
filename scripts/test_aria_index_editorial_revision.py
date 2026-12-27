@@ -1,6 +1,6 @@
 import datetime as dt,sqlite3,unittest
 from uuid import UUID
-from aria_index_editorial_revision import prepare_formats,typed_rows,editorial_expected,NEW
+from aria_index_editorial_revision import prepare_formats,typed_rows,editorial_expected,NEW,annotate_artwork_hints
 from aria_index_static_v2 import route_segment
 from unittest.mock import patch
 class EditorialRevisionTest(unittest.TestCase):
@@ -71,4 +71,33 @@ class EditorialRevisionTest(unittest.TestCase):
             self.assertEqual(editorial_expected(db,"genre",as_of),{prefix+k:v for k,v in counts.items()})
         self.assertEqual(counts["launches"],2)
         self.assertEqual(counts["editorial_albums"],1)
+        db.close()
+
+    def test_compact_hints_belong_to_exact_recording_group_and_edition(self):
+        db=sqlite3.connect(":memory:")
+        db.execute("ATTACH DATABASE ':memory:' AS base");db.execute("ATTACH DATABASE ':memory:' AS hints")
+        db.executescript("""
+            CREATE TABLE base.disc_recording(id INTEGER,mbid BLOB);
+            CREATE TABLE base.disc_group(id INTEGER,mbid BLOB);
+            CREATE TABLE base.disc_credit(id INTEGER,name TEXT);
+            CREATE TABLE hints.recording_hint(recording INTEGER,isrc TEXT);
+            CREATE TABLE hints.group_hint(release_group INTEGER,gtin TEXT,edition_mbid BLOB,title TEXT,credit_id INTEGER,barcode_raw TEXT);
+            INSERT INTO base.disc_credit VALUES(7,'Exact Artist');
+            INSERT INTO hints.recording_hint VALUES(1,'USABC2612345');
+        """)
+        db.execute("INSERT INTO base.disc_recording VALUES(?,?)",(1,UUID(int=11).bytes))
+        db.execute("INSERT INTO base.disc_group VALUES(?,?)",(1,UUID(int=21).bytes))
+        db.execute("INSERT INTO hints.group_hint VALUES(?,?,?,?,?,?)",(1,"00036000291452",UUID(int=31).bytes,"Edition",7,"036000291452"))
+        def row(ns,i,**kw):return dict(identity=dict(namespace=ns,id=str(UUID(int=i))),title="Same",**kw)
+        rows=[row("musicbrainz_recording",11),row("musicbrainz_recording",12),
+              row("musicbrainz_release_group",21),row("musicbrainz_release",31,group_mbid=str(UUID(int=21))),
+              row("musicbrainz_release",32,group_mbid=str(UUID(int=21)))]
+        stats={};result=list(annotate_artwork_hints(db,rows,stats))
+        self.assertEqual(stats,dict(examined=5,hinted=3))
+        self.assertEqual(result[0]["artwork_identity_hint"]["isrcs"],["USABC2612345"])
+        self.assertNotIn("artwork_identity_hint",result[1])
+        self.assertEqual(result[2]["artwork_identity_hint"]["editions"][0]["edition_id"],str(UUID(int=31)))
+        self.assertEqual(result[3]["artwork_identity_hint"]["id"],str(UUID(int=31)))
+        self.assertNotIn("artwork_identity_hint",result[4])
+        self.assertEqual([r["identity"] for r in rows],[r["identity"] for r in result])
         db.close()
