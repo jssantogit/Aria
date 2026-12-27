@@ -1,0 +1,38 @@
+name: Spotify public metadata shape check
+on:
+  push:
+    branches: ['feature/spotify-kotlin-discovery-20261227']
+    paths: ['.github/workflows/spotify-public-shape.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check entity types and item counts only
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json, time, re
+          class StopRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          client = urllib.request.build_opener(StopRedirect())
+          keys = ["playlist/37i9dQZEVXbMDoHDwVN2tF","playlist/37i9dQZEVXbLRQDuF5jeBp","playlist/37i9dQZEVXbNG2KDcFcKOF","playlist/37i9dQZF1DXcBWIGoYBM5M","album/6N9PS4QXF1D0OWPk0Sxtb4","artist/0gxyHStUsqpMadRV0Di1Qt","show/4rOoJ6Egrf8K2IrywzwOMk","episode/07gKzPFkbvGF0cHoeG7ARS","track/4uLU6hMCjMI75M1A2tKUQC"]
+          for i, key in enumerate(keys):
+              kind, value = key.split('/')
+              time.sleep(1)
+              try:
+                  with client.open('https://open.spotify.com/embed/'+key,timeout=10) as r:
+                      raw=r.read(2097153)
+                      print('CHECK',i,kind,r.status,len(raw))
+              except urllib.error.HTTPError as e:
+                  print('CHECK',i,kind,e.code)
+                  if e.code in (401,403,429): raise SystemExit(1)
+                  continue
+              found = re.search(rb'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>',raw,re.S)
+              if not found:
+                  print('SHAPE no entity script')
+                  continue
+              entity=json.loads(found[1]).get('props',{}).get('pageProps',{}).get('state',{}).get('data',{}).get('entity') or {}
+              tracks=entity.get('trackList') or []
+              print('SHAPE',entity.get('type'),entity.get('id')==value,entity.get('uri')=='spotify:'+kind+':'+value,entity.get('relatedEntityUri')=='spotify:'+kind+':'+value,bool(entity.get('name') or entity.get('title')),len(tracks),sum(bool(t.get('uri') and t.get('title')) for t in tracks),bool(entity.get('visualIdentity',{}).get('image')))
+          PY

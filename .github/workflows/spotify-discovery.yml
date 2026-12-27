@@ -2,10 +2,11 @@ name: Spotify Kotlin discovery
 on:
   push:
     branches: ['feature/spotify-kotlin-discovery-20261227']
+    paths-ignore: ['.github/workflows/spotify-public-shape.yml']
 permissions:
   contents: read
 concurrency:
-  group: spotify-contracts-${{ github.ref }}
+  group: spotify-final-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
