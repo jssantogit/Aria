@@ -2,7 +2,7 @@ name: Aria Index — full signed metal and regional tag supplement
 on:
   push:
     branches: [study/aria-metal-supplement-20261226]
-    paths: ['.github/workflows/aria-index-metal-combined-supplement.yml']
+    paths: ['.github/workflows/aria-index-metal-combined-supplement.yml','scripts/aria_index_metal_combined_supplement.py','scripts/test_aria_index_metal_combined_supplement.py']
 permissions:
   contents: read
   actions: read
@@ -11,11 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_metal_supplement.py' -v
+      - run: |
+          python3 -m unittest discover -s scripts -p 'test_aria_index_metal_supplement.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_metal_combined_supplement.py' -v
   candidate:
     needs: contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 165
     steps:
       - uses: actions/checkout@v4
         with:

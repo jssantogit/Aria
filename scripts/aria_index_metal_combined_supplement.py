@@ -3,7 +3,7 @@
 Candidate only; free tags (including negative tags) must be checked before any
 publication. Retains source facts separately from inferred memberships.
 """
-import argparse,json,sqlite3,tempfile
+import argparse,json,sqlite3,tempfile,time
 from pathlib import Path
 from uuid import UUID
 from aria_source_index import digest,read,require
@@ -65,7 +65,10 @@ def obtain_artist_json(stage):
     require(all(i["kind"]=="artist" and i["source"]=="musicbrainz_signed_artist_json_tag" for i in claims),"artist JSON evidence")
     return [dict(i,detail=i) for i in claims],dict(artifact=ARTISTS,evidence_sha256=digest(evidence),snapshot=proof["snapshot"])
 
-def reverse_artist_induction(db):
+def phase(name):
+    print(f'ARIA_METAL_PHASE {name} monotonic={time.monotonic():.2f}',flush=True)
+
+def prepare_reverse_artist_induction(db):
     # Only independently tagged original works. A derived artist never seeds
     # the forward artist-discography query in this same materialization.
     db.executescript("""
@@ -81,17 +84,28 @@ def reverse_artist_induction(db):
     INSERT OR IGNORE INTO artist_target SELECT artist,route FROM artist_work;
     CREATE TEMP TABLE artist_target_id(artist INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO artist_target_id SELECT artist FROM artist_target;
-    INSERT OR IGNORE INTO artist_work SELECT ca.artist,'recording',r.id,b.route FROM artist_target_id a
+    -- Restrict reverse membership to exact solo credited entity IDs BEFORE
+    -- touching the route-first bank. Never run a per-recording scan of it.
+    CREATE TEMP TABLE reverse_recording(entity INTEGER,artist INTEGER,PRIMARY KEY(entity,artist)) WITHOUT ROWID;
+    INSERT OR IGNORE INTO reverse_recording SELECT r.id,ca.artist FROM artist_target_id a
        CROSS JOIN base.disc_credit_artist ca ON ca.artist=a.artist AND ca.position=0
-       JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
-       JOIN base.disc_recording r ON r.credit_id=c.id AND r.is_video=0
-       JOIN bank.route_recording b ON b.recording=r.id;
+       CROSS JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
+       CROSS JOIN base.disc_recording r ON r.credit_id=c.id AND r.is_video=0;
+    CREATE TEMP TABLE reverse_group(entity INTEGER,artist INTEGER,PRIMARY KEY(entity,artist)) WITHOUT ROWID;
+    INSERT OR IGNORE INTO reverse_group SELECT g.id,ca.artist FROM artist_target_id a
+       CROSS JOIN base.disc_credit_artist ca ON ca.artist=a.artist AND ca.position=0
+       CROSS JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
+       CROSS JOIN base.disc_group g ON g.credit_id=c.id;
+    """)
+    phase("reverse_entity_ids_ready")
+
+def finish_reverse_artist_induction(db):
+    db.executescript("""
+    INSERT OR IGNORE INTO artist_work SELECT a.artist,'recording',b.entity,b.route
+       FROM reverse_recording a JOIN bank_subset_recording b ON b.entity=a.entity;
+    INSERT OR IGNORE INTO artist_work SELECT a.artist,'release_group',b.entity,b.route
+       FROM reverse_group a JOIN bank_subset_group b ON b.entity=a.entity;
     CREATE INDEX artist_work_by_artist ON artist_work(artist,kind,entity);
-    -- Group support is a distinct original work, not every edition or track.
-    INSERT OR IGNORE INTO artist_work SELECT ca.artist,'release_group',g.id,b.route FROM artist_target_id a
-       CROSS JOIN base.disc_credit_artist ca ON ca.artist=a.artist AND ca.position=0
-       JOIN base.disc_credit c ON c.id=ca.credit AND c.expected_artists=1
-       JOIN base.disc_group g ON g.credit_id=c.id JOIN bank.route_release_group b ON b.release_group=g.id;
     CREATE TABLE result.artist_support(route TEXT,artist INTEGER,support INTEGER,sample INTEGER,agreement_bp INTEGER,PRIMARY KEY(route,artist)) WITHOUT ROWID;
     WITH counts AS(SELECT artist,route,count(*) n FROM artist_work GROUP BY artist,route),
     samples AS(SELECT artist,count(*) n FROM (SELECT DISTINCT artist,kind,entity FROM artist_work) GROUP BY artist),
@@ -190,19 +204,37 @@ def materialize(db,claims,include_release_context=False):
       CROSS JOIN base.disc_group g ON g.credit_id=c.id
       WHERE p.kind='artist' AND lower(trim(ar.name)) NOT IN ('various artists','various','vários artistas','[unknown]','[no artist]','[traditional]','[anonymous]','unknown artist');
     """)
-    if include_release_context:release_context(db)
+    phase("direct_and_forward_candidates_ready")
+    if include_release_context:
+        release_context(db)
+        prepare_reverse_artist_induction(db)
     # Restrict explicit-conflict materialization to exact candidate entities.
     for suffix,kind,field,bank,table in (("recording","recording","recording","route_recording","disc_recording"),("group","release_group","release_group","route_release_group","disc_group")):
         append_release_ids="INSERT OR IGNORE INTO candidate_recording_id SELECT entity FROM release_context;" if suffix=="recording" and include_release_context else ""
+        append_reverse_ids=f"INSERT OR IGNORE INTO candidate_{suffix}_all_id SELECT entity FROM reverse_{suffix};" if include_release_context else ""
+        phase("bank_subset_"+suffix+"_start")
         db.executescript(f"""
         CREATE TEMP TABLE candidate_{suffix}_id(entity INTEGER PRIMARY KEY);
         INSERT OR IGNORE INTO candidate_{suffix}_id SELECT entity FROM candidate_{suffix};
         {append_release_ids}
+        CREATE TEMP TABLE candidate_{suffix}_all_id(entity INTEGER PRIMARY KEY);
+        INSERT OR IGNORE INTO candidate_{suffix}_all_id SELECT entity FROM candidate_{suffix}_id;
+        {append_reverse_ids}
+        CREATE TEMP TABLE bank_subset_{suffix}(entity INTEGER,route TEXT,PRIMARY KEY(entity,route)) WITHOUT ROWID;
+        """)
+        # bank PK is (route,entity), not (entity,route). A forced single scan of
+        # the immutable bank with point lookups into the small integer PK table
+        # avoids quadratic loops or building an automatic index on the full bank.
+        scan=f"SELECT b.{field},b.route FROM bank.{bank} b CROSS JOIN candidate_{suffix}_all_id c ON c.entity=b.{field}"
+        print("ARIA_METAL_PLAN "+suffix+" "+json.dumps([tuple(x) for x in db.execute("EXPLAIN QUERY PLAN "+scan)]),flush=True)
+        db.execute(f"INSERT OR IGNORE INTO bank_subset_{suffix} "+scan)
+        phase("bank_subset_"+suffix+"_ready")
+        db.executescript(f"""
         CREATE TEMP TABLE known_{suffix}(entity INTEGER,route TEXT,PRIMARY KEY(entity,route)) WITHOUT ROWID;
-        INSERT OR IGNORE INTO known_{suffix} SELECT b.{field},b.route FROM bank.{bank} b JOIN candidate_{suffix}_id c ON c.entity=b.{field};
+        INSERT OR IGNORE INTO known_{suffix} SELECT b.entity,b.route FROM candidate_{suffix}_id c CROSS JOIN bank_subset_{suffix} b ON b.entity=c.entity;
         INSERT OR IGNORE INTO known_{suffix} SELECT g.entity_id,coalesce(t.route,'unmapped-source-genre:'||g.genre)
-           FROM base.global_direct_genre g JOIN candidate_{suffix}_id c ON c.entity=g.entity_id LEFT JOIN genre_route t ON t.genre=g.genre
-           WHERE g.entity='{kind}' AND g.votes>0;
+           FROM candidate_{suffix}_id c CROSS JOIN base.global_direct_genre g ON g.entity='{kind}' AND g.entity_id=c.entity
+           LEFT JOIN genre_route t ON t.genre=g.genre WHERE g.votes>0;
         INSERT OR IGNORE INTO known_{suffix} SELECT p.entity,p.route FROM positive p JOIN candidate_{suffix}_id c ON c.entity=p.entity WHERE p.kind='{kind}';
         """)
         quarantine="AND NOT EXISTS(SELECT 1 FROM genre_route t JOIN base.full_genre_quarantine q ON q.genre=t.genre WHERE t.route=c.route AND q.recording=c.entity)" if suffix=="recording" else ""
@@ -212,9 +244,12 @@ def materialize(db,claims,include_release_context=False):
           AND NOT EXISTS(SELECT 1 FROM result.source_claim n WHERE n.route=c.route AND n.kind='{kind}' AND n.entity=c.entity AND n.votes<=0)
           AND NOT EXISTS(SELECT 1 FROM genre_route t JOIN base.global_direct_genre n ON n.genre=t.genre WHERE t.route=c.route AND n.entity='{kind}' AND n.entity_id=c.entity AND n.votes<0)
           {quarantine}""")
+        phase("inferred_"+suffix+"_ready")
     if include_release_context:
         finish_release_context(db)
-        reverse_artist_induction(db)
+        phase("release_context_ready")
+        finish_reverse_artist_induction(db)
+        phase("reverse_artist_ready")
     db.commit()
     stats={}
     for t in ("artist","recording","group"):
@@ -228,14 +263,16 @@ def main():
     a.work.mkdir(parents=True,exist_ok=True);a.out.mkdir(exist_ok=True);path=a.out/"supplement.sqlite";require(not path.exists(),"existing output")
     here=Path(__file__).parent;NEEDED["metal-supplement"]=("base","bank")
     with tempfile.TemporaryDirectory(dir=a.work) as td:
-        stage=Path(td);doc,source_sha=obtain(stage)
-        db,m,fsha=selected(stage,"metal-supplement",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
+        stage=Path(td);phase("specialist_restore_start");doc,source_sha=obtain(stage);phase("specialist_restore_done")
+        phase("base_bank_restore_start");db,m,fsha=selected(stage,"metal-supplement",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
+        phase("base_bank_restore_done")
         try:
             db.execute("PRAGMA query_only=OFF");db.execute("PRAGMA temp_store=FILE")
             claims=list(specialist_claims(doc));bridge=None
             if a.bridge:
                 additional,bridge=obtain_bridge(stage,m,fsha);claims.extend(additional)
                 artist_claims,artist_proof=obtain_artist_json(stage);claims.extend(artist_claims)
+            phase("all_sources_ready")
             db.execute("ATTACH DATABASE ? AS result",(str(path),));stats=materialize(db,claims,include_release_context=a.bridge)
         finally:db.close()
     receipt=dict(scope="specialist_supplement_candidate_pending_free_tag_negatives_not_published",generation=m["generation"],full_proof_sha256=fsha,source_components={k:m["components"][k] for k in ("base","bank")},artifact=SPECIALIST,source_sha256=source_sha,database_sha256=digest(path),**stats)
