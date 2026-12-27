@@ -1,0 +1,51 @@
+name: Aria — full membership authorial collection bank
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_authorial_bank_projection.py','scripts/test_aria_authorial_bank_projection.py','.github/workflows/aria-authorial-bank-projection.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Check exact evidence, year scopes and stable collection identity
+        env:
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/test_aria_authorial_bank_projection.py
+  project:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Project full authenticated genre membership and earliest ordinary album years
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_authorial_bank_projection.py --reference index-ref/scripts --output "$RUNNER_TEMP/aria-authorial-bank"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-authorial-full-bank-unsigned
+          path: ${{ runner.temp }}/aria-authorial-bank/
+          retention-days: 14
+          if-no-files-found: error
