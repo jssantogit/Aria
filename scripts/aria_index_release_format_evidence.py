@@ -112,13 +112,13 @@ def run(core,db,stage):
     return counts
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--core",type=Path,required=True);p.add_argument("--sha256",required=True);p.add_argument("--database",type=Path,required=True);p.add_argument("--manifest",type=Path,required=True)
+    p.add_argument("--snapshot",required=True);p.add_argument("--core",type=Path,required=True);p.add_argument("--sha256",required=True);p.add_argument("--database",type=Path,required=True);p.add_argument("--manifest",type=Path,required=True)
     a=p.parse_args()
     require(digest(a.core)==a.sha256 and not a.database.exists(),"snapshot lineage or output")
     with tempfile.TemporaryDirectory(dir=a.database.parent) as td,sqlite3.connect(a.database) as db:
         db.executescript("PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA temp_store=FILE;PRAGMA cache_size=-131072;")
         counts=run(a.core,db,Path(td))
-    proof=dict(scope="explicit_release_format_metadata_not_genre_assignments",snapshot="20261216-002810",core_sha256=a.sha256,database_sha256=digest(a.database),counts=counts)
+    proof=dict(scope="explicit_release_format_metadata_not_genre_assignments",snapshot=a.snapshot,core_sha256=a.sha256,database_sha256=digest(a.database),counts=counts)
     a.manifest.write_text(json.dumps(proof,ensure_ascii=True,sort_keys=True)+"\n")
     print("ARIA_RELEASE_FORMAT_EVIDENCE "+json.dumps(counts,ensure_ascii=True,sort_keys=True),flush=True)
 if __name__=="__main__":main()
