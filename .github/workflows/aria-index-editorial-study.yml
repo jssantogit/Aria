@@ -1,0 +1,65 @@
+name: Aria Index — independent editorial organizer study
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-index-editorial-study.yml','scripts/aria_index_editorial_study.py','scripts/test_aria_index_editorial_study.py','app/src/test/java/com/music/aria/AriaEditorialOrganizerLiveStudyTest.kt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_editorial_study.py' -v
+      - name: Inspect exact sequence-3 membership and build editorial comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/aria_index_editorial_study.py --work "$RUNNER_TEMP/editorial-work" --report "$RUNNER_TEMP/aria-editorial-study.json" --as-of 2026-12-27
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-independent-editorial-study
+          path: ${{ runner.temp }}/aria-editorial-study.json
+          if-no-files-found: error
+          retention-days: 14
+  ams:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ARIA_EDITORIAL_LIVE_STUDY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Real BR curator and exact-label search comparison
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaEditorialOrganizerLiveStudyTest'
+      - name: Extract source metadata observations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaEditorialOrganizerLiveStudyTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter('system-out'):
+              for line in (n.text or '').splitlines():
+                  if line.startswith('ARIA_AMS_'):print(line)
+          assert int(r.attrib['tests'])==1 and int(r.attrib['skipped'])==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-ams-editorial-live-study
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14
