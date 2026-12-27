@@ -39,9 +39,17 @@ def make_playlist(recipe,scope,title,members,generation):
     return meta,out
 def make_station(mode,scope,title,generation):
     id=stable_id("aria_station_recipe",mode,scope)
-    return dict(identity=identity("aria_station_recipe",id),title=title,recipe=mode,scope=scope,recipe_version=VERSION,
-      editorial_revision=sha(encoded([VERSION,mode,scope])),generation=generation,ownership="aria",artwork_ref=None,
-      queue_policy=dict(buffer=20,artist_cooldown=3,repeat_same_recording=False,availability="resolve_at_use"),
+    policy=dict(buffer=20,repeat_same_recording=False,availability="resolve_at_use",album_diversity_preferred=True)
+    if mode=="artist_catalog":
+        policy.update(seed_credit_only=True,artist_cooldown=0)
+    elif mode=="artist_related":
+        policy.update(seed_related_cycle=["seed","seed","related","seed","related"],related_artist_cooldown=3,
+                      fallback="eligible_seed_or_related_only",artist_cooldown_scope="related_only")
+    else:
+        policy.update(artist_cooldown=3,artist_cooldown_scope="all")
+    return dict(identity=identity("aria_station_recipe",id),title=title,recipe=mode,scope=scope,recipe_version="station-research-v2",
+      editorial_revision=sha(encoded(["station-research-v2",mode,scope,policy])),generation=generation,ownership="aria",artwork_ref=None,
+      queue_policy=policy,
       detail_route=f"entity/aria_station_recipe/{id}/descriptor",publication_state="research_candidate")
 def read_all(path,root,route,expect):
     cursor=None;got=[]
