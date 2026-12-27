@@ -1,0 +1,26 @@
+name: Aria — authorial playlists research rules and replay
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_authorial_recipes_pilot.py','.github/workflows/aria_authorial_playlists.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  playlists:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run controls and authenticated metadata replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/aria_authorial_recipes_pilot.py playlists
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-authorial-playlists-study
+          path: ${{ runner.temp }}/aria-playlists-study.json
+          retention-days: 3
+          if-no-files-found: error
