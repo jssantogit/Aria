@@ -420,6 +420,10 @@ enum class SearchFilter(val label: String, val params: String?) {
 }
 
 /** A card in a home-feed carousel: either a track (videoId) or an album/playlist (browseId). */
+/** Positive identity nominations from an authenticated Aria Index page; never provider IDs. */
+data class CatalogArtworkEditionHint(val editionId:String,val gtin:String,val title:String,val credit:String)
+data class CatalogArtworkIdentityHint(val namespace:String,val id:String,val isrcs:List<String> = emptyList(),val editions:List<CatalogArtworkEditionHint> = emptyList())
+
 data class ShelfItem(
     val title: String,
     val subtitle: String,
@@ -438,6 +442,7 @@ data class ShelfItem(
     val recordingIsrc: String? = null,
     /** Source-observed date, display ordering only. Partial years are not exact dates. */
     val catalogReleaseDate:String?=null,
+    val catalogArtworkIdentityHint:CatalogArtworkIdentityHint?=null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */

@@ -74,6 +74,36 @@ private fun groupFor(module:AriaPagedGenreModule)=
     (if(module.route.startsWith("catalog/"))globalGroups else genreGroups).singleOrNull{module.kind in it.kinds}
 private fun JsonObject.text(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
 private fun JsonObject.long(k:String)=(get(k) as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull
+/** Invalid or foreign optional hints do not invalidate the catalogue row.
+ * The parent is an already authenticated Aria Index page; scope is exact. */
+internal fun ariaArtworkIdentityHint(value:JsonObject,namespace:String,id:String):com.music.aria.data.model.CatalogArtworkIdentityHint?{
+    val hint=value["artwork_identity_hint"] as? JsonObject?:return null
+    if(hint.text("scope")!="source_identity_hint_v1"||hint.text("namespace")!=namespace||hint.text("id")!=id)return null
+    fun validUuid(raw:String?)=raw?.takeIf{runCatching{java.util.UUID.fromString(it).toString()==it}.getOrDefault(false)}
+    if(validUuid(id)==null)return null
+    if(namespace=="musicbrainz_recording"){
+        val raw=hint["isrcs"] as? JsonArray?:return null
+        if(raw.isEmpty()||raw.size>4||hint.containsKey("editions"))return null
+        val codes=raw.map{(it as? JsonPrimitive)?.takeIf{p->p.isString}?.content?.takeIf{code->com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(code)==code}?:return null}
+        if(codes.distinct().size!=codes.size)return null
+        return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,isrcs=codes)
+    }
+    if(namespace !in setOf("musicbrainz_release","musicbrainz_release_group"))return null
+    val raw=hint["editions"] as? JsonArray?:return null
+    if(raw.isEmpty()||raw.size>3||hint.containsKey("isrcs"))return null
+    val editions=raw.map{
+        val row=it as? JsonObject?:return null
+        val edition=validUuid(row.text("edition_id"))?:return null
+        if(namespace=="musicbrainz_release"&&edition!=id)return null
+        val gtin=row.text("gtin")?.takeIf{code->com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebGtin(code)==code}?:return null
+        val title=row.text("title")?.takeIf{t->t.isNotBlank()&&t.length<=512}?:return null
+        val credit=row.text("credit")?.takeIf{t->t.isNotBlank()&&t.length<=512}?:return null
+        com.music.aria.data.model.CatalogArtworkEditionHint(edition,gtin,title,credit)
+    }
+    if(editions.map{it.gtin}.distinct().size!=editions.size)return null
+    return com.music.aria.data.model.CatalogArtworkIdentityHint(namespace,id,editions=editions)
+}
+
 internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogSearchRow? {
     val identity=value["identity"] as? JsonObject
     val id=identity?.text("id")?:value.text("id")?:return null
@@ -105,11 +135,12 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
     if(kind=="launches"&&fullDate==null)return null
     return CanonicalCatalogSearchRow(id,type,title,credit,releaseDate=fullDate?:year,
         releaseKind=value.text("primary_type"),durationMs=value.long("duration_ms")?.takeIf{it>0},
-        artistScopeMbid=value.text("lead_artist"),coverGroupMbid=value.text("group_mbid"))
+        artistScopeMbid=value.text("lead_artist"),coverGroupMbid=value.text("group_mbid"),
+        artworkIdentityHint=identity?.text("namespace")?.let{ariaArtworkIdentityHint(value,it,id)})
 }
 internal fun ariaPagedShelfCard(row:CanonicalCatalogSearchRow)=ShelfItem(
     title=row.title,subtitle=row.subtitle.orEmpty(),thumbnailUrl=null,videoId=null,
-    browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,catalogReleaseDate=row.releaseDate,
+    browseId="catalog:${row.kind.name}:${row.musicBrainzId}",recordingDurationMs=row.durationMs,catalogReleaseDate=row.releaseDate,catalogArtworkIdentityHint=row.artworkIdentityHint,
 )
 internal const val ARIA_NATIVE_GENRE_PREFIX="aria-index-discogs:"
 internal data class AriaNativeGenreItem(val identity:String,val card:ShelfItem,val release:DiscogsNativeReleaseSearchRow?,val artist:DiscogsNativeArtistSearchRow?=null)

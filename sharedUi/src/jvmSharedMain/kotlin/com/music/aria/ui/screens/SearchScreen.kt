@@ -162,6 +162,8 @@ data class CanonicalCatalogSearchRow(
     val recordingTitle: String? = null,
     /** Exact recording identifier observed in the source response, for visual matching. */
     val recordingIsrc: String? = null,
+    /** Optional exact signed source identity nomination; not an artwork match. */
+    val artworkIdentityHint:com.music.aria.data.model.CatalogArtworkIdentityHint?=null,
 )
 
 /**

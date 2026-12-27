@@ -84,4 +84,22 @@ class DynamicCatalogProviderPolicyTest {
         assertEquals(setOf("1","2"),amsIdentityArtworkRows(proof,rows,com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.SONG).map{it.id}.toSet())
     }
 
+    @Test fun compactHintOnlyNominatesExactSubjectAndCredit(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val other="49204a7a-ed85-407a-828f-6fd46f1d8127"
+        val row=com.music.aria.data.model.ShelfItem("Song","Artist",null,null,"catalog:RECORDING:$id",
+            recordingDurationMs=90_000L,catalogArtworkIdentityHint=com.music.aria.data.model.CatalogArtworkIdentityHint("musicbrainz_recording",id,isrcs=listOf("USABC2612345")))
+        val proof=readAriaEmbeddedArtworkEvidence(row)!!
+        assertEquals(setOf("USABC2612345"),proof.isrcs)
+        assertEquals(90_000L,proof.durationMs)
+        assertNull(readAriaEmbeddedArtworkEvidence(row.copy(browseId="catalog:RECORDING:$other")))
+        val edition=com.music.aria.data.model.CatalogArtworkEditionHint(other,"00036000291452","Edition","Other Artist")
+        val album=row.copy(title="Album",browseId="catalog:RELEASE_GROUP:$id",catalogArtworkIdentityHint=
+            com.music.aria.data.model.CatalogArtworkIdentityHint("musicbrainz_release_group",id,editions=listOf(edition)))
+        assertNull(readAriaEmbeddedArtworkEvidence(album))
+        val good=album.copy(catalogArtworkIdentityHint=album.catalogArtworkIdentityHint!!.copy(editions=listOf(edition.copy(credit="Artist"))))
+        assertEquals(setOf("00036000291452"),readAriaEmbeddedArtworkEvidence(good)!!.barcodes)
+        val exact=good.copy(browseId="catalog:RELEASE:$id",catalogArtworkIdentityHint=good.catalogArtworkIdentityHint!!.copy(namespace="musicbrainz_release"))
+        assertNull(readAriaEmbeddedArtworkEvidence(exact))
+    }
 }

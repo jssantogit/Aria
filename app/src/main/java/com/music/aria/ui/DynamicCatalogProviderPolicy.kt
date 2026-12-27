@@ -163,10 +163,19 @@ internal fun rememberAmsSupplementalShelfArtwork(
     val resolved=remember(pending){androidx.compose.runtime.mutableStateMapOf<com.music.aria.data.model.ShelfItem,SourceArtworkResolution>()}
     val blocked=remember(pending){androidx.compose.runtime.mutableStateOf(false)}
     val signedIndex=remember(pending){androidx.compose.runtime.mutableStateOf<com.music.aria.data.catalog.metadata.AriaStaticMetadataSession?>(null)}
+    val signedAuthorization=remember(pending){androidx.compose.runtime.mutableStateOf<()->Boolean>({false})}
     LaunchedEffect(pending,active,gate,policy) {
         if(!active || gate==null || editorial==null)return@LaunchedEffect
         fun current()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial)
         var indexAttempted=false
+        var leaseAttempted=false
+        suspend fun openIndex(){
+            if(indexAttempted||!signedAuthorization.value())return
+            indexAttempted=true
+            signedIndex.value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.current()?.prepareStaticMetadata(signedAuthorization.value)
+            }
+        }
         for(first in pending) {
             if(!current())break
             delay(100) // coalesce mounted cards in the same composition/frame
@@ -185,26 +194,28 @@ internal fun rememberAmsSupplementalShelfArtwork(
             val images=(result as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
             images.forEach{(card,url)->resolved[card]=SourceArtworkResolution(url,false)}
             val missing=cards.filter{it !in images}
-            if(!terminal && missing.isNotEmpty()&&!indexAttempted){
-                indexAttempted=true
+            if(!terminal&&missing.isNotEmpty()&&!leaseAttempted){
+                leaseAttempted=true
                 val lease=acquireMusicBrainzIndexGenreDiscoveryLease(gate)
-                if(lease!=null){
-                    signedIndex.value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                        com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.current()?.prepareStaticMetadata{
-                            current()&&lease.isCurrent()
-                        }
-                    }
-                }
+                if(lease!=null)signedAuthorization.value={current()&&lease.isCurrent()}
             }
+            val candidates=missing.filter{amsSupplementalArtworkKind(it) in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM)}
+            // Signed page hints avoid a separate entity range read per card.
+            // A missing hint is not negative evidence, and older index roots
+            // retain the complete identity entity fallback.
+            val embedded=if(!terminal&&signedAuthorization.value())candidates.mapNotNull{
+                readAriaEmbeddedArtworkEvidence(it)?.let{proof->it to proof}
+            }.toMap()else emptyMap()
+            if(!terminal&&candidates.any{it !in embedded})openIndex()
             val idx=signedIndex.value?.takeIf{it.isCurrent()}
-            val evidence=if(!terminal&&idx!=null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                missing.filter{amsSupplementalArtworkKind(it) in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM)}.mapNotNull{card->
-                    readAriaSignedArtworkEvidence(card,idx)?.let{card to it}
-                }.toMap()
+            val extra=if(!terminal&&idx!=null)kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                candidates.filter{it !in embedded}.mapNotNull{card->readAriaSignedArtworkEvidence(card,idx)?.let{card to it}}.toMap()
             }else emptyMap()
+            val evidence=embedded+extra
+            fun proofCurrent()=signedAuthorization.value()&&(idx==null||idx.isCurrent())
             if(!current())break
             val batchResult:com.music.aria.data.providers.ProviderCallResult<Map<com.music.aria.data.model.ShelfItem,String>> =
-                if(evidence.isNotEmpty()&&idx?.isCurrent()==true)session.signedSongArtworkBatch(evidence,idx::isCurrent)
+                if(evidence.values.any{it.isrcs.isNotEmpty()}&&proofCurrent())session.signedSongArtworkBatch(evidence,::proofCurrent)
                 else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
             if(!current())break
             fun terminalResult(result:com.music.aria.data.providers.ProviderCallResult<*>):Boolean =
@@ -213,14 +224,18 @@ internal fun rememberAmsSupplementalShelfArtwork(
                 (result is com.music.aria.data.providers.ProviderCallResult.Failed&&
                     (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
             val albumResult:com.music.aria.data.providers.ProviderCallResult<Map<com.music.aria.data.model.ShelfItem,String>> =
-                if(!terminalResult(batchResult)&&idx?.isCurrent()==true&&evidence.values.any{it.barcodes.isNotEmpty()})
-                    session.signedAlbumArtworkBatch(evidence,idx::isCurrent)
+                if(!terminalResult(batchResult)&&proofCurrent()&&evidence.values.any{it.barcodes.isNotEmpty()})
+                    session.signedAlbumArtworkBatch(evidence,::proofCurrent)
                 else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
             if(!current())break
             val batchTerminal=terminalResult(batchResult)||terminalResult(albumResult)
             if(batchTerminal)blocked.value=true
             val signedImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()+
                 (albumResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            signedImages.forEach{(card,url)->resolved[card]=SourceArtworkResolution(url,false,evidence[card])}
+            // Only unresolved hinted rows need the deeper alias/edition fallback.
+            if(!terminal&&!batchTerminal&&embedded.keys.any{it !in signedImages})openIndex()
+            if(!current())break
             cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card]?:signedImages[card],!terminal&&!batchTerminal,evidence[card])}
         }
     }
@@ -234,20 +249,23 @@ internal fun rememberAmsSupplementalShelfArtwork(
                 if(cached==null && !resolved.containsKey(card) && !blocked.value)pending.send(card)
             }
             if(cached!=null)cached
-            else if(decision?.url!=null)decision.url
+            else if(decision?.url!=null&&(decision.evidence==null||signedAuthorization.value()))decision.url
             else if(decision?.fallback==true && !blocked.value && search!=null && gate.accept(search)) {
                 androidx.compose.runtime.produceState<String?>(null,card,pending) {
                     fun authorized()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial) && gate.accept(search) && !blocked.value
                     val idx=signedIndex.value?.takeIf{it.isCurrent()}
-                    val signed=if(idx!=null)amsSupplementalArtworkWorkers.withPermit {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                            readAriaSignedArtworkEvidence(card,idx,includeAliases=true)
-                        }
-                    }?:decision?.evidence else null
+                    val signed=if(signedAuthorization.value()){
+                        (if(idx!=null)amsSupplementalArtworkWorkers.withPermit {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                                readAriaSignedArtworkEvidence(card,idx,includeAliases=true)
+                            }
+                        }else null)?:decision?.evidence
+                    }else null
+                    fun proofCurrent()=signedAuthorization.value()&&(idx==null||idx.isCurrent())
                     suspend fun attempt()=amsSupplementalArtworkWorkers.withPermit {
                         if(!authorized())com.music.aria.data.providers.ProviderCallResult.Denied
-                        else if(signed!=null&&idx!=null&&!idx.isCurrent())com.music.aria.data.providers.ProviderCallResult.Stale
-                        else session.supplementalShelfArtwork(card,signed,signedCurrent={idx?.isCurrent()==true})
+                        else if(signed!=null&&!proofCurrent())com.music.aria.data.providers.ProviderCallResult.Stale
+                        else session.supplementalShelfArtwork(card,signed,signedCurrent=::proofCurrent)
                     }
                     var result=attempt()
                     // A busy optional worker is not evidence of missing artwork.
@@ -378,6 +396,33 @@ internal fun ariaSignedUniqueIsrc(row:JsonObject,recordingId:String):String? {
     return code.takeIf{identity.artString("isrc")==it}
 }
 internal fun ariaSignedGtin(raw:String?):String? = appleMusicWebGtin(raw?.trim())
+/** Positive compact hints are bound to the displayed signed row. A release
+ * group can nominate several exact editions, but an edition cannot borrow
+ * another edition's GTIN. Credit and version checks still run on AMS results. */
+internal fun readAriaEmbeddedArtworkEvidence(card:com.music.aria.data.model.ShelfItem):AmsMbArtworkEvidence?{
+    val h=card.catalogArtworkIdentityHint?:return null
+    val parts=card.browseId.orEmpty().split(':')
+    if(parts.size!=3||parts[0]!="catalog"||parts[2]!=h.id||card.title.isBlank()||card.subtitle.isBlank())return null
+    if(runCatching{java.util.UUID.fromString(h.id).toString()==h.id}.getOrDefault(false)==false)return null
+    if(parts[1]=="RECORDING"&&h.namespace=="musicbrainz_recording"&&h.editions.isEmpty()&&h.isrcs.size in 1..4){
+        val codes=h.isrcs.filter{normalizedRecordingIsrc(it)==it}.toSet()
+        if(codes.size!=h.isrcs.size)return null
+        return AmsMbArtworkEvidence(card.title,card.subtitle,codes,card.recordingDurationMs,emptySet(),emptySet(),signedStrong=true)
+    }
+    val group=parts[1]=="RELEASE_GROUP"&&h.namespace=="musicbrainz_release_group"
+    val edition=parts[1]=="RELEASE"&&h.namespace=="musicbrainz_release"
+    if(!(group||edition)||h.isrcs.isNotEmpty()||h.editions.size !in 1..3)return null
+    val valid=h.editions.filter{e->
+        (group||e.editionId==h.id)&&ariaSignedGtin(e.gtin)==e.gtin&&
+        artworkText(e.credit)==artworkText(card.subtitle)&&e.title.isNotBlank()
+    }
+    val codes=valid.map{it.gtin}.toSet()
+    if(codes.isEmpty())return null
+    val titles=valid.map{it.title}.toSet()
+    return AmsMbArtworkEvidence(card.title,card.subtitle,emptySet(),null,titles.map(::artworkText).toSet(),codes,
+        titleAliases=titles,signedStrong=true)
+}
+
 internal fun readAriaSignedArtworkEvidence(card:com.music.aria.data.model.ShelfItem,
     index:com.music.aria.data.catalog.metadata.AriaStaticMetadataSession,includeAliases:Boolean=false):AmsMbArtworkEvidence? {
     val route=card.browseId.orEmpty().split(':')

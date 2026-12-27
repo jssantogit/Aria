@@ -215,4 +215,30 @@ class AriaPagedGenreUiTest{
         assertEquals(listOf(latest,old),result[0].items)
         assertEquals(listOf(soon,later),result[1].items)
     }
+    @Test fun compactSignedHintRejectsForeignSubjectAndWrongEditionWithoutDroppingRow(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val other="49204a7a-ed85-407a-828f-6fd46f1d8127"
+        fun track(subject:String)=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","musicbrainz_recording");put("id",id)})
+            put("title","Track");put("credit","Artist")
+            put("artwork_identity_hint",buildJsonObject{
+                put("scope","source_identity_hint_v1");put("namespace","musicbrainz_recording");put("id",subject)
+                put("isrcs",JsonArray(listOf(JsonPrimitive("USABC2612345"))))
+            })
+        }
+        val card=ariaPagedShelfCard(ariaPagedCatalogRow("tracks",track(id))!!)
+        assertEquals(listOf("USABC2612345"),card.catalogArtworkIdentityHint!!.isrcs)
+        assertNull(ariaPagedCatalogRow("tracks",track(other))!!.artworkIdentityHint)
+        val release=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","musicbrainz_release");put("id",id)})
+            put("title","Album");put("credit","Artist")
+            put("artwork_identity_hint",buildJsonObject{
+                put("scope","source_identity_hint_v1");put("namespace","musicbrainz_release");put("id",id)
+                put("editions",JsonArray(listOf(buildJsonObject{
+                    put("edition_id",other);put("gtin","00036000291452");put("title","Other edition");put("credit","Artist")
+                })))
+            })
+        }
+        assertNull(ariaPagedCatalogRow("official_editions",release)!!.artworkIdentityHint)
+    }
 }
