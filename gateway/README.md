@@ -8,7 +8,9 @@ Run `wrangler whoami` first. From this private checkout, run:
 
     powershell -File .\gateway\setup-deploy.ps1
 
-Node and npx are required. If GitHub CLI is available, the script reads the existing **public** `ARIA_MB_INDEX_PUBLIC_KEY_BASE64` Actions variable; otherwise paste that public key value from GitHub settings. For other prompts:
+For a Termux/Linux setup with Wrangler already logged in, run `bash gateway/setup-deploy.sh` instead. It asks for the same inputs without echoing secrets.
+
+Node and npx are required on Windows. If GitHub CLI is available, the script reads the existing **public** `ARIA_MB_INDEX_PUBLIC_KEY_BASE64` Actions variable; otherwise paste that public key value from GitHub settings. For other prompts:
 - Create one fine-grained read token for **Aria-Index** with Contents: Read only. Do not use a publish/write token.
 - Pick an independent username and a long unique password (prefer a randomly generated password of at least 20 characters).
 - The script generates the random 256-bit session key and a keyed password verifier automatically. It sends only the verifier/key and authorized read token to Workers secrets, never commits them, and removes its temporary file. Save your independent login in your password manager.
