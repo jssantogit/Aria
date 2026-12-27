@@ -1,0 +1,33 @@
+name: Aria — authorial artist essentials pilot
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_curator_artist_pilot.py','.github/workflows/aria_curator_artist_pilot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  curation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Evaluate same pinned candidate pool across four recipes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+        run: python3 -u scripts/aria_curator_artist_pilot.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-authorial-artist-essentials-study
+          path: ${{ runner.temp }}/curator-pilot.json
+          retention-days: 3
+          if-no-files-found: error
