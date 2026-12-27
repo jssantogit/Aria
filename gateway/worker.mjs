@@ -8,6 +8,9 @@ const enc=new TextEncoder(),dec=new TextDecoder("utf-8",{fatal:true});
 const noStore={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff"};
 const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{...noStore,"Content-Type":"application/json"}});
 const failure=(status,error)=>json(status,{error});
+// Framing carries an exact signed byte sequence as bounded JSON, avoiding
+// consumer-side HTTP range/encoding quirks. Do not spread multi-MiB arrays.
+function encodeBase64(bytes){let raw="";for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(raw);}
 const b64u=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function unb64u(s){if(typeof s!=="string"||!s||!/^[A-Za-z0-9_-]+$/.test(s))throw Error("encoding");const raw=atob(s.replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
 function b64(s){if(typeof s!=="string"||!s||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))throw Error("encoding");return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
@@ -142,7 +145,7 @@ export function createHandler(fetcher=fetch,clock=()=>Math.floor(Date.now()/1000
         try{
             const u=new URL(request.url),p=u.pathname,now=clock();
             if(u.search||u.hash)return failure(404,"not_found");
-            if(p==="/healthz"&&request.method==="GET")return json(200,{status:"ok"});
+            if(p==="/healthz"&&request.method==="GET")return json(200,{status:"ok",framed_metadata:1});
             if(!env.LOGIN_RATE||!env.READ_RATE)return failure(503,"unavailable");
             const key=await hmacKey(env);
             if(p==="/v1/login"&&request.method==="POST"){
@@ -170,13 +173,26 @@ export function createHandler(fetcher=fetch,clock=()=>Math.floor(Date.now()/1000
                 const ch=await getChannel(env,fetcher,now);
                 return new Response(ch.bytes,{headers:{...noStore,"Content-Type":"application/json","Content-Length":String(ch.bytes.length)}});
             }
-            const match=/^\/v1\/assets\/([1-9][0-9]{0,15})$/.exec(p);if(!match)return failure(404,"not_found");
+            const frame=/^\/v1\/frame\/([1-9][0-9]{0,15})\/([0-9]{1,10})\/([1-9][0-9]{0,7})$/.exec(p);
+            const match=frame??/^\/v1\/assets\/([1-9][0-9]{0,15})$/.exec(p);if(!match)return failure(404,"not_found");
             const id=Number(match[1]);if(!isInt(id,1,Number.MAX_SAFE_INTEGER))return failure(404,"not_found");
             const ch=await getChannel(env,fetcher,now);
             let pin=ch.assets.get(id);
             if(!pin&&previous?.publicKey===env.ARIA_MB_INDEX_PUBLIC_KEY_BASE64&&previous.expires>now)pin=previous.assets.get(id);
             if(!pin)return failure(410,"channel_changed");
             const header=request.headers.get("Range");
+            if(frame){
+                const offset=Number(frame[2]),length=Number(frame[3]);
+                if(header||!isInt(offset,0,pin.size-1)||!isInt(length,1,pin.kind==="pack"?MAX_BLOCK:MAX_ROOT)||offset>pin.size-length)return failure(416,"range_required");
+                if(pin.kind==="small"&&(offset!==0||length!==pin.size))return failure(416,"range_required");
+                const strict=pin.kind==="pack"?{start:offset,end:offset+length-1,length}:null;
+                // The upstream still requires HTTP 206 and exact Content-Range for pack blocks.
+                const upstream=await fetchAsset(id,pin,strict,env,fetcher);
+                if(upstream.status!==(strict?206:200))return upstream;
+                const raw=await bodyBytes(upstream,length);
+                if(raw.length!==length)return failure(502,"unavailable");
+                return json(200,{schema:1,id,offset,length,total:pin.size,data:encodeBase64(raw)});
+            }
             const range=pin.kind==="pack"?rangeOf(header,pin.size):null;
             if((pin.kind==="pack"&&!range)||(pin.kind==="small"&&header))return failure(416,"range_required");
             return await fetchAsset(id,pin,range,env,fetcher);

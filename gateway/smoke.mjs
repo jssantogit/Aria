@@ -28,11 +28,27 @@ const envelope=await envelopeResponse.json();const data=Buffer.from(envelope.pay
 assert.ok(verify("sha256",data,createPublicKey({key:Buffer.from(process.env.ARIA_MB_INDEX_PUBLIC_KEY_BASE64,"base64"),format:"der",type:"spki"}),Buffer.from(envelope.signature,"base64")));
 const channel=JSON.parse(data);assert.equal(channel.scope,"aria_static_channel_v2");
 const fam=channel.families.genre;
+async function framed(pin,offset,length){
+  const r=await call("/v1/frame/"+pin.id+"/"+offset+"/"+length,{headers:{...auth,"Accept-Encoding":"identity"}});
+  assert.equal(r.status,200,"framed metadata");
+  const v=await r.json();
+  assert.deepEqual({schema:v.schema,id:v.id,offset:v.offset,length:v.length,total:v.total},{schema:1,id:pin.id,offset,length,total:pin.size});
+  const b=Buffer.from(v.data,"base64");assert.equal(b.length,length);assert.equal(b.toString("base64"),v.data);return b;
+}
 const pub=createPublicKey({key:Buffer.from(process.env.ARIA_MB_INDEX_PUBLIC_KEY_BASE64,"base64"),format:"der",type:"spki"});
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 async function small(pin){const r=await call("/v1/assets/"+pin.id,{headers:auth});assert.equal(r.status,200);const b=Buffer.from(await r.arrayBuffer());assert.equal(b.length,pin.size);return b;}
 const rootRaw=await small(fam.root),signature=await small(fam.signature);
 assert.equal(sha(rootRaw),fam.root_sha256);assert.ok(verify("sha256",rootRaw,pub,signature));
+for(const [family,p] of Object.entries(channel.families)){
+  const raw=await framed(p.root,0,p.root.size),sig=await framed(p.signature,0,p.signature.size);
+  assert.equal(sha(raw),p.root_sha256);assert.ok(verify("sha256",raw,pub,sig));
+  const node=JSON.parse(raw);assert.equal(node.provenance.family,family);assert.equal(node.generation,channel.generation);
+  const ref=node.directory.ref,packed=p.packs[ref.asset];
+  const bytes=await framed(packed,ref.offset,ref.length);
+  assert.equal(sha(bytes),ref.sha256);assert.equal(gunzipSync(bytes,{maxOutputLength:ref.raw_length+1}).length,ref.raw_length);
+}
+console.log("ARIA_GATEWAY_FRAMED_VERIFIED families=4");
 const root=JSON.parse(rootRaw);assert.equal(root.schema,2);assert.equal(root.generation,channel.generation);assert.equal(root.page_size,50);
 const cache=new Map();
 async function block(ref){
