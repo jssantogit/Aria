@@ -167,4 +167,23 @@ class AriaPagedGenreUiTest{
         assertEquals(CatalogShelfRole.GENRE_YEAR_HITS,ariaGenreNativePagingRole(shelves,CatalogShelfRole.GENRE_PLAYLISTS,setOf(CatalogShelfRole.GENRE_YEAR_HITS)))
     }
 
+    @Test fun editorialReleaseFormsRequireIdentityEvidenceAndKeepIndependentShelves(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        fun release(kind:String,ns:String="musicbrainz_release_group")=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace",ns);put("id",id)})
+            put("title","Example");put("editorial_form",kind);put("first_year",2026);put("first_month",12);put("first_day",15)
+        }
+        val kinds=listOf("launches","editorial_albums","editorial_singles_eps","compilations","live","remixes","reissues")
+        val rows=kinds.map{kind->
+            val row=release(kind,if(kind=="reissues")"musicbrainz_release" else "musicbrainz_release_group")
+            appendAriaPagedModule(null,"genre/example/"+kind,kind,AriaPagedCatalogPage(listOf(row),1,null))!!
+        }
+        assertEquals(listOf("Lançamentos","Álbuns","Singles e EPs","Coletâneas","Ao vivo","Remixes","Reedições"),ariaPagedGenreShelves(emptyList(),rows).map{it.title})
+        assertEquals("2026-12-15",rows.first().rows.single().releaseDate)
+        assertEquals(com.music.aria.ui.screens.CanonicalSearchKind.RELEASE,rows.last().rows.single().kind)
+        assertNull(ariaPagedCatalogRow("reissues",release("reissues")))
+        assertNull(ariaPagedCatalogRow("live",release("remixes")))
+        assertNull(ariaPagedCatalogRow("launches",JsonObject(release("launches").filterKeys{it!="first_day"})))
+    }
+
 }

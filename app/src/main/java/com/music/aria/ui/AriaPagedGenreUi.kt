@@ -29,6 +29,7 @@ internal val ariaGlobalCatalogGenre=CanonicalExploreGenre(ARIA_GLOBAL_CATALOG_TA
 internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","",null,null,ARIA_GLOBAL_CATALOG_TILE)
 private data class PagedGenreKind(val kind:String)
 private val pagedKinds=listOf("tracks","artists","albums","singles_eps","related_releases","related_artists","discogs_titles").map(::PagedGenreKind)
+private val editorialKinds=listOf("launches","tracks","artists","editorial_albums","editorial_singles_eps","related_releases","related_artists","discogs_titles","compilations","live","remixes","reissues").map(::PagedGenreKind)
 private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
 private data class GenreDisplayGroup(
     val key:String,val title:String,val role:CatalogShelfRole,val roles:Set<CatalogShelfRole>,
@@ -37,13 +38,13 @@ private data class GenreDisplayGroup(
 private fun group(key:String,title:String,role:CatalogShelfRole,kinds:Set<String>,vararg aliases:CatalogShelfRole,subtitle:String="")=
     GenreDisplayGroup(key,title,role,setOf(role)+aliases,kinds,subtitle)
 private val genreGroups=listOf(
-    group("launch","Lançamentos",CatalogShelfRole.GENRE_RELEASES,emptySet()),
+    group("launch","Lançamentos",CatalogShelfRole.GENRE_RELEASES,setOf("launches")),
     group("upcoming","Em breve",CatalogShelfRole.GENRE_COMING_SOON,emptySet()),
     group("artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists"),
         CatalogShelfRole.GENRE_STYLE_ARTISTS,CatalogShelfRole.GENRE_MEMBER_ARTISTS,CatalogShelfRole.GENRE_EMERGING_ARTISTS,
         CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS),
-    group("albums","Álbuns",CatalogShelfRole.GENRE_ALBUMS,setOf("albums"),CatalogShelfRole.GENRE_STYLE_ALBUMS),
-    group("singles","Singles e EPs",CatalogShelfRole.GENRE_SINGLES_EPS,setOf("singles_eps")),
+    group("albums","Álbuns",CatalogShelfRole.GENRE_ALBUMS,setOf("albums","editorial_albums"),CatalogShelfRole.GENRE_STYLE_ALBUMS),
+    group("singles","Singles e EPs",CatalogShelfRole.GENRE_SINGLES_EPS,setOf("singles_eps","editorial_singles_eps")),
     group("essentials","Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,emptySet(),CatalogShelfRole.GENRE_ARTIST_ESSENTIALS,CatalogShelfRole.GENRE_EDITORIAL_ALBUMS),
     group("playlists","Playlists",CatalogShelfRole.GENRE_PLAYLISTS,emptySet(),CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS,
         CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_DEEP_PLAYLISTS,
@@ -55,7 +56,10 @@ private val genreGroups=listOf(
         CatalogShelfRole.GENRE_MORE,CatalogShelfRole.GENRE_CONTINUATION,CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
         CatalogShelfRole.GENRE_ARTIST_RELEASES,CatalogShelfRole.GENRE_PLAYLIST_SONGS,CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,
         CatalogShelfRole.GENRE_PLAYLIST_RELEASES),
-    group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,emptySet()),
+    group("compilations","Coletâneas",CatalogShelfRole.GENRE_COMPILATIONS,setOf("compilations")),
+    group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,setOf("live")),
+    group("remixes","Remixes",CatalogShelfRole.GENRE_REMIXES,setOf("remixes")),
+    group("reissues","Reedições",CatalogShelfRole.GENRE_REISSUES,setOf("reissues")),
 )
 private val globalGroups=listOf(
     group("global-artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists","discogs_artists")),
@@ -80,6 +84,9 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
         "related_artists"->if(value.text("evidence")=="solo_artist_discography_context")CanonicalSearchKind.RECORDING else return null
         "artists"->CanonicalSearchKind.ARTIST
         "albums","singles_eps","other_releases","release_groups"->CanonicalSearchKind.RELEASE_GROUP
+        "launches","editorial_albums","editorial_singles_eps","compilations","live","remixes"->
+            if(identity?.text("namespace")=="musicbrainz_release_group"&&value.text("editorial_form")==kind)CanonicalSearchKind.RELEASE_GROUP else return null
+        "reissues"->if(identity?.text("namespace")=="musicbrainz_release"&&value.text("editorial_form")==kind)CanonicalSearchKind.RELEASE else return null
         "official_editions"->CanonicalSearchKind.RELEASE
         else->return null
     }
@@ -91,7 +98,12 @@ internal fun ariaPagedCatalogRow(kind:String,value:JsonObject):CanonicalCatalogS
     })return null
     val credit=value.text("credit")
     val year=value.long("first_year")?.takeIf{it in 1..9999}?.toString()?.padStart(4,'0')
-    return CanonicalCatalogSearchRow(id,type,title,credit,releaseDate=year,
+    val month=value.long("first_month")
+    val day=value.long("first_day")
+    val fullDate=if(year!=null&&month!=null&&day!=null&&month in 1L..12L&&day in 1L..31L)
+        runCatching{java.time.LocalDate.of(year.toInt(),requireNotNull(month).toInt(),requireNotNull(day).toInt()).toString()}.getOrNull() else null
+    if(kind=="launches"&&fullDate==null)return null
+    return CanonicalCatalogSearchRow(id,type,title,credit,releaseDate=fullDate?:year,
         releaseKind=value.text("primary_type"),durationMs=value.long("duration_ms")?.takeIf{it>0},
         artistScopeMbid=value.text("lead_artist"),coverGroupMbid=value.text("group_mbid"))
 }
@@ -334,7 +346,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 return
             }
             val nativeId=if(global)null else musicBrainzNativeGenreId(tag)
-            for(spec in if(global)globalKinds else pagedKinds){
+            for(spec in if(global)globalKinds else if(candidate.editorialGenreV1)editorialKinds else pagedKinds){
                 if(!current())return
                 val route=candidate.route(nativeId,if(global)null else canonicalMusicBrainzGenreLabel(tag)?:tag,spec.kind)?:continue
                 val page=withContext(Dispatchers.IO){candidate.page(route)}?:continue

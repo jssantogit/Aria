@@ -39,6 +39,7 @@ internal class AriaPagedCatalogReader private constructor(
     private val authorized:()->Boolean,
     private val schema:Int=1,
     private val cursorGeneration:String=generation,
+    val editorialGenreV1:Boolean=false,
 ){
     private val cache=object:LinkedHashMap<String,JsonObject>(16,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JsonObject>?)=size>16
@@ -220,7 +221,8 @@ internal class AriaPagedCatalogReader private constructor(
                     size
                 }
                 val directory=json.obj("directory")?:return null
-                AriaPagedCatalogReader(generation,assets,directory,source,authorized,schema=2,cursorGeneration="$generation:${pin.rootSha}")
+                AriaPagedCatalogReader(generation,assets,directory,source,authorized,schema=2,cursorGeneration="$generation:${pin.rootSha}",
+                    editorialGenreV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1")
                     .takeIf{authorized()}
             }catch(_:Exception){null}
         }

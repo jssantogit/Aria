@@ -128,6 +128,7 @@ internal object MusicBrainzIndexAndroidRuntime {
             val reader=p.open("genre")?:return null
             val permitted=p.permitted
             return object:AriaGenrePageSession{
+                override val editorialGenreV1=reader.editorialGenreV1
                 override fun isCurrent()=permitted()
                 override fun route(nativeId:String?,exactLabel:String?,kind:String):String?{
                     if(!permitted())return null

@@ -94,6 +94,14 @@ class AriaPagedCatalogReaderTest {
         var calls=0;var allowed=true
         val transport=AriaPagedRangeSource{_,offset,length,_->calls++;packed.copyOfRange(offset.toInt(),offset.toInt()+length)}
         val reader=AriaPagedCatalogReader.openV2(root,sig,pair.public,generation,"genre",pin,transport){allowed}!!
+        assertFalse(reader.editorialGenreV1)
+        val marked=Json.parseToJsonElement(root.toString(Charsets.UTF_8)) as JsonObject
+        val provenance=buildJsonObject{put("family","genre");put("genre_revision",buildJsonObject{put("editorial_policy","aria_genre_editorial_v1")})}
+        val markedRoot=JsonObject(marked+("provenance" to provenance)).toString().toByteArray()
+        val markedSig=Signature.getInstance("SHA256withECDSA").run{initSign(pair.private);update(markedRoot);sign()}
+        val markedPin=pin.copy(root=AriaPagedAssetPin(1,markedRoot.size.toLong()),rootSha=hash(markedRoot),signature=AriaPagedAssetPin(2,markedSig.size.toLong()))
+        assertTrue(AriaPagedCatalogReader.openV2(markedRoot,markedSig,pair.public,generation,"genre",markedPin,transport){true}!!.editorialGenreV1)
+        assertNull(AriaPagedCatalogReader.openV2(markedRoot,sig,pair.public,generation,"genre",markedPin,transport){true})
         assertTrue(reader.probeV2())
         val first=reader.page(routeV2)!!;assertEquals(50,first.rows.size);assertEquals(51,first.total)
         val second=reader.page(routeV2,first.next)!!;assertEquals(1,second.rows.size);assertNull(second.next)
