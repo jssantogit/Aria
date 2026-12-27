@@ -1,0 +1,61 @@
+name: Aria — Cover Art Archive metadata timeout diagnosis
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['scripts/aria_index_caa_diag_pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pinned
+        run: echo "app_head=$(jq -er .app_head scripts/aria_index_caa_diag_pin.json)" >> "$GITHUB_OUTPUT"
+      - name: Authenticate the existing 40-recording sample, no large restore
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from aria_index_restore import download,extract_exact
+          from aria_source_index import read
+          root=Path(os.environ["RUNNER_TEMP"])
+          pin=read(Path("scripts/aria_index_caa_diag_pin.json"))
+          archive=root/"sample.zip"
+          download(pin["sample"],archive)
+          extract_exact(archive,root/"sample",{"rec-album-sample.json"})
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pinned.outputs.app_head }}
+          path: android-source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test exact CAA metadata with a bounded diagnostic timeout
+        working-directory: android-source
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ARIA_CAA_DIAG_SAMPLE="$RUNNER_TEMP/sample/rec-album-sample.json" ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaCaaMetadataDiagnosticTest'
+      - name: Report only response status and timing
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("android-source/app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaCaaMetadataDiagnosticTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter("system-out"):
+              for line in (n.text or "").splitlines():
+                  if line.startswith("ARIA_CAA_DIAG "):print(line)
+          assert int(r.attrib["tests"])==1 and int(r.attrib["skipped"])==0 and int(r.attrib["failures"])==0
+          PY
