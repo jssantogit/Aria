@@ -1,0 +1,22 @@
+name: Aria — provider inspired experience and typed detail contracts
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_provider_experience_contract.py','.github/workflows/aria_provider_experience_contract.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -u scripts/aria_provider_experience_contract.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-provider-experience-contract
+          path: ${{ runner.temp }}/aria-provider-experience.json
+          retention-days: 7
+          if-no-files-found: error
