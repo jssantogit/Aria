@@ -232,7 +232,45 @@ private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>):List<HomeShe
         else->ordinary
     }
 }
-private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>):List<ShelfItem>{
+/** A display duplicate requires a signed globally unique recording code and
+ * the current AMS recording's exact title/credit/duration, not fuzzy names.
+ * Ambiguous many-to-many matches and previously committed pairs stay separate. */
+internal fun ariaDeduplicateProvenRecordings(cards:List<ShelfItem>,prefix:List<String> = emptyList()):List<ShelfItem>{
+    fun folded(s:String)=java.text.Normalizer.normalize(s.trim(),java.text.Normalizer.Form.NFKC)
+        .lowercase(java.util.Locale.ROOT).replace(Regex("\\s+")," ")
+    val native=cards.filter{card->
+        card.browseId?.startsWith("apple_music_web:br:song:")==true&&card.recordingDurationMs?.let{it>0}==true&&
+            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
+    }.mapNotNull{card->card.recordingIsrc?.let{com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(it)}?.let{it to card}}
+        .groupBy({it.first},{it.second})
+    val byMb=linkedMapOf<String,MutableSet<String>>()
+    val byNative=linkedMapOf<String,MutableSet<String>>()
+    for(card in cards){
+        val hint=card.catalogArtworkIdentityHint?:continue
+        if(hint.namespace!="musicbrainz_recording"||card.browseId!="catalog:RECORDING:"+hint.id||card.title.isBlank()||card.subtitle.isBlank())continue
+        val duration=card.recordingDurationMs?.takeIf{it>0}?:continue
+        for(code in hint.isrcs.filter{com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(it)==it}){
+            for(other in native[code].orEmpty()){
+                val otherDuration=other.recordingDurationMs?:continue
+                if(folded(card.title)!=folded(other.title)||folded(card.subtitle)!=folded(other.subtitle)||
+                    kotlin.math.abs(duration-otherDuration)>2_000)continue
+                val mb=cardKey(card);val ams=cardKey(other)
+                byMb.getOrPut(mb){mutableSetOf()}.add(ams);byNative.getOrPut(ams){mutableSetOf()}.add(mb)
+            }
+        }
+    }
+    val stable=prefix.toHashSet();val remove=hashSetOf<String>()
+    for((mb,targets) in byMb){
+        val ams=targets.singleOrNull()?:continue
+        if(byNative[ams]?.singleOrNull()!=mb)continue
+        if(mb in stable&&ams in stable)continue
+        // Native card carries the verified provider action; keep an already
+        // published indexed card instead of replacing it on a late arrival.
+        remove+=if(mb in stable)ams else mb
+    }
+    return cards.filter{cardKey(it) !in remove}
+}
+private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,prefix:List<String> = emptyList()):List<ShelfItem>{
     // Each stream remains in its source order, with a round-robin weave
     // rather than draining all records of the largest source first.
     val sources=sourceShelves(g,base).map{it.items}+groupModules(g,modules).map(::moduleCards)
@@ -248,6 +286,7 @@ private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:
     return when(g.key){
         "launch"->out.sortedWith(compareByDescending<ShelfItem>{date(it)})
         "upcoming"->out.sortedWith(compareBy<ShelfItem>{date(it)==null}.thenBy{date(it)})
+        "tracks","discover"->ariaDeduplicateProvenRecordings(out,prefix)
         else->out
     }
 }
@@ -275,7 +314,7 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
     val result=mutableListOf<HomeShelf>();val seen=HashSet<String>()
     for(g in groups){
         val native=sourceShelves(g,base)
-        val raw=combinedGroupCards(g,base,modules)
+        val raw=combinedGroupCards(g,base,modules,visiblePrefix[marker(g)].orEmpty())
         val destination=marker(g)
         val committed=visiblePrefix[destination].orEmpty().toSet()
         val cards=if(g.key in setOf("discover","spatial"))raw.filter{cardKey(it) !in seen||cardKey(it) in committed}else raw
@@ -326,10 +365,10 @@ internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreMod
 }
 private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,
     limits:Map<String,Int>,prefix:Map<String,List<String>>):Int{
-    val cards=combinedGroupCards(g,base,modules)
+    val cards=combinedGroupCards(g,base,modules,prefix[marker(g)].orEmpty())
     if(g.key !in setOf("discover","spatial"))return cards.size
     val earlier=genreGroups.takeWhile{it.key!=g.key}.flatMap{
-        preserveVisiblePrefix(combinedGroupCards(it,base,modules),prefix[marker(it)].orEmpty()).take(visibleLimit(it,modules,limits))
+        preserveVisiblePrefix(combinedGroupCards(it,base,modules,prefix[marker(it)].orEmpty()),prefix[marker(it)].orEmpty()).take(visibleLimit(it,modules,limits))
     }.mapTo(HashSet(),::cardKey)
     val committed=prefix[marker(g)].orEmpty().toSet()
     return cards.count{cardKey(it) !in earlier||cardKey(it) in committed}

@@ -263,4 +263,19 @@ class AriaPagedGenreUiTest{
         assertTrue(ariaGenreInitialKinds(false,true,true).contains("discogs_reissues"))
         assertFalse(ariaGenreInitialKinds(true,true,true).contains("discogs_reissues"))
     }
+    @Test fun recordingDuplicateNeedsUniqueSignedCodeExactVersionAndCurrentNativeUrl(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        val mb=ShelfItem("Example","Artist",null,null,"catalog:RECORDING:$id",recordingDurationMs=90_000,
+            catalogArtworkIdentityHint=CatalogArtworkIdentityHint("musicbrainz_recording",id,isrcs=listOf("USABC2612345")))
+        val native=ShelfItem("Example","Artist",null,null,"apple_music_web:br:song:123",
+            appleStoreUrl="https://music.apple.com/br/album/album/456?i=123",recordingDurationMs=90_500,recordingIsrc="USABC2612345")
+        assertEquals(listOf(native),ariaDeduplicateProvenRecordings(listOf(mb,native)))
+        assertEquals(listOf(mb),ariaDeduplicateProvenRecordings(listOf(mb,native),listOf(mb.browseId!!)))
+        assertEquals(2,ariaDeduplicateProvenRecordings(listOf(mb,native.copy(title="Example (Live)"))).size)
+        assertEquals(2,ariaDeduplicateProvenRecordings(listOf(mb,native.copy(recordingDurationMs=150_000))).size)
+        assertEquals(2,ariaDeduplicateProvenRecordings(listOf(mb,native.copy(appleStoreUrl=null))).size)
+        assertEquals(2,ariaDeduplicateProvenRecordings(listOf(mb.copy(catalogArtworkIdentityHint=null),native)).size)
+        val other=native.copy(browseId="apple_music_web:br:song:124",appleStoreUrl="https://music.apple.com/br/album/album/456?i=124")
+        assertEquals(3,ariaDeduplicateProvenRecordings(listOf(mb,native,other)).size)
+    }
 }
