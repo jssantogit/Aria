@@ -39,48 +39,62 @@ internal data class CatalogEditorialSelection(
  * route. No title matching, no borrowing the primary source's cursor. */
 internal data class HomeEditorialContribution(val provider: ProviderKey, val shelf: HomeShelf)
 
-private val independentAmsHomeRoles = setOf(
-    CatalogShelfRole.HOME_STATIONS, CatalogShelfRole.HOME_DJ_MIXES,
-    CatalogShelfRole.HOME_ESSENTIAL_ALBUMS, CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,
-    CatalogShelfRole.HOME_YEAR_REVIEW, CatalogShelfRole.HOME_UPDATED_PLAYLISTS,
-    CatalogShelfRole.HOME_CITY_CHARTS, CatalogShelfRole.HOME_COUNTRY_CHARTS,
-    CatalogShelfRole.HOME_NEW_THIS_WEEK, CatalogShelfRole.HOME_BEST_NEW_SONGS,
-    CatalogShelfRole.HOME_ON_TOUR, CatalogShelfRole.HOME_COMING_SOON,
-    CatalogShelfRole.HOME_TRENDING_SONGS,
+/** The catalog owns these roles and names, regardless of who contributes.
+ * Shared release/discovery roles will migrate when their per-source cursor
+ * contract replaces the legacy primary pager. */
+private val independentHomeTitles = mapOf(
+    CatalogShelfRole.HOME_STATIONS to "Estações",
+    CatalogShelfRole.HOME_DJ_MIXES to "DJ mixes",
+    CatalogShelfRole.HOME_ESSENTIAL_ALBUMS to "Álbuns essenciais",
+    CatalogShelfRole.HOME_SEASONAL_PLAYLISTS to "Playlists da estação",
+    CatalogShelfRole.HOME_YEAR_REVIEW to "Retrospectiva",
+    CatalogShelfRole.HOME_UPDATED_PLAYLISTS to "Playlists atualizadas",
+    CatalogShelfRole.HOME_CITY_CHARTS to "Paradas por cidade",
+    CatalogShelfRole.HOME_COUNTRY_CHARTS to "Paradas por país",
+    CatalogShelfRole.HOME_NEW_THIS_WEEK to "Novidades da semana",
+    CatalogShelfRole.HOME_BEST_NEW_SONGS to "Novas músicas em destaque",
+    CatalogShelfRole.HOME_ON_TOUR to "Artistas em turnê",
+    CatalogShelfRole.HOME_COMING_SOON to "Em breve",
+    CatalogShelfRole.HOME_TRENDING_SONGS to "Em alta",
 )
 
-/** First migration of the Home composer: verified AMS-only independent roles
- * complement the current primary source even while its release request loads.
- * Shared release/discovery roles stay under the existing global pager until
- * their per-source continuation is migrated. A revoked provider is excluded
- * even when a previously received state is still in memory. */
+/** The adapter supplies its own exact action and type verification. A source
+ * cannot manufacture a catalog role by matching its own heading. */
+internal data class HomeEditorialSource(
+    val provider: ProviderKey,
+    val state: UiState<List<HomeShelf>>,
+    val verifies: (CatalogShelfRole,ShelfItem) -> Boolean,
+)
+
+/** Independently typed contributions may be rendered while another release
+ * source loads. Only currently admitted sources can contribute. The composer
+ * defines the presentation; adapters keep their own identity and action. */
 internal fun withIndependentHomeContributions(
     primary: CatalogEditorialSelection,
     ordered: List<ProviderKey>,
-    nativeState: UiState<List<HomeShelf>>,
+    sources: List<HomeEditorialSource>,
 ): CatalogEditorialSelection {
-    val native = BuiltInProviderKeys.APPLE_MUSIC_WEB
-    if (native !in ordered || primary.admittedProvider == native || nativeState !is UiState.Success)
-        return primary.copy(homeComplements = emptyList())
-
-    val occupied = (primary.state as? UiState.Success)?.data.orEmpty()
+    require(sources.map { it.provider }.distinct().size == sources.size)
+    val byProvider=sources.associateBy { it.provider }
+    val occupied=(primary.state as? UiState.Success)?.data.orEmpty()
         .mapNotNullTo(hashSetOf()) { it.catalogRole }
-    val extras = composeCatalogEditorialModules(native,CatalogEditorialSurface.HOME,nativeState.data)
-        .filter { it.catalogRole in independentAmsHomeRoles }
-        .mapNotNull { shelf ->
-            val role=shelf.catalogRole ?: return@mapNotNull null
-            if (role in occupied) return@mapNotNull null
-            val valid=shelf.items.filter { item ->
-                val id=item.browseId ?: return@filter false
-                id.startsWith("apple_music_web:") &&
-                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,id) != null &&
-                    !id.contains(":music-video:") && !id.contains(":video:")
-            }
-            if (valid.isEmpty()) return@mapNotNull null
+    val committed=mutableListOf<HomeEditorialContribution>()
+    for (provider in ordered.distinct()) {
+        if (provider==primary.admittedProvider) continue
+        val source=byProvider[provider] ?: continue
+        val state=source.state as? UiState.Success ?: continue
+        val candidates=composeCatalogEditorialModules(provider,CatalogEditorialSurface.HOME,state.data)
+        for (shelf in candidates) {
+            val role=shelf.catalogRole ?: continue
+            val title=independentHomeTitles[role] ?: continue
+            if (role in occupied) continue
+            val valid=shelf.items.filter { source.verifies(role,it) }
+            if (valid.isEmpty()) continue
             occupied.add(role)
-            HomeEditorialContribution(native,shelf.copy(items=valid))
+            committed.add(HomeEditorialContribution(provider,shelf.copy(title=title,subtitle="",items=valid)))
         }
-    return primary.copy(homeComplements=extras)
+    }
+    return primary.copy(homeComplements=committed)
 }
 
 /** Selection and dispatch must agree on the same projected content.

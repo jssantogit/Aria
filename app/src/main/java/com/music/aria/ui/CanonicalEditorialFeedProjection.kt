@@ -113,7 +113,25 @@ internal fun projectCanonicalHomeEditorial(
         ),
         surface = CatalogEditorialSurface.HOME,
     )
-    return withIndependentHomeContributions(primary,catalogEditorialOrder,amsEditorial)
+    return withIndependentHomeContributions(primary,catalogEditorialOrder,listOf(
+        HomeEditorialSource(BuiltInProviderKeys.APPLE_MUSIC_WEB,amsEditorial,::verifyAppleHomeContribution),
+    ))
+}
+
+/** Native action validation belongs to the adapter boundary, not the
+ * catalog's role selection. This is the first wired contributor; the same
+ * catalog roles can later receive independently verified Index/YTM/Spotify data. */
+private fun verifyAppleHomeContribution(role:CatalogShelfRole,item:com.music.aria.data.model.ShelfItem):Boolean {
+    val id=item.browseId ?: return false
+    if(!id.startsWith("apple_music_web:") ||
+        com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,id)==null) return false
+    val kind=id.split(':').getOrNull(2) ?: return false
+    return when(role) {
+        CatalogShelfRole.HOME_STATIONS -> kind=="station"
+        CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS -> kind=="album"
+        CatalogShelfRole.HOME_UPDATED_PLAYLISTS -> kind=="playlist"
+        else -> kind in setOf("album","song","artist","playlist","station")
+    }
 }
 
 /**

@@ -657,4 +657,29 @@ class CanonicalEditorialFeedProjectionTest {
         assertEquals(ams,pending.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
         assertTrue(projectCanonicalHomeDisplay(emptyList(),pending,null).contains(shelf))
     }
+    @Test fun homeRoleIsOwnedByAriaAndDifferentAuthorizedAdaptersCanContribute() {
+        val ams=BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val ytm=BuiltInProviderKeys.YOUTUBE_MUSIC
+        val stationA=HomeShelf("First provider's stations",listOf(
+            ShelfItem("Native A","",null,null,"source-a:station:1")),catalogRole=CatalogShelfRole.HOME_STATIONS)
+        val stationB=HomeShelf("Second provider's stations",listOf(
+            ShelfItem("Native B","",null,null,"source-b:station:1")),catalogRole=CatalogShelfRole.HOME_STATIONS)
+        val essentials=HomeShelf("Second provider's albums",listOf(
+            ShelfItem("Native album","",null,null,"source-b:album:1")),catalogRole=CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)
+        val primary=CatalogEditorialSelection(mb,UiState.Loading)
+        val sources=listOf(
+            com.music.aria.ui.HomeEditorialSource(ams,UiState.Success(listOf(stationA))) { _, item ->
+                item.browseId.orEmpty().startsWith("source-a:") },
+            com.music.aria.ui.HomeEditorialSource(ytm,UiState.Success(listOf(stationB,essentials))) { _, item ->
+                item.browseId.orEmpty().startsWith("source-b:") },
+        )
+        val composed=com.music.aria.ui.withIndependentHomeContributions(primary,listOf(mb,ams,ytm),sources)
+        assertEquals(listOf("Estações","Álbuns essenciais"),composed.homeComplements.map{it.shelf.title})
+        assertEquals(ams,composed.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertEquals(ytm,composed.homeRoleOwner(CatalogShelfRole.HOME_ESSENTIAL_ALBUMS))
+        assertEquals(stationA.items.single(),composed.homeComplements.first().shelf.items.single())
+        val revoked=com.music.aria.ui.withIndependentHomeContributions(primary,listOf(mb,ytm),sources)
+        assertEquals(ytm,revoked.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertEquals(stationB.items.single(),revoked.homeComplements.first().shelf.items.single())
+    }
 }
