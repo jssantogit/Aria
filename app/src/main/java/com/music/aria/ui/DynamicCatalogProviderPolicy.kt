@@ -134,7 +134,8 @@ internal fun amsSupplementalArtwork(
 }
 
 private val amsSupplementalArtworkWorkers = kotlinx.coroutines.sync.Semaphore(4)
-private data class SourceArtworkResolution(val url:String?,val fallback:Boolean)
+private data class SourceArtworkResolution(val url:String?,val fallback:Boolean,val evidence:AmsMbArtworkEvidence?=null)
+internal class AmsArtworkWorkerBusy:Exception("Optional artwork worker busy")
 
 /** One queue per visible shelf surface. Exact IDs are batched before the
  * existing search fallback; never query MusicBrainz for a proven bridge hit. */
@@ -155,14 +156,17 @@ internal fun rememberAmsSupplementalShelfArtwork(
             parseAmsRecordingArtworkIndex(it.readText())
         } }.getOrDefault(emptyMap())
     }
-    val pending=remember(session,active,scopeKey,gate,policy){
+    val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
+    val pending=remember(session,active,scopeKey,gate,policy,credentialRevision){
         kotlinx.coroutines.channels.Channel<com.music.aria.data.model.ShelfItem>(128)
     }
     val resolved=remember(pending){androidx.compose.runtime.mutableStateMapOf<com.music.aria.data.model.ShelfItem,SourceArtworkResolution>()}
     val blocked=remember(pending){androidx.compose.runtime.mutableStateOf(false)}
+    val signedIndex=remember(pending){androidx.compose.runtime.mutableStateOf<com.music.aria.data.catalog.metadata.AriaStaticMetadataSession?>(null)}
     LaunchedEffect(pending,active,gate,policy) {
         if(!active || gate==null || editorial==null)return@LaunchedEffect
         fun current()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial)
+        var indexAttempted=false
         for(first in pending) {
             if(!current())break
             delay(100) // coalesce mounted cards in the same composition/frame
@@ -179,7 +183,37 @@ internal fun rememberAmsSupplementalShelfArtwork(
                     (result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
             if(terminal)blocked.value=true
             val images=(result as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
-            cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card],!terminal)}
+            images.forEach{(card,url)->resolved[card]=SourceArtworkResolution(url,false)}
+            val missing=cards.filter{it !in images}
+            if(!terminal && missing.isNotEmpty()&&!indexAttempted){
+                indexAttempted=true
+                val lease=acquireMusicBrainzIndexGenreDiscoveryLease(gate)
+                if(lease!=null){
+                    signedIndex.value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                        com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.current()?.prepareStaticMetadata{
+                            current()&&lease.isCurrent()
+                        }
+                    }
+                }
+            }
+            val idx=signedIndex.value?.takeIf{it.isCurrent()}
+            val evidence=if(!terminal&&idx!=null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                missing.filter{amsSupplementalArtworkKind(it)==AppleMusicWebKind.SONG}.mapNotNull{card->
+                    readAriaSignedArtworkEvidence(card,idx)?.let{card to it}
+                }.toMap()
+            }else emptyMap()
+            if(!current())break
+            val batchResult:com.music.aria.data.providers.ProviderCallResult<Map<com.music.aria.data.model.ShelfItem,String>> =
+                if(evidence.isNotEmpty()&&idx?.isCurrent()==true)session.signedSongArtworkBatch(evidence,idx::isCurrent)
+                else com.music.aria.data.providers.ProviderCallResult.Success(emptyMap())
+            if(!current())break
+            val batchTerminal=batchResult==com.music.aria.data.providers.ProviderCallResult.Denied||
+                batchResult==com.music.aria.data.providers.ProviderCallResult.Stale||
+                (batchResult is com.music.aria.data.providers.ProviderCallResult.Failed&&
+                    (batchResult.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+            if(batchTerminal)blocked.value=true
+            val signedImages=(batchResult as? com.music.aria.data.providers.ProviderCallResult.Success)?.value.orEmpty()
+            cards.forEach{card->resolved[card]=SourceArtworkResolution(images[card]?:signedImages[card],!terminal&&!batchTerminal,evidence[card])}
         }
     }
     return { card ->
@@ -196,9 +230,22 @@ internal fun rememberAmsSupplementalShelfArtwork(
             else if(decision?.fallback==true && !blocked.value && search!=null && gate.accept(search)) {
                 androidx.compose.runtime.produceState<String?>(null,card,pending) {
                     fun authorized()=ProviderRuntime.gateOrNull()===gate && gate.accept(editorial) && gate.accept(search) && !blocked.value
-                    val result=amsSupplementalArtworkWorkers.withPermit {
+                    val idx=signedIndex.value?.takeIf{it.isCurrent()}
+                    val signed=if(idx!=null)amsSupplementalArtworkWorkers.withPermit {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                            readAriaSignedArtworkEvidence(card,idx,includeAliases=true)
+                        }
+                    }?:decision?.evidence else null
+                    suspend fun attempt()=amsSupplementalArtworkWorkers.withPermit {
                         if(!authorized())com.music.aria.data.providers.ProviderCallResult.Denied
-                        else session.supplementalShelfArtwork(card)
+                        else if(signed!=null&&idx!=null&&!idx.isCurrent())com.music.aria.data.providers.ProviderCallResult.Stale
+                        else session.supplementalShelfArtwork(card,signed,signedCurrent={idx?.isCurrent()==true})
+                    }
+                    var result=attempt()
+                    // A busy optional worker is not evidence of missing artwork.
+                    if(result is com.music.aria.data.providers.ProviderCallResult.Failed&&result.cause is AmsArtworkWorkerBusy&&authorized()){
+                        delay(2_000)
+                        result=attempt()
                     }
                     if(authorized() && result is com.music.aria.data.providers.ProviderCallResult.Success)value=result.value
                     if(result==com.music.aria.data.providers.ProviderCallResult.Denied ||
@@ -219,6 +266,8 @@ internal data class AmsMbArtworkEvidence(
     val durationMs: Long?, val releaseTitles: Set<String>, val barcodes: Set<String>,
     val linkedSongIds: List<String> = emptyList(),
     val linkedAlbumIds: List<String> = emptyList(),
+    val titleAliases:Set<String> = emptySet(),
+    val signedStrong:Boolean=false,
 )
 
 private fun JsonObject.artString(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -310,6 +359,79 @@ internal suspend fun readAmsMbArtworkEvidence(card: com.music.aria.data.model.Sh
     return parseAmsMbArtworkEvidence(raw, id, type)
 }
 
+/** Strong, positive identity hints from the authorized, signed entity family. */
+internal fun ariaSignedUniqueIsrc(row:JsonObject,recordingId:String):String? {
+    val identity=row["identity"] as? JsonObject?:return null
+    if(identity.artString("namespace")!="musicbrainz_recording_isrc_assertion"||
+        identity.artString("recording_id")!=recordingId||
+        row.artString("evidence")!="source_isrc_assertion_not_provider_availability"||
+        (row["globally_unique_in_snapshot"] as? JsonPrimitive)?.intOrNull!=1)return null
+    val code=normalizedRecordingIsrc(row.artString("isrc").orEmpty())?:return null
+    return code.takeIf{identity.artString("isrc")==it}
+}
+internal fun ariaSignedGtin(raw:String?):String? {
+    val code=raw?.trim()?.takeIf{it.length in setOf(8,12,13,14)&&it.all{ch->ch in '0'..'9'}}?:return null
+    val digits=code.map{it-'0'}
+    val sum=digits.dropLast(1).asReversed().mapIndexed{i,n->n*(if(i%2==0)3 else 1)}.sum()
+    return if((10-sum%10)%10==digits.last())artworkBarcode(code)else null
+}
+internal fun readAriaSignedArtworkEvidence(card:com.music.aria.data.model.ShelfItem,
+    index:com.music.aria.data.catalog.metadata.AriaStaticMetadataSession,includeAliases:Boolean=false):AmsMbArtworkEvidence? {
+    val route=card.browseId.orEmpty().split(':')
+    if(route.size!=3||route[0]!="catalog"||card.title.isBlank()||card.subtitle.isBlank()||!index.isCurrent())return null
+    val id=runCatching{java.util.UUID.fromString(route[2]).toString()}.getOrNull()?.takeIf{it==route[2]}?:return null
+    fun readRows(ns:String,section:String):List<JsonObject>{
+        var cursor:com.music.aria.data.catalog.metadata.AriaPagedCursor?=null
+        val rows=mutableListOf<JsonObject>()
+        repeat(2){
+            if(!index.isCurrent())return emptyList()
+            val page=index.entity(ns,id,section,cursor)?:return rows
+            rows+=page.rows
+            cursor=page.next?:return rows
+        }
+        return rows
+    }
+    val result=when(route[1]){
+        "RECORDING"->{
+            val codes=readRows("musicbrainz_recording","recording_isrcs").mapNotNull{ariaSignedUniqueIsrc(it,id)}.toSet()
+            if(codes.isEmpty())return null
+            val aliases=if(includeAliases){
+                val explicit=readRows("musicbrainz_recording","recording_aliases").filter{
+                    val key=it["identity"] as? JsonObject
+                    key!=null&&key.artString("namespace")=="musicbrainz_recording_explicit_alias"&&key.artString("recording_id")==id&&
+                    it.artString("evidence")=="source_explicit_alias_not_recording_merge"&&it.artString("ended") !in setOf("true","1")
+                }
+                val variants=readRows("musicbrainz_recording","recording_edition_titles").filter{
+                    val key=it["identity"] as? JsonObject
+                    key!=null&&key.artString("namespace")=="musicbrainz_recording_edition_title"&&key.artString("recording_id")==id&&
+                    it.artString("evidence")=="source_official_track_title_variant_not_recording_merge"&&artworkText(it.artString("credit"))==artworkText(card.subtitle)
+                }
+                (explicit+variants).mapNotNull{it.artString("title")?.takeIf(String::isNotBlank)}.toSet()
+            }else emptySet()
+            AmsMbArtworkEvidence(card.title,card.subtitle,codes,card.recordingDurationMs,emptySet(),emptySet(),titleAliases=aliases,signedStrong=true)
+        }
+        "RELEASE_GROUP","RELEASE"->{
+            val raw=if(route[1]=="RELEASE_GROUP")readRows("musicbrainz_release_group","group_editions").filter{
+                (it["identity"] as? JsonObject)?.artString("namespace")=="musicbrainz_release"&&
+                it.artString("evidence")=="official_release_edition"
+            }else listOfNotNull(index.byUuid("musicbrainz_release",id))
+            val editions=raw.filter{artworkText(it.artString("credit"))==artworkText(card.subtitle)&&ariaSignedGtin(it.artString("gtin"))!=null}
+            val gtins=editions.mapNotNull{ariaSignedGtin(it.artString("gtin"))}.toSet()
+            if(gtins.isEmpty())return null
+            val titles=editions.mapNotNull{it.artString("title")?.takeIf(String::isNotBlank)}.toSet()
+            AmsMbArtworkEvidence(card.title,card.subtitle,emptySet(),null,titles.map(::artworkText).toSet(),gtins,titleAliases=titles,signedStrong=true)
+        }
+        else->null
+    }
+    return result?.takeIf{index.isCurrent()}
+}
+private fun ariaSignedTitleKey(value:String?,credit:String):String{
+    var key=artworkText(value)
+    val prefix=artworkText(credit)+" "
+    if(prefix.length>1)repeat(2){if(key.startsWith(prefix)&&key.length>prefix.length)key=key.removePrefix(prefix)}
+    return key
+}
+
 /** Strong evidence can bind different AMS editions of the same recording.
  * Without ISRC/UPC, preserve the existing strict ambiguity fence. */
 internal fun amsIdentityArtworkRows(
@@ -317,7 +439,12 @@ internal fun amsIdentityArtworkRows(
 ): List<AppleMusicWebItem> {
     val candidates = rows.filter { row ->
         row.kind == kind && row.storefront == "br" &&
-            (if (kind == AppleMusicWebKind.ALBUM) artworkReleaseTitle(row.title) == artworkReleaseTitle(evidence.title)
+            (if(evidence.signedStrong){
+                val key=if(kind==AppleMusicWebKind.ALBUM)artworkReleaseTitle(ariaSignedTitleKey(row.title,evidence.credit)) else ariaSignedTitleKey(row.title,evidence.credit)
+                (evidence.titleAliases+evidence.title).any{title->
+                    key==(if(kind==AppleMusicWebKind.ALBUM)artworkReleaseTitle(ariaSignedTitleKey(title,evidence.credit)) else ariaSignedTitleKey(title,evidence.credit))
+                }
+            }else if (kind == AppleMusicWebKind.ALBUM) artworkReleaseTitle(row.title) == artworkReleaseTitle(evidence.title)
                 else artworkText(row.title) == artworkText(evidence.title)) &&
             artworkText(row.artistName) == artworkText(evidence.credit) &&
             if (kind == AppleMusicWebKind.SONG) amsSongStorefront(row.scopedId) == "br"
@@ -326,16 +453,16 @@ internal fun amsIdentityArtworkRows(
     val strong = when (kind) {
         AppleMusicWebKind.SONG -> candidates.filter { row ->
             normalizedRecordingIsrc(row.isrc.orEmpty()) in evidence.isrcs &&
-                (evidence.durationMs == null || row.durationMillis == null ||
-                    kotlin.math.abs(evidence.durationMs - row.durationMillis) <= 3000)
+                (evidence.durationMs == null || (!evidence.signedStrong&&row.durationMillis==null) ||
+                    (row.durationMillis!=null&&kotlin.math.abs(evidence.durationMs - row.durationMillis) <= 3000))
         }
-        AppleMusicWebKind.ALBUM -> candidates.filter { artworkBarcode(it.upc) in evidence.barcodes }
+        AppleMusicWebKind.ALBUM -> candidates.filter { (if(evidence.signedStrong)ariaSignedGtin(it.upc) else artworkBarcode(it.upc)) in evidence.barcodes }
         else -> emptyList()
     }
     if (strong.isNotEmpty()) return strong.sortedWith(
         compareByDescending<AppleMusicWebItem> { artworkText(it.albumName) in evidence.releaseTitles }
             .thenBy { it.releaseDate.orEmpty().ifBlank { "9999" } }.thenBy { it.id })
-    if (kind == AppleMusicWebKind.SONG && evidence.isrcs.isNotEmpty() ||
+    if (evidence.signedStrong || kind == AppleMusicWebKind.SONG && evidence.isrcs.isNotEmpty() ||
         kind == AppleMusicWebKind.ALBUM && evidence.barcodes.isNotEmpty()) return emptyList()
     // With no identifier available, require identical credit and duration for
     // recordings, or exactly one release result. Never pick an arbitrary name hit.

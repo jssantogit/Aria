@@ -1349,18 +1349,43 @@ internal class AppleMusicWebNativeCatalogSession(
         return result
     }
 
-    suspend fun supplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> =
+    /** Batch exact, globally unique signed recording codes through AMS metadata.
+     * The index nominates identity only, never availability or playback. */
+    suspend fun signedSongArtworkBatch(evidence:Map<ShelfItem,AmsMbArtworkEvidence>,
+        signedCurrent:()->Boolean):ProviderCallResult<Map<ShelfItem,String>> = admitted(editorial){gateway->
+        if(!signedCurrent())return@admitted ProviderCallResult.Stale
+        val inputs=evidence.filterValues{it.signedStrong&&it.isrcs.isNotEmpty()}
+        val rows=mutableListOf<AppleMusicWebItem>()
+        for(codes in inputs.values.flatMap{it.isrcs}.distinct().chunked(20)){
+            if(!signedCurrent())return@admitted ProviderCallResult.Stale
+            when(val result=gateway.linkedSongMetadata(emptyList(),codes,"br")){
+                ProviderCallResult.Denied->return@admitted ProviderCallResult.Denied
+                ProviderCallResult.Stale->return@admitted ProviderCallResult.Stale
+                is ProviderCallResult.Failed->if((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return@admitted result
+                is ProviderCallResult.Success->rows+=((result.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.rows.orEmpty())
+            }
+        }
+        if(!signedCurrent())return@admitted ProviderCallResult.Stale
+        val found=inputs.mapNotNull{(card,proof)->
+            amsIdentityArtworkRows(proof,rows,AppleMusicWebKind.SONG).firstNotNullOfOrNull(::amsCover)?.let{card to it}
+        }.toMap()
+        CatalogDecisionTrace.begin(provider,CatalogEditorialSurface.GENRE,"aria_signed_artwork",null)?.event("signed_isrc","hydrated",inputs.size,found.size)
+        ProviderCallResult.Success(found)
+    }
+    suspend fun supplementalShelfArtwork(card: ShelfItem,signed:AmsMbArtworkEvidence?=null,
+        signedCurrent:()->Boolean={false}): ProviderCallResult<String?> =
         shelfArtworkLocks[(card.hashCode() and Int.MAX_VALUE) % shelfArtworkLocks.size].withLock {
-            resolveSupplementalShelfArtwork(card)
+            resolveSupplementalShelfArtwork(card,signed,signedCurrent)
         }
 
-    private suspend fun resolveSupplementalShelfArtwork(card: ShelfItem): ProviderCallResult<String?> {
+    private suspend fun resolveSupplementalShelfArtwork(card: ShelfItem,signed:AmsMbArtworkEvidence?,signedCurrent:()->Boolean): ProviderCallResult<String?> {
         val gate = currentGate() ?: return ProviderCallResult.Denied
         val optionalMb = listOf(ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ)
             .filter { (capability, provider) -> gate.open(capability, provider) != null }
         val lease = ProviderReadLease.acquire(gate, listOf(editorial to provider,
             ProviderCapability.CATALOG_SEARCH to provider) + optionalMb) ?: return ProviderCallResult.Denied
-        shelfArtworkEntry(card)?.let { return ProviderCallResult.Success(it.art) }
+        if(signed!=null&&!signedCurrent())return ProviderCallResult.Stale
+        if(signed==null)shelfArtworkEntry(card)?.let { return ProviderCallResult.Success(it.art) }
         val result: ProviderCallResult<String?> = admitted(editorial) { gateway ->
             val kind = amsSupplementalArtworkKind(card) ?: return@admitted ProviderCallResult.Success(null)
             val query = (if (kind == AppleMusicWebKind.ARTIST) card.title else "${card.title} ${card.subtitle}").take(120)
@@ -1368,7 +1393,10 @@ internal class AppleMusicWebNativeCatalogSession(
             when (val response = gateway.search(kind, query, "br", limit = 25)) {
                 is ProviderCallResult.Success -> {
                     var rows = (response.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
-                    amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
+                    if(signed!=null){
+                        if(!signedCurrent())return@admitted ProviderCallResult.Stale
+                        amsIdentityArtworkRows(signed,rows,kind).firstNotNullOfOrNull(::amsCover)?.let{return@admitted ProviderCallResult.Success(it)}
+                    }else amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
                     if (kind == AppleMusicWebKind.SONG) {
                         // A title-only query can recover tracks hidden behind long or joined credits.
                         val alternate = card.title.take(120)
@@ -1378,7 +1406,10 @@ internal class AppleMusicWebNativeCatalogSession(
                                 return@admitted if (retry == ProviderCallResult.Denied) ProviderCallResult.Denied else ProviderCallResult.Stale
                             val additional = ((retry as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
                             rows = (rows + additional).distinct()
-                            amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
+                            if(signed!=null){
+                                if(!signedCurrent())return@admitted ProviderCallResult.Stale
+                                amsIdentityArtworkRows(signed,rows,kind).firstNotNullOfOrNull(::amsCover)?.let{return@admitted ProviderCallResult.Success(it)}
+                            }else amsSupplementalArtwork(card, rows, kind)?.let { return@admitted ProviderCallResult.Success(it) }
                         }
                     }
                     if (kind == AppleMusicWebKind.ARTIST) {
@@ -1389,7 +1420,9 @@ internal class AppleMusicWebNativeCatalogSession(
                         }
                     }
                     // A bounded optional lookup must not hold all AMS workers during MB overload.
-                    if (!mbArtworkWorker.tryAcquire()) return@admitted ProviderCallResult.Success(null)
+                    // A signed strong identifier cannot be replaced by weaker name evidence.
+                    if(signed!=null)return@admitted ProviderCallResult.Success(null)
+                    if (!mbArtworkWorker.tryAcquire()) return@admitted ProviderCallResult.Failed(AmsArtworkWorkerBusy())
                     try {
                         val fallback = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
                             if (kind == AppleMusicWebKind.ARTIST) mbLinkedArtistArtwork(card, gateway)
@@ -1427,8 +1460,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 ProviderCallResult.Stale -> ProviderCallResult.Stale
             }
         }
-        if (currentGate() !== gate || !lease.isCurrent()) return ProviderCallResult.Stale
-        if (result is ProviderCallResult.Success)
+        if (currentGate() !== gate || !lease.isCurrent() || (signed!=null&&!signedCurrent())) return ProviderCallResult.Stale
+        if (signed==null&&result is ProviderCallResult.Success)
             rememberShelfArtwork(card, ShelfArtworkMemo(lease,gate,result.value,System.nanoTime()))
         return result
     }

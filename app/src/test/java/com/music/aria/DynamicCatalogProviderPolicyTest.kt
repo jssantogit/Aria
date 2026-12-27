@@ -2,6 +2,7 @@ package com.music.aria.ui
 
 import com.music.aria.data.providers.BuiltInProviderKeys
 import org.junit.Assert.*
+import kotlinx.serialization.json.*
 import org.junit.Test
 
 class DynamicCatalogProviderPolicyTest {
@@ -54,4 +55,33 @@ class DynamicCatalogProviderPolicyTest {
         assertEquals(listOf(mb), dynamicCatalogEditorialOrder(listOf(apple, mb, mb)))
         assertEquals(listOf(ams), dynamicCatalogEditorialOrder(listOf(ams, apple)))
     }
+    @Test fun signedIsrcRequiresExactSubjectAndGlobalUniqueness(){
+        val id="49204a7a-ed85-407a-828f-6fd46f1d8126"
+        fun row(unique:Int,recording:String=id,inner:String="USABC2612345")=kotlinx.serialization.json.buildJsonObject{
+            put("identity",kotlinx.serialization.json.buildJsonObject{
+                put("namespace","musicbrainz_recording_isrc_assertion");put("recording_id",recording);put("isrc",inner)
+            })
+            put("isrc","USABC2612345");put("globally_unique_in_snapshot",unique);put("evidence","source_isrc_assertion_not_provider_availability")
+        }
+        assertEquals("USABC2612345",ariaSignedUniqueIsrc(row(1),id))
+        assertNull(ariaSignedUniqueIsrc(row(0),id))
+        assertNull(ariaSignedUniqueIsrc(row(1,"wrong"),id))
+        assertNull(ariaSignedUniqueIsrc(row(1,inner="USABC2612346"),id))
+        assertEquals("36000291452",ariaSignedGtin("036000291452"))
+        assertEquals("36000291452",ariaSignedGtin("00036000291452"))
+        assertNull(ariaSignedGtin("036000291453"))
+    }
+    @Test fun signedRecordingAliasesCannotOverrideIsrcCreditOrDuration(){
+        val proof=AmsMbArtworkEvidence("Get Up","NewJeans",setOf("USABC2612345"),90_000L,emptySet(),emptySet(),
+            titleAliases=setOf("Alternate"),signedStrong=true)
+        fun song(id:String,title:String,artist:String="NewJeans",isrc:String="USABC2612345",duration:Long?=90_000L)=
+            com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem(id,com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.SONG,"br",title,
+                artistName=artist,isrc=isrc,durationMillis=duration)
+        val valid=song("1","NewJeans NewJeans Get Up")
+        val alias=song("2","Alternate")
+        val rows=listOf(valid,alias,song("3","Get Up (Live)"),song("4","Get Up",isrc="USABC2612346"),
+            song("5","Get Up",artist="Unrelated"),song("6","Get Up",duration=120_000),song("7","Get Up",duration=null))
+        assertEquals(setOf("1","2"),amsIdentityArtworkRows(proof,rows,com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.SONG).map{it.id}.toSet())
+    }
+
 }

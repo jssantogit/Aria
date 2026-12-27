@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.aria.ui.components.ShelfRow
 import com.music.aria.ui.components.ResilientAppleCover
+import com.music.aria.ui.components.appleVerifiedCdnCoverFallbackUrl
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -962,7 +963,7 @@ internal fun CatalogEditorialTrackRow(
         title = item.title,
         subtitle = item.subtitle,
         thumbnailUrl = model,
-        onArtworkState = observeCatalogCardArtwork(item, model.artworkAt(ROW_ART_PX), "track_row"),
+        onArtworkState = observeCatalogCardArtwork(item, compactTrackArtworkModel(model), "track_row"),
         onClick = onClick,
         onLongPress = onLongPress,
         isCurrent = isCurrent,
@@ -1000,7 +1001,7 @@ internal fun CatalogEssentialAlbumRow(
         Box(Modifier.size(if (featured) 112.dp else 88.dp).clip(shape).thumbnailBorder(shape)) {
             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
             val model = ams ?: nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
-            AsyncImage(
+            ResilientAppleCover(
                 model = model,
                 onState = observeCatalogCardArtwork(item, model, "essential_row") ?: {},
                 contentDescription = null,
@@ -1022,6 +1023,10 @@ internal fun CatalogEssentialAlbumRow(
         }
     }
 }
+
+/** Preserve a verified Apple asset URL so same-asset recovery can run. */
+private fun compactTrackArtworkModel(url:String?):String? =
+    if(appleVerifiedCdnCoverFallbackUrl(url)!=null)url else url.artworkAt(ROW_ART_PX)
 
 /**
  * One row of Recents' four-to-a-column pager. Public so the desktop artist page
@@ -1048,8 +1053,8 @@ fun CompactTrackRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp)) {
-            AsyncImage(
-                model = thumbnailUrl.artworkAt(ROW_ART_PX),
+            ResilientAppleCover(
+                model = compactTrackArtworkModel(thumbnailUrl),
                 onState = onArtworkState ?: {},
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
