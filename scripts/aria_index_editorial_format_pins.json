@@ -1,0 +1,57 @@
+{
+  "snapshot": "20261226-002605",
+  "core_sha256": "d1dc8b31acdb7f6ff2de41c3e9483e6696752911ef89c85374fc7dfe649071c0",
+  "database_sha256": "8a0f2aa538bd6bd6210eba470a38061218bac53f0f65012cfbce62fab8a6cd08",
+  "manifest_sha256": "042fdd010dec729026b2633c2ccddebac80941059bfffc3eb6cce0da4c7e2798",
+  "artifact": {
+    "run": 52128715680,
+    "head": "f51478d819ae85bbeece0ceb20a1f47dcec66423",
+    "artifact_id": 17990589686,
+    "zip_sha256": "a164934383c95704791cca405fe882fa730624c8b2587edd03c529abcedbf006"
+  },
+  "as_of": "2026-12-27",
+  "reissue_contract": null,
+  "home_history": true,
+  "discogs_formats": {
+    "artifact": {
+      "run": 52122008967,
+      "head": "ae15e3c06278a63a27e2d35a433749ea9c0a3fcc",
+      "artifact_id": 17982020887,
+      "zip_sha256": "8eecfa86cd86d519af4128c56858a3751dda515132d6f99977210bf720cadd71"
+    },
+    "database_sha256": "13149d8d8d865bfbefaee11c684a11f04f988fda9d860fa02441cadab75406b5",
+    "manifest_sha256": "f4d7b18a90cd158bb14a7e2d1eae9232a27790f88c057a863e8f7d481fc826e0",
+    "csv_sha256": "c2ddf507f57e4147445f6de864421260b61857b87509fe09998757309b1c8c11"
+  },
+  "artwork_hints": {
+    "artifact": {
+      "run": 52120390379,
+      "head": "6544c595937f6d330b2f080575e6ba470405e5b2",
+      "artifact_id": 17980367349,
+      "zip_sha256": "26cd085f24d2570e8a1259dc4b08eab055e61f01c4cf77989c28d6055a31fc1a"
+    },
+    "database_sha256": "421f857026c73f9161565f7c508b1b3e82bfbeee4819614e7b4184dfa8623940",
+    "manifest_sha256": "e52fe07ea81eca71bd54142a524bc8ea8e043bae15ff262b4209bc8d9596fae0"
+  },
+  "recording_album_hints": {
+    "artifact": {
+      "run": 52124251020,
+      "head": "813c76c6926e573ca5e6f7edf254c07fc851fc87",
+      "artifact_id": 17982600113,
+      "zip_sha256": "a85f09bc74992aa6736eb7eb447f6a29aa96563fdf6cc0e5418a5f70fc9f0b3a"
+    },
+    "database_sha256": "dbb9a8efb4b996e754d11bf1c87b2d9f4419d65bb115375f6f9fa7c4014d4e60",
+    "manifest_sha256": "ec78a54b6d95702455602699cb416ef0edb80b8bdd7b63b84af13d5c696b359a"
+  },
+  "caa_front_hints": {
+    "artifact": {
+      "run": 52132622657,
+      "head": "19c11ec055718efe5270ac479559f3f491d4213a",
+      "artifact_id": 17985592672,
+      "zip_sha256": "9ae072d98edf57af99e3dd36ac5c80364c8fe2646633e5830afe48dc86880d5c"
+    },
+    "database_sha256": "dc4724bdcfa93022713aed717afeceb4ec7427a037df66425d5d0d6c2500fe0d",
+    "manifest_sha256": "4fa522d6926a98cdea94562488f4d0ea501db13970abea9e47a3bf79cbb83838",
+    "caa_dump_sha256": "ada4934bb8e57ca0496803518f708cb69379ca41d4f6e7e26d61bf7f127e296c"
+  }
+}
