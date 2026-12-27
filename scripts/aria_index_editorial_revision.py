@@ -199,7 +199,23 @@ def attach_artwork_hints(db,m,full_sha,stage,pin):
     return dict(artifact=pin["artifact"],database_sha256=pin["database_sha256"],manifest_sha256=pin["manifest_sha256"],
                 limits=manifest["limits"],counts=manifest["counts"])
 
-def annotate_artwork_hints(db,rows,stats):
+def attach_recording_album_hints(db,m,full_sha,stage,pin):
+    archive=stage/"recording-album-hints.zip";download(pin["artifact"],archive)
+    folder=stage/"recording-album-hints";extract_exact(archive,folder,{"recording-album-hints.sqlite","manifest.json"});archive.unlink()
+    path=folder/"recording-album-hints.sqlite";manifest=read(folder/"manifest.json")
+    require(manifest["scope"]=="recording_official_edition_artwork_candidates_not_provider_matches"
+        and manifest["policy"]=="unique_edition_gtin_exact_occurrence_same_credit_v1"
+        and manifest["generation"]==m["generation"] and manifest["full_proof_sha256"]==full_sha
+        and manifest["source_components"]=={k:m["components"][k] for k in ("base","plan")}
+        and digest(path)==pin["database_sha256"]==manifest["database_sha256"]
+        and digest(folder/"manifest.json")==pin["manifest_sha256"],"recording album hints lineage")
+    db.execute("ATTACH DATABASE ? AS recalbum",(path.resolve().as_uri()+"?mode=ro&immutable=1",))
+    for table,key in (("recording_album_hint","recordings"),("edition_hint","editions")):
+        require(db.execute("SELECT count(*) FROM recalbum."+table).fetchone()[0]==manifest["counts"][key],"recording album hint count")
+    return dict(artifact=pin["artifact"],database_sha256=pin["database_sha256"],manifest_sha256=pin["manifest_sha256"],
+                policy=manifest["policy"],counts=manifest["counts"])
+
+def annotate_artwork_hints(db,rows,stats,recording_album_hints=False):
     # The numeric hints come from the same authenticated base/plan lineage.
     # Every outward subject is mapped from the exact UUID in the base. No artist,
     # release group or edition may inherit another entity's identity.
@@ -211,11 +227,20 @@ def annotate_artwork_hints(db,rows,stats):
         group_ids={UUID(r["identity"]["id"] if r["identity"]["namespace"]=="musicbrainz_release_group" else r["group_mbid"]).bytes
                    for r in batch if r["identity"]["namespace"]=="musicbrainz_release_group" or
                     (r["identity"]["namespace"]=="musicbrainz_release" and r.get("group_mbid"))}
-        track_hints={};group_hints={}
+        track_hints={};group_hints={};track_albums={}
         if rec_ids:
             args=tuple(sorted(rec_ids))
             for mbid,isrc in db.execute("SELECT b.mbid,h.isrc FROM base.disc_recording b JOIN hints.recording_hint h ON h.recording=b.id WHERE b.mbid IN ("+",".join("?" for _ in args)+") ORDER BY b.mbid,h.isrc",args):
                 track_hints.setdefault(bytes(mbid),[]).append(isrc)
+            if recording_album_hints:
+                for mbid,gtin,edition,title,credit in db.execute("""SELECT b.mbid,e.gtin,e.edition_mbid,e.title,c.name
+                    FROM base.disc_recording b JOIN recalbum.recording_album_hint h ON h.recording=b.id
+                    JOIN recalbum.edition_hint e ON e.edition=h.edition
+                    JOIN base.disc_credit c ON c.id=e.credit_id AND c.id=b.credit_id
+                    WHERE b.is_video=0 AND b.mbid IN ("""+",".join("?" for _ in args)+") ORDER BY b.mbid",args):
+                    if title and credit and len(title)<=512 and len(credit)<=512:
+                        track_albums[bytes(mbid)]=dict(recording_id=str(UUID(bytes=mbid)),edition_id=str(UUID(bytes=edition)),
+                            gtin=gtin,title=title,credit=credit,evidence="official_track_in_unique_gtin_edition_same_credit")
         if group_ids:
             args=tuple(sorted(group_ids))
             for mbid,gtin,edition,title,credit,barcode in db.execute("""SELECT b.mbid,h.gtin,h.edition_mbid,h.title,c.name,h.barcode_raw
@@ -232,7 +257,10 @@ def annotate_artwork_hints(db,rows,stats):
             elif ns=="musicbrainz_release" and r.get("group_mbid"):
                 exact=[e for e in group_hints.get(UUID(r["group_mbid"]).bytes,[]) if e["edition_id"]==uid]
                 if exact:hint["editions"]=exact
-            if "isrcs" in hint or "editions" in hint:
+            if ns=="musicbrainz_recording" and key in track_albums:
+                hint["recording_album"]=track_albums[key]
+                stats["recording_album"]=stats.get("recording_album",0)+1
+            if "isrcs" in hint or "editions" in hint or "recording_album" in hint:
                 stats["hinted"]=stats.get("hinted",0)+1
                 yield dict(r,artwork_identity_hint=hint)
             else:yield r
@@ -243,7 +271,7 @@ def sample_iter(rows,route,samples):
         part=list(itertools.islice(it,100));return dict(rows=part,next=True if len(part)==100 else None)
     return sampled(fetch,route,samples)
 
-def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False):
+def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False,recording_album_hints=False):
     require(family=="genre","genre only")
     for item in routes(db):
         rid=item["id"];prefix="genre/"+route_segment(rid)+"/"
@@ -259,12 +287,12 @@ def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_for
                 rows=merged_rows(db,m,rid,sec)
                 if sec in ("artists","tracks"):rows=ordered_rows(rows,work)
                 if hint_counts is not None and sec in ("tracks","related_releases","related_artists"):
-                    rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}))
+                    rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints)
                 yield prefix+sec,sample_iter(rows,prefix+sec,samples)
             for sec in NEW:
                 rows=(json.loads(x[0]) for x in spool.execute("SELECT payload FROM form WHERE kind=? ORDER BY id",(sec,)))
                 rows=ordered_rows(rows,work,launch=sec=="launches",as_of=as_of)
-                if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}))
+                if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints)
                 yield prefix+sec,sample_iter(rows,prefix+sec,samples)
             if native_formats:
                 for sec in DC_FORMS:yield prefix+sec,sample_iter(discogs_native_typed_rows(db,m,rid,sec),prefix+sec,samples)
@@ -288,9 +316,13 @@ def main():
             if pins.get("artwork_hints"):
                 receipt["artwork_hints"]=attach_artwork_hints(db,m,full_sha,stage,pins["artwork_hints"])
                 hint_counts={};receipt["artwork_hint_counts"]=hint_counts
+            recording_album_hints=bool(pins.get("recording_album_hints"))
+            if recording_album_hints:
+                require(hint_counts is not None,"recording album hints require base artwork hints")
+                receipt["recording_album_hints"]=attach_recording_album_hints(db,m,full_sha,stage,pins["recording_album_hints"])
             print("ARIA_EDITORIAL_REVISION "+json.dumps(receipt,sort_keys=True),flush=True)
             project(db,m,full_sha,"genre",a.output,
                 expected_fn=lambda db,family:editorial_expected(db,family,as_of,native_formats),
-                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats),revision=receipt)
+                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats,recording_album_hints),revision=receipt)
         finally:db.close()
 if __name__=="__main__":main()

@@ -102,6 +102,34 @@ class EditorialRevisionTest(unittest.TestCase):
         self.assertEqual([r["identity"] for r in rows],[r["identity"] for r in result])
         db.close()
 
+    def test_recording_album_occurrence_respects_exact_subject_and_canonical_credit(self):
+        db=sqlite3.connect(":memory:")
+        for name in ("base","hints","recalbum"):db.execute("ATTACH DATABASE ':memory:' AS "+name)
+        db.executescript("""
+            CREATE TABLE base.disc_recording(id INTEGER,mbid BLOB,credit_id INTEGER,is_video INTEGER);
+            CREATE TABLE base.disc_credit(id INTEGER,name TEXT);
+            CREATE TABLE hints.recording_hint(recording INTEGER,isrc TEXT);
+            CREATE TABLE recalbum.recording_album_hint(recording INTEGER,edition INTEGER);
+            CREATE TABLE recalbum.edition_hint(edition INTEGER,edition_mbid BLOB,gtin TEXT,title TEXT,credit_id INTEGER);
+            INSERT INTO base.disc_credit VALUES(7,'Artist'),(8,'Other');
+            INSERT INTO hints.recording_hint VALUES(1,'USABC2612345');
+            INSERT INTO recalbum.recording_album_hint VALUES(1,3),(2,3),(3,3);
+        """)
+        for i,credit,video in [(1,7,0),(2,8,0),(3,7,1)]:
+            db.execute("INSERT INTO base.disc_recording VALUES(?,?,?,?)",(i,UUID(int=i+10).bytes,credit,video))
+        db.execute("INSERT INTO recalbum.edition_hint VALUES(?,?,?,?,?)",(3,UUID(int=33).bytes,"00036000291452","Album",7))
+        rows=[dict(identity=dict(namespace="musicbrainz_recording",id=str(UUID(int=i+10))),title="Track") for i in (1,2,3,4)]
+        stats={};out=list(annotate_artwork_hints(db,rows,stats,True))
+        h=out[0]["artwork_identity_hint"]
+        self.assertEqual(h["isrcs"],["USABC2612345"])
+        self.assertEqual(h["recording_album"]["recording_id"],rows[0]["identity"]["id"])
+        self.assertEqual(h["recording_album"]["edition_id"],str(UUID(int=33)))
+        self.assertEqual(h["recording_album"]["evidence"],"official_track_in_unique_gtin_edition_same_credit")
+        self.assertEqual(stats,dict(examined=4,hinted=1,recording_album=1))
+        self.assertTrue(all("artwork_identity_hint" not in r for r in out[1:]))
+        self.assertEqual([r["identity"] for r in rows],[r["identity"] for r in out])
+        db.close()
+
     def test_discogs_reissue_route_is_native_and_requires_explicit_form(self):
         db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row
         for name in ("base","bank","dcctx","dcformat"):db.execute("ATTACH DATABASE ':memory:' AS "+name)
