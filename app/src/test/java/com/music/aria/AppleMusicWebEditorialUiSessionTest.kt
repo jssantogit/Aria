@@ -256,6 +256,49 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.state.value.paging[null]!!.hasMore)
     }
 
+    @Test fun homePartialInitialRoomKeepsExactCursorAndNextPage()=runBlocking {
+        val g=gate()
+        val roomId="123"
+        val paths=mutableListOf<Pair<String,Map<String,String>>>()
+        val transport=AppleMusicWebTransport{_,path,args->
+            paths+=path to args
+            when {
+                path.endsWith("/groupings")->"""{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[{"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"123","type":"rooms"}]}}}]}}}]}}}]}"""
+                path.endsWith("/rooms/$roomId/contents")&&args["offset"]==null->
+                    """{"data":[{"id":"10","type":"albums","attributes":{"name":"Album","artistName":"Artist"}},{"id":"11","type":"albums"}],"next":"/v1/editorial/br/rooms/123/contents?offset=25"}"""
+                path.endsWith("/rooms/$roomId/contents")->
+                    """{"data":[{"id":"12","type":"albums","attributes":{"name":"Next Album","artistName":"Artist"}}]}"""
+                path.endsWith("/albums")->"""{"data":[]}"""
+                else->error("Unexpected path $path")
+            }
+        }
+        val native=AppleMusicWebNativeCatalogSession({g}){owner->AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),owner)}
+        val result=native.home("br") as ProviderCallResult.Success
+        val landing=(result.value as AppleMusicWebOutcome.Partial).value
+        assertEquals(listOf("apple_music_web:br:album:10"),landing.shelves.single().items.map{it.browseId})
+        val pending=landing.pending.single() as AmsEditorialRequest.Room
+        assertEquals("/v1/editorial/br/rooms/123/contents?offset=25",pending.position.cursor)
+        val next=native.nextEditorial(pending) as ProviderCallResult.Success
+        val page=(next.value as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("apple_music_web:br:album:12"),page.shelves.single().items.map{it.browseId})
+        assertTrue(page.pending.isEmpty())
+        assertTrue(paths.any{(path,args)->path.endsWith("/rooms/123/contents")&&args["offset"]=="25"})
+    }
+
+    @Test fun homeContinuationRejectsWrongKindAndEarlierRoomDuplicates() {
+        val first=shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val duplicate=first.items.single()
+        val fresh=duplicate.copy(browseId="apple_music_web:br:album:22")
+        val wrong=duplicate.copy(browseId="apple_music_web:br:playlist:pl.123456")
+        val next=amsHomeWithTrendingContinuation(listOf(first),AmsEditorialPaging(additionalByHeading=mapOf(
+            "Novidades da semana" to listOf(duplicate,wrong,fresh),
+            "Em breve" to listOf(fresh)
+        )))
+        assertEquals(2,next.size)
+        assertEquals(listOf(fresh),next.last().items)
+        assertFalse(amsHomeContinuationCardAdmitted("Novidades da semana",CatalogShelfRole.HOME_NEW_THIS_WEEK,wrong))
+    }
+
     @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
         val g = gate()
         val release = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room, "release-cursor"),

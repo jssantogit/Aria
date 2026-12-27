@@ -152,12 +152,7 @@ internal fun amsEditorialContinuationShelf(
     }
 }
 
-internal fun amsHomeWithTrendingContinuation(
-    initial: List<HomeShelf>, paging: AmsEditorialPaging?,
-): List<HomeShelf> {
-    // The continuation adapter still emits these canonical source labels.
-    // Match explicit semantic roles first; labels only identify legacy shelves.
-    val roles = linkedMapOf(
+private val amsHomeRoleByHeading = linkedMapOf(
         "Lançamentos recentes" to CatalogShelfRole.HOME_RELEASES,
         "Novidades da semana" to CatalogShelfRole.HOME_NEW_THIS_WEEK,
         "Músicas em alta" to CatalogShelfRole.HOME_TRENDING_SONGS,
@@ -167,26 +162,42 @@ internal fun amsHomeWithTrendingContinuation(
         "Agora em turnê" to CatalogShelfRole.HOME_ON_TOUR,
         "Em breve" to CatalogShelfRole.HOME_COMING_SOON,
     )
-    val explicit = paging?.additionalByHeading.orEmpty()
-    val extras = roles.keys.associateWith { heading ->
-        explicit[heading].orEmpty().filter { card ->
-            val route = AppleMusicWebNativeRoute.parse(card.browseId)
-            when (heading) {
-                "Músicas em alta","Novas músicas em destaque" -> amsSongStorefront(card.browseId) == "br"
-                "Em breve","Lançamentos recentes","Novidades da semana" -> route?.storefront == "br" && route.kind == AppleMusicWebKind.ALBUM
-                else -> route?.storefront == "br" && route.kind == AppleMusicWebKind.PLAYLIST
-            }
-        }
+
+/** The source role, exact market and native resource kind must survive both
+ * publication filters. A collection need not have an external URL because
+ * its native detail action is itself verified by identity; songs do. */
+internal fun amsHomeContinuationCardAdmitted(heading:String,role:CatalogShelfRole?,card:ShelfItem):Boolean{
+    if(card.videoId!=null||card.title.isBlank()||amsExplicitVideoPlaylist(card))return false
+    val semantic=role?:amsHomeRoleByHeading[heading]
+    val route=AppleMusicWebNativeRoute.parse(card.browseId)
+    return when(semantic){
+        CatalogShelfRole.HOME_TRENDING_SONGS,CatalogShelfRole.HOME_BEST_NEW_SONGS->
+            amsSongStorefront(card.browseId)=="br"&&com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
+        CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON->
+            route?.storefront=="br"&&route.kind==AppleMusicWebKind.ALBUM
+        CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_CITY_CHARTS,CatalogShelfRole.HOME_ON_TOUR->
+            route?.storefront=="br"&&route.kind==AppleMusicWebKind.PLAYLIST
+        else->false
     }
-    var result = initial
-    for ((heading,extra) in extras) {
-        if (extra.isEmpty()) continue
-        val role = roles.getValue(heading)
+}
+
+internal fun amsHomeWithTrendingContinuation(
+    initial: List<HomeShelf>, paging: AmsEditorialPaging?,
+): List<HomeShelf> {
+    val explicit=paging?.additionalByHeading.orEmpty()
+    val seen=initial.flatMap{it.items}.mapNotNull{it.browseId}.toHashSet()
+    var result=initial
+    for((heading,role) in amsHomeRoleByHeading){
+        val extra=explicit[heading].orEmpty().filter{card->
+            amsHomeContinuationCardAdmitted(heading,role,card)&&card.browseId !in paging?.rejectedIds.orEmpty()&&card.browseId !in seen
+        }
+        if(extra.isEmpty())continue
         val matches = result.indices.filter { result[it].matchesCatalogRole(role, heading) }
         // The legacy continuation carries a role/heading, not a room identity.
         // Never append its contents arbitrarily to the first ambiguous room.
         if (matches.size > 1) continue
         val index = matches.singleOrNull() ?: -1
+        seen+=extra.mapNotNull{it.browseId}
         result = if (index < 0) result + HomeShelf(heading,extra.distinctBy { it.browseId }, catalogRole = role)
         else result.mapIndexed { i,shelf ->
             if (i == index) shelf.copy(items=(shelf.items + extra).distinctBy { it.browseId }, catalogRole = role) else shelf
@@ -669,7 +680,8 @@ internal class AppleMusicWebEditorialUiSession(
             for (shelf in page.shelves) {
                 // Typed editorial roles can legitimately overlap; only
                 // untyped legacy pages retain the global deduplication rule.
-                val shelfRole = shelf.catalogRole
+                val shelfRole = if(tag==null)shelf.catalogRole?:amsHomeRoleByHeading[shelf.title] else shelf.catalogRole
+                if(tag==null&&shelfRole!=request.homeContinuationRole())continue
                 val relatedRoles = if (tag != null) amsGenreRelatedOverlapRoles(shelfRole) else emptySet()
                 val sameRoleExisting = if (shelfRole == null) emptyList() else
                     shown.filter { it.matchesCatalogRole(shelfRole, shelf.title) }
@@ -684,19 +696,14 @@ internal class AppleMusicWebEditorialUiSession(
                     }.values.flatten()
                     visible + paged
                 }
-                val existing = if (shelfRole == null)
-                    shown.flatMap { it.items } + paging.additional + additional
+                val existing = if (tag==null||shelfRole == null)
+                    shown.flatMap { it.items } + paging.additional + additional + byHeading.values.flatten()
                 else sameRoleExisting + relatedRoleExisting
                 val relatedIds = relatedRoleExisting.mapNotNull { it.browseId }.toHashSet()
                 val sameRoleIds = sameRoleExisting.mapNotNull { it.browseId }.toHashSet()
                 val seen = existing.mapNotNull { it.browseId }.toHashSet().apply { addAll(rejectedIds) }
                 val accepted = shelf.items.filter { card ->
-                    val route = AppleMusicWebNativeRoute.parse(card.browseId)
-                    val home = (route!=null&&route.storefront=="br"&&route.kind in setOf(AppleMusicWebKind.ALBUM,
-                        AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST))||
-                        (amsSongStorefront(card.browseId)=="br"&&
-                            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null)
-                    val admitted=if(tag==null)home&&card.videoId==null&&card.title.isNotBlank()
+                    val admitted=if(tag==null)amsHomeContinuationCardAdmitted(shelf.title,shelfRole,card)
                         else amsGenreContinuationCardAdmitted(shelf.title,shelfRole,card)
                     admitted&&card.browseId?.let(seen::add)==true
                 }

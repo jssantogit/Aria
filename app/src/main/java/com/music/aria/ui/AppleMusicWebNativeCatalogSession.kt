@@ -3443,7 +3443,7 @@ internal class AppleMusicWebNativeCatalogSession(
                         continue
                     }
                 }
-                if (page.nextCursor != null && page.unresolvedReferences == 0) {
+                if (page.nextCursor != null) {
                     continuations += AmsEditorialRequest.Room(
                         AppleMusicWebRoomContinuation(room,page.nextCursor), homeKind=kind,resourceKind=kind.kind)
                     if (incomplete == null) incomplete = AppleMusicWebCompleteness.PAGE_LIMIT
