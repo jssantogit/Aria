@@ -1,0 +1,33 @@
+name: Aria pilot 4 absent ISRC metadata candidates
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_pilot_four_missing.py','.github/workflows/aria_pilot_four_missing.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Replay pinned evidence and measure candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+        run: python3 -u scripts/aria_pilot_four_missing.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-pilot-four-metadata-candidates
+          path: ${{ runner.temp }}/pilot-four.json
+          retention-days: 2
+          if-no-files-found: error
