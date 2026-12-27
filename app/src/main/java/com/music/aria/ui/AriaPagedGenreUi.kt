@@ -425,6 +425,20 @@ internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPage
     val scope=rememberCoroutineScope()
     val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope)}
     DisposableEffect(state){onDispose{state.close()}}
-    LaunchedEffect(state,visible){if(visible)state.prepare()}
+    LaunchedEffect(state,visible){
+        if(visible){
+            state.prepare()
+            // A temporary initial gateway failure must not permanently leave a
+            // visible genre on the legacy shelves. Stop when the session exists
+            // or the route is disposed; do not loop endlessly on a logged-out device.
+            for(wait in listOf(31_000L,60_000L)){
+                if(state.current())break
+                if(com.music.aria.data.catalog.metadata.ariaGatewayOrigin()==null)break
+                delay(wait)
+                if(state.current())break
+                state.prepare()
+            }
+        }
+    }
     return state
 }

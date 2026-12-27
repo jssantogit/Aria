@@ -66,4 +66,14 @@ class AriaStaticChannelTest {
         assertEquals(2,network)
         assertEquals(1L,u.prepare(31_000,1,{true},{network++;null},{true},force=true)?.sequence)
     }
+    @Test fun routeDisposedDuringAdmissionDoesNotPenalizeNextVisibleRoute(){
+        val s=Mem();val u=AriaStaticChannelUpdater(key.public,s)
+        var allowed=true;var checks=0
+        assertNull(u.prepare(0,1,{allowed},{checks++;allowed=false;null},{true}))
+        allowed=true
+        assertNull(u.prepare(1,1,{allowed},{checks++;envelope(1)},{allowed=false;false}))
+        allowed=true
+        assertEquals(1L,u.prepare(2,1,{allowed},{checks++;envelope(1)},{true})?.sequence)
+        assertEquals(3,checks)
+    }
 }

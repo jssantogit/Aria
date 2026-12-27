@@ -99,8 +99,11 @@ internal class AriaStaticChannelUpdater(
         if(!force&&elapsedMillis<nextAt)return keep("channel_cooldown")
         // Never strand an authenticated first launch for fifteen minutes after a transient edge error.
         nextAt=elapsedMillis+if(prior==null)30_000L else 15L*60*1000
-        val envelope=try{discover()}catch(_:Exception){null}?:return keep("channel_fetch_failed")
-        if(!authorized())return null
+        val envelope=try{discover()}catch(_:Exception){null}
+        // A screen disposed during admission is not a failed server check.
+        // Let the next visible route retry immediately without consuming its cooldown.
+        if(!authorized()){nextAt=0;observe("channel_admission_cancelled");return null}
+        if(envelope==null)return keep("channel_fetch_failed")
         val candidate=AriaStaticChannel.verify(envelope,key)?:return keep("channel_verification_failed")
         if(prior!=null){
             if(candidate.sequence<prior.sequence)return keep("channel_rollback_rejected")
@@ -110,9 +113,11 @@ internal class AriaStaticChannelUpdater(
             }
         }
         val ready=if(authorized())try{preflight(candidate)}catch(_:Exception){false}else false
-        if(!authorized()||!ready)return keep("channel_preflight_failed")
+        if(!authorized()){nextAt=0;observe("channel_admission_cancelled");return null}
+        if(!ready)return keep("channel_preflight_failed")
         val committed=try{store.commit(envelope)}catch(_:Exception){false}
-        if(!authorized()||!committed)return keep("channel_commit_failed")
+        if(!authorized()){nextAt=0;observe("channel_admission_cancelled");return null}
+        if(!committed)return keep("channel_commit_failed")
         nextAt=elapsedMillis+24L*60*60*1000
         return candidate.takeIf{authorized()}
     }

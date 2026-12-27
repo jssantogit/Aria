@@ -1,6 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.ui.AriaPagedGenreModule
+import com.music.aria.ui.appendAriaPagedModule
+import com.music.aria.ui.ariaPagedGenreShelves
 import java.util.Base64
 import org.junit.Test
 import org.junit.Assume.assumeTrue
@@ -47,6 +50,7 @@ class AriaIndexLiveGatewayTest {
         val reader=requireNotNull(readers["genre"])
         for(genre in listOf("k-pop","progressive metal")){
             val segment=requireNotNull(active.genreRoutes[genre])
+            val modules=mutableListOf<AriaPagedGenreModule>()
             for(kind in listOf("artists","albums","singles_eps","tracks")){
                 val route="genre/$segment/$kind"
                 val first=reader.page(route)
@@ -56,8 +60,20 @@ class AriaIndexLiveGatewayTest {
                 val second=reader.page(route,page.next)
                 assertNotNull("$genre/$kind second: "+trace.joinToString(";"),second)
                 assertTrue("$genre/$kind repeated",page.rows!=requireNotNull(second).rows)
+                val module=appendAriaPagedModule(null,route,kind,page)
+                assertNotNull("$genre/$kind UI conversion",module)
+                val combined=appendAriaPagedModule(requireNotNull(module),route,kind,requireNotNull(second))
+                assertNotNull("$genre/$kind UI continuation",combined)
+                modules+=requireNotNull(combined)
                 println("ARIA_ANDROID_LIVE_PAGE genre=$genre section=$kind total=${page.total}")
             }
+            val shelves=ariaPagedGenreShelves(emptyList(),modules)
+            for(title in listOf("Artistas","Álbuns","Singles e EPs","Faixas")){
+                val shelf=shelves.singleOrNull{it.title==title}
+                assertNotNull("$genre missing visible shelf: $title",shelf)
+                assertEquals("$genre $title initial visible page",20,requireNotNull(shelf).items.size)
+            }
+            println("ARIA_ANDROID_LIVE_UI genre=$genre shelves=${shelves.size} visible=20")
         }
         println("ARIA_ANDROID_LIVE_CHANNEL sequence=${active.sequence} families=${readers.size}")
     }
