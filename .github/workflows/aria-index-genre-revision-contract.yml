@@ -2,7 +2,7 @@ name: Aria Index — genre revision compatibility contracts
 on:
   push:
     branches: [study/aria-genre-revision-20261226]
-    paths: ['scripts/aria_index_genre_revision.py','scripts/test_aria_index_genre_revision.py','scripts/aria_index_static_channel_publish.py','scripts/test_aria_index_genre_revision_publish.py','.github/workflows/aria-index-genre-revision-contract.yml']
+    paths: ['scripts/aria_index_genre_revision.py','scripts/aria_index_genre_supplement_revision.py','scripts/test_aria_index_genre_supplement_revision.py','scripts/test_aria_index_genre_revision.py','scripts/aria_index_static_channel_publish.py','scripts/test_aria_index_genre_revision_publish.py','.github/workflows/aria-index-genre-revision-contract.yml']
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s scripts -p 'test_aria_index_genre_revision.py' -v
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_genre_supplement_revision.py' -v
       - run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_projection.py' -v
 
       - run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v

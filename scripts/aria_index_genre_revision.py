@@ -44,25 +44,25 @@ def attach_induction(db,m,full_sha,stage):
     return dict(induction_artifact=INDUCTION,induction_database_sha256=INDUCTION_DB,
                 induction_manifest_sha256=digest(folder/"manifest.json"),policy="direct_preserved_inferred_context_deduplicated")
 
-def additions(db,route,section):
+def additions(db,route,section,guards=GUARDS):
     if section=="tracks":
         sql="""SELECT r.mbid,r.title,c.name credit,r.duration_ms,0 direct_votes,0 prior_confirmed,
          i.evidence,i.artist_votes,i.artist_support,i.artist_sample,i.artist_mbid AS inferred_artist_mbid
          FROM induction.induced_recording i JOIN base.disc_recording r ON r.id=i.recording AND r.mbid=i.recording_mbid
-         JOIN base.disc_credit c ON c.id=r.credit_id WHERE i.route=? AND """+GUARDS["tracks"]+" ORDER BY i.recording"
+         JOIN base.disc_credit c ON c.id=r.credit_id WHERE i.route=? AND """+guards["tracks"]+" ORDER BY i.recording"
         ns="musicbrainz_recording"
     elif section=="artists":
         sql="""SELECT a.mbid,a.name title,0 direct_votes,i.evidence inference_class,i.support inference_support,
          i.sample inference_sample,i.agreement_bp,i.evidence
          FROM induction.induced_artist i JOIN base.disc_artist a ON a.id=i.artist AND a.mbid=i.artist_mbid
-         WHERE i.route=? AND """+GUARDS["artists"]+" ORDER BY i.artist"
+         WHERE i.route=? AND """+guards["artists"]+" ORDER BY i.artist"
         ns="musicbrainz_artist"
     elif section in FORMS:
         sql="""SELECT g.mbid,g.title,c.name credit,t.name primary_type,g.first_year,g.first_month,g.first_day,0 direct_votes,
          i.evidence,i.artist_votes,i.artist_support,i.artist_sample,i.artist_mbid inferred_artist_mbid
          FROM induction.induced_group i JOIN base.disc_group g ON g.id=i.release_group AND g.mbid=i.release_group_mbid
          JOIN base.disc_credit c ON c.id=g.credit_id LEFT JOIN base.disc_group_type t ON t.id=g.primary_type
-         WHERE i.route=? AND """+GUARDS["groups"]+" AND "+FORMS[section]+" ORDER BY i.release_group"
+         WHERE i.route=? AND """+guards["groups"]+" AND "+FORMS[section]+" ORDER BY i.release_group"
         ns="musicbrainz_release_group"
     else:return
     for row in db.execute(sql,(route,)):
