@@ -58,12 +58,13 @@ internal fun ariaHomeHistoryCards(module:AriaPagedGenreModule,existing:List<Home
 
 internal class AriaHomeHistoryUiState(private val week:LocalDate,private val scope:CoroutineScope){
     private val alive=java.util.concurrent.atomic.AtomicBoolean(true)
-    private var session:AriaGenrePageSession?=null
+    private var session by mutableStateOf<AriaGenrePageSession?>(null)
     private var module by mutableStateOf<AriaPagedGenreModule?>(null)
     private var prefix:List<String> = emptyList()
     var loading by mutableStateOf(false);private set
     fun close(){alive.set(false);session=null;module=null;prefix=emptyList()}
     fun current()=alive.get()&&session?.isCurrent()==true
+    fun currentSession()=session?.takeIf{current()}
     suspend fun prepare(){
         if(!alive.get()||loading||current())return
         loading=true
@@ -74,7 +75,8 @@ internal class AriaHomeHistoryUiState(private val week:LocalDate,private val sco
             val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
             val owner=withContext(Dispatchers.IO){cfg.prepareStaticGenre(::permitted)}?:return
             if(!permitted()||!owner.isCurrent())return
-            val route=owner.homeHistoryWindow?.route(week)?:run{session=owner;return}
+            session=owner
+            val route=owner.homeHistoryWindow?.route(week)?:return
             val page=withContext(Dispatchers.IO){owner.page(route)}?:return
             val admitted=appendAriaHomeHistoryPage(null,route,week,page)?:return
             if(permitted()&&owner.isCurrent()){

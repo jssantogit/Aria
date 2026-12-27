@@ -1841,7 +1841,7 @@ internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUM
 internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
     size <= 0 -> CatalogShelfLayout.STANDARD
     role in setOf(
-        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS, CatalogShelfRole.HOME_FOCUS,
         CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
         CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
         CatalogShelfRole.GENRE_STYLE_SONGS, CatalogShelfRole.GENRE_PLAYLIST_SONGS,
@@ -1857,7 +1857,7 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
         CatalogShelfLayout.PLAYLIST_COLUMNS
     role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS ||
         (size >= 4 && role in setOf(CatalogShelfRole.HOME_SINGLES_EPS, CatalogShelfRole.GENRE_SINGLES_EPS,
-            CatalogShelfRole.GENRE_LIVE_ALBUMS)) ->
+            CatalogShelfRole.GENRE_LIVE_ALBUMS,CatalogShelfRole.HOME_LIVE)) ->
         CatalogShelfLayout.ESSENTIAL_LIST
     else -> CatalogShelfLayout.STANDARD
 }

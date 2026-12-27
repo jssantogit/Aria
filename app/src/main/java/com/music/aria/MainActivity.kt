@@ -1626,10 +1626,18 @@ private fun AriaApp(
             appleHomeVerifiedPool, appleHomeRevealedCount, discogsHomePaging, amsHomePaging, canonicalFeedDate,
         )
     val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
-    val homeHistoryShelf=homeHistory.shelf(canonicalHomeDisplayShelves)
-    androidx.compose.runtime.SideEffect{homeHistory.commitVisible(homeHistoryShelf)}
+    val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
+    val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
+    val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
+    val homeFocusShelf=homeFocus.shelf(homeFocusRole,canonicalHomeDisplayShelves)
+    val homeLiveShelf=homeFocus.shelf(homeLiveRole,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf))
+    val homeHistoryBase=canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf,homeLiveShelf)
+    val homeHistoryShelf=homeHistory.shelf(homeHistoryBase)
+    androidx.compose.runtime.SideEffect{
+        homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf)
+    }
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
-        canonicalHomeDisplayShelves+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
+        homeHistoryBase+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
     )
     /** Refresh only the preferred authorized editorial provider; retry
      * fallback is decided by the same ordered policy after an empty result. */
@@ -3088,6 +3096,15 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(shelfRole==homeFocusRole||shelfRole==homeLiveRole){
+            if(selectedTab==TAB_HOME&&(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{
+                it.catalogRole==shelfRole&&item in it.items
+            })homeFocus.row(requireNotNull(shelfRole),item)?.let{row->
+                if(row.kind==CanonicalSearchKind.RECORDING)communityMetadataRecording=row
+                else viewModel.openCanonicalNativeDetail(row)
+            }
+            return@click
+        }
         if(shelfRole==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY){
             if(selectedTab==TAB_HOME&&(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{
                 it.catalogRole==shelfRole&&item in it.items
@@ -5622,9 +5639,10 @@ private fun AriaApp(
                             title = stringResource(R.string.home),
                             onItemLongPress = onShelfLongPress,
                             onShelfItemLongPress = homeHold@{ item,shelf ->
-                                if(shelf.catalogRole==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY){
-                                    val row=homeHistory.row(item)
-                                    if(selectedTab==TAB_HOME&&row!=null&&homeHistoryShelf?.items?.contains(item)==true){
+                                if(shelf.catalogRole in setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY,homeFocusRole,homeLiveRole)){
+                                    val role=requireNotNull(shelf.catalogRole)
+                                    val row=if(role==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)homeHistory.row(item)else homeFocus.row(role,item)
+                                    if(selectedTab==TAB_HOME&&row!=null&&(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{it.catalogRole==role&&item in it.items}){
                                         heldPublicPlaylistSearchRow=null;heldPublicPlaylistSearchOrigin=null
                                         heldCatalogSearchOrigin=LongPressOrigin.consume();heldCatalogSearchRow=row;heldCatalogTrackAction=null
                                     }else LongPressOrigin.consume()?.releaseLift()
@@ -5639,7 +5657,7 @@ private fun AriaApp(
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             leadHero = true,
-                            loadingMore = homeHistory.loading || when (canonicalHomeEditorialSelection.admittedProvider) {
+                            loadingMore = homeHistory.loading || homeFocus.loading || when (canonicalHomeEditorialSelection.admittedProvider) {
                                 catalogMb -> canonicalHomePaging.loading
                                 catalogDiscogs -> discogsHomePaging.loading
                                 catalogAms -> amsHomePaging?.loading == true
@@ -5650,11 +5668,15 @@ private fun AriaApp(
                             ) ({ loadNextVerifiedHomePage() }) else null,
                             modulePagingRoles = (if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                 amsHomePaging?.homeModuleRoles.orEmpty() else emptySet())+
-                                (if(homeHistory.hasMore(canonicalHomeDisplayShelves))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet()),
+                                (if(homeHistory.hasMore(homeHistoryBase))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet())+
+                                (if(homeFocus.hasMore(homeFocusRole,canonicalHomeDisplayShelves))setOf(homeFocusRole)else emptySet())+
+                                (if(homeFocus.hasMore(homeLiveRole,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet()),
                             onModuleRowEnd = { role ->
                                 if (pageRouteKey == "$TAB_KEY$TAB_HOME" && selectedTab == TAB_HOME && detail == null) {
                                     if(role==com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)
-                                        homeHistory.loadNext(canonicalHomeDisplayShelves)
+                                        homeHistory.loadNext(homeHistoryBase)
+                                    else if(role==homeFocusRole)homeFocus.loadNext(role,canonicalHomeDisplayShelves)
+                                    else if(role==homeLiveRole)homeFocus.loadNext(role,canonicalHomeDisplayShelves+listOfNotNull(homeFocusShelf))
                                     else if(canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                         viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
                                 }
