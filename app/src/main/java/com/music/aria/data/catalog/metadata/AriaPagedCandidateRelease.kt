@@ -59,6 +59,7 @@ internal data class AriaPagedCandidatePin(
 }
 internal interface AriaGenrePageSession {
     val editorialGenreV1:Boolean get()=false
+    val discogsFormatV1:Boolean get()=false
     fun isCurrent():Boolean
     fun route(nativeId:String?,exactLabel:String?,kind:String):String?
     fun page(route:String,cursor:AriaPagedCursor?=null):AriaPagedCatalogPage?

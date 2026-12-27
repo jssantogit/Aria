@@ -31,8 +31,9 @@ private data class PagedGenreKind(val kind:String)
 private val pagedKinds=listOf("artists","albums","singles_eps","tracks","related_releases","related_artists","discogs_titles").map(::PagedGenreKind)
 private val editorialKinds=listOf("launches","artists","editorial_albums","editorial_singles_eps","tracks","related_releases","related_artists","discogs_titles","compilations","live","remixes","reissues").map(::PagedGenreKind)
 private val globalKinds=listOf("artists","release_groups","recordings","official_editions","discogs_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
-internal fun ariaGenreInitialKinds(global:Boolean,editorial:Boolean):List<String> =
-    (if(global)globalKinds else if(editorial)editorialKinds else pagedKinds).map{it.kind}
+internal fun ariaGenreInitialKinds(global:Boolean,editorial:Boolean,nativeFormats:Boolean=false):List<String> =
+    (if(global)globalKinds else if(editorial)editorialKinds else pagedKinds).map{it.kind}+
+        (if(!global&&editorial&&nativeFormats)listOf("discogs_compilations","discogs_live","discogs_remixes","discogs_reissues")else emptyList())
 private data class GenreDisplayGroup(
     val key:String,val title:String,val role:CatalogShelfRole,val roles:Set<CatalogShelfRole>,
     val kinds:Set<String>,val subtitle:String="",
@@ -59,10 +60,10 @@ private val genreGroups=listOf(
         CatalogShelfRole.GENRE_MORE,CatalogShelfRole.GENRE_CONTINUATION,CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
         CatalogShelfRole.GENRE_ARTIST_RELEASES,CatalogShelfRole.GENRE_PLAYLIST_SONGS,CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,
         CatalogShelfRole.GENRE_PLAYLIST_RELEASES),
-    group("compilations","Coletâneas",CatalogShelfRole.GENRE_COMPILATIONS,setOf("compilations")),
-    group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,setOf("live")),
-    group("remixes","Remixes",CatalogShelfRole.GENRE_REMIXES,setOf("remixes")),
-    group("reissues","Reedições",CatalogShelfRole.GENRE_REISSUES,setOf("reissues")),
+    group("compilations","Coletâneas",CatalogShelfRole.GENRE_COMPILATIONS,setOf("compilations","discogs_compilations")),
+    group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,setOf("live","discogs_live")),
+    group("remixes","Remixes",CatalogShelfRole.GENRE_REMIXES,setOf("remixes","discogs_remixes")),
+    group("reissues","Reedições",CatalogShelfRole.GENRE_REISSUES,setOf("reissues","discogs_reissues")),
 )
 private val globalGroups=listOf(
     group("global-artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists","discogs_artists")),
@@ -162,8 +163,9 @@ internal fun ariaNativeGenreItem(kind:String,value:JsonObject):AriaNativeGenreIt
             val aid=positive(id.text("id"))?:return null
             identity="artist:$aid";release=null;artist=DiscogsNativeArtistSearchRow(aid,title);subtitle=""
         }
-        "discogs_releases"->{
+        "discogs_releases","discogs_compilations","discogs_live","discogs_remixes","discogs_reissues"->{
             if(id.text("namespace")!="discogs_release"||value.text("evidence") !in setOf("native_release_context","native_source_entity"))return null
+            if(kind!="discogs_releases"&&(value.text("editorial_form")!=kind||value.text("format_evidence")!="discogs_explicit_format_description"))return null
             val rid=positive(id.text("id"))?:return null
             identity="release:$rid";release=DiscogsNativeReleaseSearchRow(rid,title)
             subtitle=value.text("released")?.takeIf{it.isNotBlank()}.orEmpty()
@@ -398,7 +400,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 return
             }
             val nativeId=if(global)null else musicBrainzNativeGenreId(tag)
-            val kinds=ariaGenreInitialKinds(global,candidate.editorialGenreV1)
+            val kinds=ariaGenreInitialKinds(global,candidate.editorialGenreV1,candidate.discogsFormatV1)
             suspend fun readFirst(kind:String):AriaPagedGenreModule?=withContext(Dispatchers.IO){
                 if(!permitted()||!candidate.isCurrent())return@withContext null
                 val route=candidate.route(nativeId,if(global)null else canonicalMusicBrainzGenreLabel(tag)?:tag,kind)?:return@withContext null

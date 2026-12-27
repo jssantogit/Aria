@@ -249,4 +249,18 @@ class AriaPagedGenreUiTest{
         assertEquals("artists",ariaGenreInitialKinds(global=false,editorial=false).first())
         assertEquals(listOf("artists","release_groups"),ariaGenreInitialKinds(global=true,editorial=false).take(2))
     }
+    @Test fun discogsNativeFormatsRequirePositiveEvidenceAndStaySeparateFromMbid(){
+        fun row(form:String,positive:Boolean)=buildJsonObject{
+            put("identity",buildJsonObject{put("namespace","discogs_release");put("id","123")})
+            put("title","Same album");put("evidence","native_release_context");put("editorial_form",form)
+            if(positive)put("format_evidence","discogs_explicit_format_description")
+        }
+        val admitted=ariaNativeGenreItem("discogs_reissues",row("discogs_reissues",true))!!
+        assertEquals(123L,admitted.release!!.releaseId)
+        assertNull(ariaNativeGenreItem("discogs_reissues",row("discogs_compilations",true)))
+        assertNull(ariaNativeGenreItem("discogs_reissues",row("discogs_reissues",false)))
+        assertFalse(ariaGenreInitialKinds(false,true,false).contains("discogs_reissues"))
+        assertTrue(ariaGenreInitialKinds(false,true,true).contains("discogs_reissues"))
+        assertFalse(ariaGenreInitialKinds(true,true,true).contains("discogs_reissues"))
+    }
 }

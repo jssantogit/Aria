@@ -100,7 +100,15 @@ class AriaPagedCatalogReaderTest {
         val markedRoot=JsonObject(marked+("provenance" to provenance)).toString().toByteArray()
         val markedSig=Signature.getInstance("SHA256withECDSA").run{initSign(pair.private);update(markedRoot);sign()}
         val markedPin=pin.copy(root=AriaPagedAssetPin(1,markedRoot.size.toLong()),rootSha=hash(markedRoot),signature=AriaPagedAssetPin(2,markedSig.size.toLong()))
-        assertTrue(AriaPagedCatalogReader.openV2(markedRoot,markedSig,pair.public,generation,"genre",markedPin,transport){true}!!.editorialGenreV1)
+        val legacyEditorial=AriaPagedCatalogReader.openV2(markedRoot,markedSig,pair.public,generation,"genre",markedPin,transport){true}!!
+        assertTrue(legacyEditorial.editorialGenreV1);assertFalse(legacyEditorial.discogsFormatV1)
+        val nativeProvenance=buildJsonObject{put("family","genre");put("genre_revision",buildJsonObject{
+            put("editorial_policy","aria_genre_editorial_v1");put("discogs_format_policy","discogs_native_explicit_v1")
+        })}
+        val nativeRoot=JsonObject(marked+("provenance" to nativeProvenance)).toString().toByteArray()
+        val nativeSig=Signature.getInstance("SHA256withECDSA").run{initSign(pair.private);update(nativeRoot);sign()}
+        val nativePin=pin.copy(root=AriaPagedAssetPin(1,nativeRoot.size.toLong()),rootSha=hash(nativeRoot),signature=AriaPagedAssetPin(2,nativeSig.size.toLong()))
+        assertTrue(AriaPagedCatalogReader.openV2(nativeRoot,nativeSig,pair.public,generation,"genre",nativePin,transport){true}!!.discogsFormatV1)
         assertNull(AriaPagedCatalogReader.openV2(markedRoot,sig,pair.public,generation,"genre",markedPin,transport){true})
         assertTrue(reader.probeV2())
         val first=reader.page(routeV2)!!;assertEquals(50,first.rows.size);assertEquals(51,first.total)
