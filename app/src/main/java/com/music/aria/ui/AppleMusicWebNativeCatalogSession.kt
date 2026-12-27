@@ -755,6 +755,11 @@ internal fun projectAmsCuratorExtraRoom(
     }.groupBy { it.scopedId }.values.mapNotNull { group ->
         val item = group.first()
         if (group.any { it != item }) return@mapNotNull null
+        if (spec.kind == AppleMusicWebKind.STATION) {
+            val url = appleMusicWebVerifiedStoreUrl(item) ?: return@mapNotNull null
+            return@mapNotNull ShelfItem(title=item.title,subtitle="",thumbnailUrl=appleMusicWebArtworkUrl(item.artworkUrl),
+                videoId=null,browseId=item.scopedId,appleStoreUrl=url)
+        }
         val route = AppleMusicWebNativeRoute.parse(item.scopedId) ?: return@mapNotNull null
         if (route.kind != spec.kind) return@mapNotNull null
         ShelfItem(title=item.title,subtitle=if (item.kind == AppleMusicWebKind.ARTIST) "" else item.artistName.orEmpty(),
@@ -3210,8 +3215,9 @@ internal class AppleMusicWebNativeCatalogSession(
                                 .sortedBy { (_,spec) -> when(spec.heading) {
                                     "Álbuns essenciais" -> 0
                                     "Artistas que amamos" -> 1
-                                    "Playlists de artistas" -> 2
-                                    else -> 3
+                                    "Estações" -> 2
+                                    "Playlists de artistas" -> 3
+                                    else -> 4
                                 } }
                             for ((room,spec) in extras.take(3)) {
                                 val result = gateway.roomContents(room,spec.kind,limit=12)

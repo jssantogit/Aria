@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
@@ -260,6 +261,21 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertFalse(shelves.any{it.title=="Lançamentos"})
         assertTrue(calls.any{it.endsWith("/456/contents")})
         assertTrue(calls.any{it.endsWith("/457/contents")})
+    }
+    @Test fun stationsHaveTypedRoomAndVerifiedExternalPageButNoTrackRoute() {
+        val curator=AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e funk")
+        val room=AppleMusicWebRoomRef("br",null,"456","Estações",curator.id)
+        val id="ra.123456"
+        val url="https://music.apple.com/br/station/soul/$id"
+        val item=AppleMusicWebItem(id,AppleMusicWebKind.STATION,"br","Estação",storeUrl=url)
+        assertEquals(AppleMusicWebKind.STATION,amsCuratorExtraShelf(room)?.kind)
+        assertEquals(url,com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url,item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace("/br/","/us/"),item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace(id,"ra.999"),item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace("music.apple.com","other.example"),item.scopedId))
+        assertNull(AppleMusicWebNativeRoute.parse(item.scopedId))
+        assertFalse(item.playable)
+        assertEquals(CatalogShelfRole.GENRE_STATIONS,amsGenreModuleRole("Estações"))
     }
     @Test fun rootRecentFallbackRequiresExactLabelCompleteDateAndStorefront() {
         val today=java.time.LocalDate.of(2026,12,27)

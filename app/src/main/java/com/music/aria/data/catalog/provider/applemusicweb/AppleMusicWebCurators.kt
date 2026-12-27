@@ -231,6 +231,7 @@ internal fun amsCuratorExtraShelf(room: AppleMusicWebRoomRef): AmsCuratorExtraSh
         "playlists de artistas", "essenciais de artistas", "artist playlists", "artist essentials" -> AmsCuratorExtraShelf("Playlists de artistas", AppleMusicWebKind.PLAYLIST)
         "sucessos por decada", "hits by decade" -> AmsCuratorExtraShelf("Sucessos por década", AppleMusicWebKind.PLAYLIST)
         "sucessos por ano", "hits by year" -> AmsCuratorExtraShelf("Sucessos por ano", AppleMusicWebKind.PLAYLIST)
+        "estacoes", "stations", "radio stations" -> AmsCuratorExtraShelf("Estações", AppleMusicWebKind.STATION)
         "musica ao vivo", "live music" -> AmsCuratorExtraShelf("Música ao vivo", AppleMusicWebKind.ALBUM)
         "em breve", "coming soon" -> AmsCuratorExtraShelf("Em breve", AppleMusicWebKind.ALBUM)
         "artistas emergentes de r b e soul" -> AmsCuratorExtraShelf("Artistas emergentes de R&B e soul", AppleMusicWebKind.ARTIST)

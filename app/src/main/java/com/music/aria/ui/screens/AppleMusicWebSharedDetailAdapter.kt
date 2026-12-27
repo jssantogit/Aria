@@ -31,13 +31,19 @@ internal fun appleMusicWebVerifiedStoreUrl(item: AppleMusicWebItem): String? =
 
 internal fun appleMusicWebVerifiedRouteUrl(url: String?, browseId: String?): String? {
     val songRoute = browseId?.let { Regex("^apple_music_web:([a-z]{2}):song:([1-9][0-9]{0,11})$").matchEntire(it) }
+    val stationRoute = browseId?.let { Regex("^apple_music_web:([a-z]{2}):station:(ra\\.[A-Za-z0-9.-]{3,100})$").matchEntire(it) }
     val route = AppleMusicWebNativeRoute.parse(browseId)
-    if (route == null && songRoute == null) return null
+    if (route == null && songRoute == null && stationRoute == null) return null
     val link = url?.takeIf { it.length <= 2048 } ?: return null
     val uri = runCatching { URI(link) }.getOrNull() ?: return null
     if (uri.scheme != "https" || uri.host != "music.apple.com" || uri.userInfo != null ||
         uri.port != -1 || uri.fragment != null) return null
     val fields = uri.path.orEmpty().trim('/').split('/')
+    if (stationRoute != null) {
+        return link.takeIf { uri.rawQuery == null && fields.size in 3..4 &&
+            fields.first() == stationRoute.groupValues[1] && fields[1] == "station" &&
+            fields.last() == stationRoute.groupValues[2] }
+    }
     if (songRoute != null) {
         val market = songRoute.groupValues[1]
         val id = songRoute.groupValues[2]

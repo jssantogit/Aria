@@ -45,6 +45,7 @@ private val genreGroups=listOf(
     group("singles","Singles e EPs",CatalogShelfRole.GENRE_SINGLES_EPS,setOf("singles_eps")),
     group("essentials","Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,emptySet(),CatalogShelfRole.GENRE_ARTIST_ESSENTIALS),
     group("playlists","Playlists",CatalogShelfRole.GENRE_PLAYLISTS,emptySet(),CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS),
+    group("stations","Estações",CatalogShelfRole.GENRE_STATIONS,emptySet()),
     group("tracks","Faixas",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("tracks"),CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_YEAR_HITS),
     group("discover","Para descobrir",CatalogShelfRole.GENRE_DISCOVERY,setOf("related_releases","related_artists","discogs_titles"),

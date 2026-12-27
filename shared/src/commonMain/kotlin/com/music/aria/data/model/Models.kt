@@ -519,6 +519,7 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_ARTIST_RELEASES("genre/artist-releases"),
     GENRE_ARTIST_ESSENTIALS("genre/artist-essentials"),
     GENRE_PLAYLISTS("genre/playlists"),
+    GENRE_STATIONS("genre/stations"),
     GENRE_ESSENTIAL_ALBUMS("genre/essential-albums"),
     GENRE_FEATURED_ARTISTS("genre/featured-artists"),
     GENRE_ARTIST_PLAYLISTS("genre/artist-playlists"),

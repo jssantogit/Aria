@@ -3164,6 +3164,24 @@ private fun AriaApp(
             }
         }
         if (item.browseId?.startsWith("apple_music_web:") == true) {
+            if (item.browseId.orEmpty().contains(":station:")) {
+                val tag = activeGenrePagingTag ?: return@click
+                val gate = ProviderRuntime.gateOrNull() ?: return@click
+                val ticket = gate.open(com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                    com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB) ?: return@click
+                if (selectedTab == TAB_EXPLORE && latestCatalogGenreTag.value == tag &&
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { shelf ->
+                        shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STATIONS && item in shelf.items
+                    } && (viewModel.appleMusicWebEditorialUi.containsCard(tag,item) ||
+                        viewModel.appleMusicWebEditorialUi.containsSourceCard(tag,item)) && gate.accept(ticket)) {
+                    // Metadata-only station click opens its verified public page;
+                    // never turn a radio identifier into a local playback track.
+                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }
+                    }
+                }
+                return@click
+            }
             if (com.music.aria.ui.amsSongStorefront(item.browseId) != null) {
                 val admittedHome = selectedTab == TAB_HOME &&
                     viewModel.appleMusicWebEditorialUi.containsCard(null, item) &&
