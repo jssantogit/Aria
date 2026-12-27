@@ -76,6 +76,34 @@ class EditorialRevisionTest(unittest.TestCase):
         self.assertEqual(counts["editorial_albums"],1)
         db.close()
 
+    def test_materialized_known_mask_releases_the_tenth_attach_slot(self):
+        db=sqlite3.connect(":memory:")
+        db.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED,10)
+        db.execute("ATTACH DATABASE ':memory:' AS formats")
+        for i in range(9):db.execute("ATTACH DATABASE ':memory:' AS dummy"+str(i))
+        db.executescript("""
+          CREATE TABLE formats.group_identity(id INTEGER,mbid BLOB,primary_type INTEGER);
+          CREATE TABLE formats.explicit_group_forms(group_mbid BLOB,type TEXT);
+        """)
+        keys=[UUID(int=i).bytes for i in range(1,4)]
+        db.executemany("INSERT INTO formats.group_identity VALUES(?,?,1)",[(1,keys[0]),(2,keys[1])])
+        db.execute("INSERT INTO formats.explicit_group_forms VALUES(?,?)",(keys[0],"Live"))
+        db.commit()
+        with self.assertRaises(sqlite3.OperationalError):db.execute("ATTACH DATABASE ':memory:' AS caahints")
+        db.execute("PRAGMA query_only=ON")
+        proof=prepare_formats(db)
+        self.assertEqual(proof["known_group_identities"],2)
+        self.assertEqual(proof["secondary_groups"],1)
+        self.assertEqual(db.execute("PRAGMA query_only").fetchone()[0],1)
+        self.assertNotIn("formats",[r[1] for r in db.execute("PRAGMA database_list")])
+        db.execute("ATTACH DATABASE ':memory:' AS caahints")
+        rows=[dict(identity=dict(namespace="musicbrainz_release_group",id=str(UUID(bytes=k))),
+                   primary_type="Album",title="T",first_year=2020) for k in keys]
+        forms=[(kind,r["identity"]["id"]) for kind,r in typed_rows(db,rows,dt.date(2026,12,27))]
+        self.assertEqual(forms,[("live",str(UUID(bytes=keys[0]))),
+                                ("editorial_albums",str(UUID(bytes=keys[1])))])
+        db.close()
+
     def test_compact_hints_belong_to_exact_recording_group_and_edition(self):
         db=sqlite3.connect(":memory:")
         db.execute("ATTACH DATABASE ':memory:' AS base");db.execute("ATTACH DATABASE ':memory:' AS hints")

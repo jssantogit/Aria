@@ -53,5 +53,6 @@
     "database_sha256": "dc4724bdcfa93022713aed717afeceb4ec7427a037df66425d5d0d6c2500fe0d",
     "manifest_sha256": "4fa522d6926a98cdea94562488f4d0ea501db13970abea9e47a3bf79cbb83838",
     "caa_dump_sha256": "ada4934bb8e57ca0496803518f708cb69379ca41d4f6e7e26d61bf7f127e296c"
-  }
+  },
+  "projection_revision": "compact_exact_format_identity_release_attach_slot_v1"
 }

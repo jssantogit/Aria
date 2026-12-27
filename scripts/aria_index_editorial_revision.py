@@ -48,10 +48,12 @@ def prepare_formats(db,reissue_contract=None):
         db.executescript("""
         CREATE TEMP TABLE editorial_form_mask(mbid BLOB PRIMARY KEY,mask INTEGER NOT NULL) WITHOUT ROWID;
         INSERT INTO editorial_form_mask
-        SELECT group_mbid,MAX(CASE WHEN lower(type)='compilation' THEN 1 ELSE 0 END)
+        SELECT g.mbid,coalesce(f.mask,0) FROM formats.group_identity g
+          LEFT JOIN (SELECT group_mbid,
+              MAX(CASE WHEN lower(type)='compilation' THEN 1 ELSE 0 END)
              +MAX(CASE WHEN lower(type)='live' THEN 2 ELSE 0 END)
-             +MAX(CASE WHEN lower(type)='remix' THEN 4 ELSE 0 END)
-          FROM formats.explicit_group_forms GROUP BY group_mbid;
+             +MAX(CASE WHEN lower(type)='remix' THEN 4 ELSE 0 END) AS mask
+              FROM formats.explicit_group_forms GROUP BY group_mbid) f ON f.group_mbid=g.mbid;
         CREATE TEMP TABLE editorial_reissue(group_mbid BLOB,edition_mbid BLOB,title TEXT NOT NULL,
               PRIMARY KEY(group_mbid,edition_mbid)) WITHOUT ROWID;
         """)
@@ -67,10 +69,21 @@ def prepare_formats(db,reissue_contract=None):
                 WHERE name=? AND forward_phrase=? AND reverse_phrase=?
                   AND entity0_group_mbid=entity1_group_mbid AND lower(entity0_status)='official' AND lower(entity1_status)='official'
                   AND entity0_mbid<>entity1_mbid""",(name,forward,reverse))
+        known=db.execute("SELECT count(*) FROM editorial_form_mask").fetchone()[0]
+        require(known==db.execute("SELECT count(*) FROM formats.group_identity").fetchone()[0],
+            "materialized exact group identity count")
+        proof=dict(known_group_identities=known,
+                   secondary_groups=db.execute("SELECT count(*) FROM editorial_form_mask WHERE mask>0").fetchone()[0],
+                   reissue_editions=db.execute("SELECT count(*) FROM editorial_reissue").fetchone()[0],
+                   reissue_contract=reissue_contract)
         db.commit()
-        return dict(secondary_groups=db.execute("SELECT count(*) FROM editorial_form_mask WHERE mask>0").fetchone()[0],
-                    reissue_editions=db.execute("SELECT count(*) FROM editorial_reissue").fetchone()[0],
-                    reissue_contract=reissue_contract)
+        # The full signed revision attaches ten independent SQLite databases.
+        # Keep the complete verified UUID universe (including known zero-mask
+        # groups) and explicit edition evidence in connection-local tables,
+        # then release the source slot before adding CAA/other compact hints.
+        # Unknown UUIDs remain unknown, not implicitly ordinary albums.
+        db.execute("DETACH DATABASE formats")
+        return proof
     finally:db.execute("PRAGMA query_only="+("ON" if prior else "OFF"))
 
 def group_form_lookup(db,rows):
@@ -78,8 +91,7 @@ def group_form_lookup(db,rows):
     ids=[UUID(r["identity"]["id"]).bytes for r in rows]
     placeholders=",".join("?" for _ in ids)
     actual={bytes(i):int(mask) for i,mask in db.execute(
-        f"""SELECT g.mbid,coalesce(f.mask,0) FROM formats.group_identity g
-            LEFT JOIN editorial_form_mask f ON f.mbid=g.mbid WHERE g.mbid IN ({placeholders})""",ids)}
+        f"SELECT mbid,mask FROM editorial_form_mask WHERE mbid IN ({placeholders})",ids)}
     reissues={}
     for g,e,title in db.execute(f"SELECT group_mbid,edition_mbid,title FROM editorial_reissue WHERE group_mbid IN ({placeholders})",ids):
         reissues.setdefault(bytes(g),[]).append((str(UUID(bytes=e)),title))
@@ -128,14 +140,13 @@ def editorial_expected(db,family,as_of,native_formats=False,home_history=False):
     cte="WITH member AS ("+membership_sql()+") "
     sql=cte+"""SELECT x.route,
        SUM(aria_recent_exact(g.first_year,g.first_month,g.first_day)),
-       SUM(CASE WHEN f.mbid IS NOT NULL AND coalesce(mask.mask,0)=0 AND lower(t.name)='album' THEN 1 ELSE 0 END),
-       SUM(CASE WHEN f.mbid IS NOT NULL AND coalesce(mask.mask,0)=0 AND lower(t.name) IN ('single','ep') THEN 1 ELSE 0 END),
+       SUM(CASE WHEN mask.mbid IS NOT NULL AND mask.mask=0 AND lower(t.name)='album' THEN 1 ELSE 0 END),
+       SUM(CASE WHEN mask.mbid IS NOT NULL AND mask.mask=0 AND lower(t.name) IN ('single','ep') THEN 1 ELSE 0 END),
        SUM(CASE WHEN mask.mask&1 THEN 1 ELSE 0 END),
        SUM(CASE WHEN mask.mask&2 THEN 1 ELSE 0 END),
        SUM(CASE WHEN mask.mask&4 THEN 1 ELSE 0 END)
        FROM member x JOIN base.disc_group g ON g.id=x.entity
        LEFT JOIN base.disc_group_type t ON t.id=g.primary_type
-       LEFT JOIN formats.group_identity f ON f.mbid=g.mbid
        LEFT JOIN editorial_form_mask mask ON mask.mbid=g.mbid GROUP BY x.route"""
     for route,*counts in db.execute(sql):
         for sec,n in zip(NEW[:-1],counts):out["genre/"+route_segment(route)+"/"+sec]=n
