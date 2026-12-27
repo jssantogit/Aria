@@ -4,7 +4,20 @@ import {gunzipSync} from "node:zlib";
 const origin=new URL(process.argv[2]);
 assert.equal(origin.protocol,"https:");
 assert.match(origin.hostname,/^aria-index-gateway\.[a-z0-9-]+\.workers\.dev$/);
-const call=(path,opts)=>fetch(new URL(path,origin),{redirect:"error",...opts});
+async function call(path,opts={}) {
+  for(let i=0;i<4;i++){
+    const r=await fetch(new URL(path,origin),{redirect:"error",...opts});
+    if(![404,502,503,504].includes(r.status)||opts.method==="POST")return r;
+    let known=null;
+    if(r.headers.get("Content-Type")?.includes("application/json")){
+      try{const e=(await r.clone().json()).error;if(["not_found","unavailable","channel_changed","range_required"].includes(e))known=e;}catch{}
+    }
+    console.log("ARIA_GATEWAY_HTTP status="+r.status+" path="+path+" reply="+(known??"edge_or_unknown"));
+    if(known==="not_found"||i===3)return r;
+    await r.body?.cancel();
+    await new Promise(resolve=>setTimeout(resolve,2000*(i+1)));
+  }
+}
 const noAuth=await call("/v1/channel");assert.equal(noAuth.status,401);
 const login=await call("/v1/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:process.env.ARIA_INDEX_LOGIN_USERNAME,password:process.env.ARIA_INDEX_LOGIN_PASSWORD})});
 assert.equal(login.status,200,"gateway login");
