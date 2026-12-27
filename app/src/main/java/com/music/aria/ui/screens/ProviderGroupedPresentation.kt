@@ -26,6 +26,7 @@ internal fun providerSettingsDisplayName(entry: ProviderInventoryEntry): String 
         "musicbrainz" -> "MusicBrainz"
         "itunes" -> "iTunes"
         "apple_music_web" -> "Apple Music"
+        "youtube_music" -> "YouTube Music"
         "discogs" -> "Discogs"
         "lastfm" -> "Last.fm"
         "listenbrainz" -> "ListenBrainz"
