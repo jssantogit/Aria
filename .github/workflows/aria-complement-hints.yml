@@ -1,0 +1,69 @@
+name: Aria — pilot 2 hybrid artwork verification
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['.github/workflows/aria-complement-hints.yml','app/src/test/java/com/music/aria/AriaHintComplementLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile isolated test before accessing the signed channel
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:compileDevDebugUnitTestKotlin
+      - name: Check paired sample preparation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in {1..60}; do
+            result=$(gh api repos/jssantogit/Aria/actions/runs/52157555215 --jq '.conclusion // "pending"')
+            if [ "$result" = success ]; then exit 0; fi
+            if [ "$result" != pending ]; then exit 1; fi
+            sleep 15
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-paired-sample
+          github-token: ${{ github.token }}
+          run-id: 52157555215
+          path: ${{ runner.temp }}/sample
+      - name: Authenticate existing private gateway and resolve visible metadata only
+        env:
+          ARIA_PROVIDER_STUDY: '1'
+          ARIA_SAMPLE: ${{ runner.temp }}/sample/paired.json
+          ARIA_CANDIDATES: ${{ runner.temp }}/external.tsv
+          ARIA_INDEX_LIVE_USERNAME: ${{ secrets.ARIA_INDEX_LOGIN_USERNAME }}
+          ARIA_INDEX_LIVE_PASSWORD: ${{ secrets.ARIA_INDEX_LOGIN_PASSWORD }}
+          ARIA_INDEX_LIVE_PUBLIC_KEY: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ARIA_INDEX_LIVE_USERNAME" && test -n "$ARIA_INDEX_LIVE_PASSWORD" && test -n "$ARIA_INDEX_LIVE_PUBLIC_KEY"
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaHintComplementLiveTest'
+      - name: Extract safe coverage counts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaHintComplementLiveTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter('system-out'):
+              for line in (n.text or '').splitlines():
+                  if line.startswith(('ARIA_HYBRID ','ARIA_DIFF ')):print(line)
+          assert int(r.attrib['tests'])==1 and int(r.attrib['skipped'])==0
+          PY
