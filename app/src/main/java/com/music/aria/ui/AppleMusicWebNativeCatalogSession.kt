@@ -3420,6 +3420,13 @@ internal class AppleMusicWebNativeCatalogSession(
 
     /** Bounded initial album sample, using the source's actual global rooms. */
     suspend fun home(storefront: String): ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> =
+        homeProgressive(storefront){}
+
+    /** The first useful native room is published independently of optional
+     * rooms and artist hydration. Each callback is an immutable admitted
+     * snapshot; final completeness and source cursors remain authoritative. */
+    suspend fun homeProgressive(storefront:String,onProgress:suspend(AmsEditorialPage)->Unit):
+        ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> =
         admitted(editorial) { gateway ->
             val rooms = when (val result = gateway.browseRooms(storefront)) {
                 ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
@@ -3437,8 +3444,8 @@ internal class AppleMusicWebNativeCatalogSession(
             val seen = hashSetOf<String>()
             var incomplete: AppleMusicWebCompleteness? = null
             for (kind in listOf(AppleMusicWebHomeShelf.RECENT_RELEASES,
-                AppleMusicWebHomeShelf.NEW_THIS_WEEK,AppleMusicWebHomeShelf.TRENDING_SONGS,
-                AppleMusicWebHomeShelf.BEST_NEW_SONGS,AppleMusicWebHomeShelf.UPDATED_PLAYLISTS,
+                AppleMusicWebHomeShelf.TRENDING_SONGS,AppleMusicWebHomeShelf.NEW_THIS_WEEK,
+                AppleMusicWebHomeShelf.UPDATED_PLAYLISTS,AppleMusicWebHomeShelf.BEST_NEW_SONGS,
                 AppleMusicWebHomeShelf.CITY_CHARTS,AppleMusicWebHomeShelf.ON_TOUR,AppleMusicWebHomeShelf.COMING_SOON,
                 AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG)) {
                 val room = resolveAppleMusicWebHomeRoom(rooms, storefront, kind)
@@ -3492,6 +3499,7 @@ internal class AppleMusicWebNativeCatalogSession(
                         homeSource += page.items
                     }
                 }
+                if(shelves.isNotEmpty())onProgress(AmsEditorialPage(shelves.toList(),continuations.toList()))
             }
             var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
             homeArtistAudit?.invoke("stage=room_links|count=${artistIds.size}")

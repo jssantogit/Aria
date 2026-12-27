@@ -256,6 +256,38 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.state.value.paging[null]!!.hasMore)
     }
 
+    @Test fun coldHomePublishesBeforeSlowRoomsAndRetainsQueuedPaging():Unit=runBlocking {
+        val g=gate()
+        val released=CompletableDeferred<Unit>()
+        val shown=CompletableDeferred<Unit>()
+        val request=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val first=shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val second=HomeShelf("Novidades da semana",listOf(shelf.items.single().copy(browseId="apple_music_web:br:album:44")),catalogRole=CatalogShelfRole.HOME_NEW_THIS_WEEK)
+        val appended=first.copy(items=listOf(shelf.items.single().copy(browseId="apple_music_web:br:album:45")))
+        var nextCalls=0
+        val nextSeen=CompletableDeferred<Unit>()
+        val session=AppleMusicWebEditorialUiSession(this,{g},{error("nonprogressive Home")},{_,_,_->error("genre")},
+            readNext={nextCalls++;assertEquals(request,it);nextSeen.complete(Unit);ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(appended))))},
+            readHomeProgressive={_,publish->
+                publish(AmsEditorialPage(listOf(first),listOf(request)))
+                shown.complete(Unit)
+                released.await()
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first,second),listOf(request))))
+            })
+        session.loadHome();shown.await()
+        assertEquals(listOf(first),(session.state.value.home as UiState.Success).data)
+        assertTrue(session.state.value.paging[null]!!.loading)
+        session.loadHomeModuleNext(CatalogShelfRole.HOME_RELEASES)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES),session.state.value.paging[null]!!.queuedRoles)
+        released.complete(Unit)
+        kotlinx.coroutines.withTimeout(2000){nextSeen.await()}
+        repeat(5){yield()}
+        assertEquals(1,nextCalls)
+        assertEquals(listOf(first,second),(session.state.value.home as UiState.Success).data)
+        assertEquals(appended.items,session.state.value.paging[null]!!.additional)
+    }
+
     @Test fun homeRadioUsesVerifiedStationUrlsAndMergesBothRoomsWithoutEpisodeClaim(){
         val live=room.copy(id="321",title="Ouça rádio ao vivo agora")
         val catalog=room.copy(id="654",title="Novos episódios de rádio")
