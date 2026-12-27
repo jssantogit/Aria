@@ -1,0 +1,22 @@
+name: Aria — station modes and catalog surface contracts
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_station_surface_contract.py','.github/workflows/aria_station_surface_contract.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -u scripts/aria_station_surface_contract.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-station-surface-contract
+          path: ${{ runner.temp }}/aria-station-modes.json
+          retention-days: 7
+          if-no-files-found: error
