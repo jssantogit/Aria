@@ -273,15 +273,17 @@ internal object YouTubeMusicParser {
             ?: extractAppendContinuationItems(root)
             ?: JsonArray(emptyList())
         var filteredVideos = 0
+        var rawPositions = 0
         val tracks = buildList {
-            contents.forEachIndexed { index, element ->
+            contents.forEachIndexed { _, element ->
                 val renderer = (element as? JsonObject)
                     ?.get("musicResponsiveListItemRenderer") as? JsonObject ?: return@forEachIndexed
+                rawPositions++
                 val track = parseResponsiveListItem(
                     renderer = renderer,
                     market = market,
                     expectedKind = YouTubeMusicKind.SONG,
-                    sourcePosition = index + 1,
+                    sourcePosition = rawPositions,
                 )
                 if (track == null) {
                     if (isExplicitlyExcludedVideoRenderer(renderer)) filteredVideos++
@@ -306,9 +308,10 @@ internal object YouTubeMusicParser {
             releaseType = releaseType,
             releaseYear = releaseYear,
             artists = artists,
-            tracks = deduplicateByScopedId(tracks),
+            tracks = tracks, // collection positions are occurrences, not recording identity
             continuation = shelf?.let(::extractContinuation),
             filteredVideoCount = filteredVideos,
+            rawPositionCount = rawPositions,
         )
     }
 
@@ -326,15 +329,17 @@ internal object YouTubeMusicParser {
             ?: extractAppendContinuationItems(root)
             ?: JsonArray(emptyList())
         var filteredVideos = 0
+        var rawPositions = 0
         val tracks = buildList {
-            contents.forEachIndexed { index, element ->
+            contents.forEachIndexed { _, element ->
                 val renderer = (element as? JsonObject)
                     ?.get("musicResponsiveListItemRenderer") as? JsonObject ?: return@forEachIndexed
+                rawPositions++
                 val track = parseResponsiveListItem(
                     renderer = renderer,
                     market = market,
                     expectedKind = YouTubeMusicKind.SONG,
-                    sourcePosition = index + 1,
+                    sourcePosition = rawPositions,
                 )
                 if (track == null) {
                     if (isExplicitlyExcludedVideoRenderer(renderer)) filteredVideos++
@@ -345,11 +350,12 @@ internal object YouTubeMusicParser {
         }
         val continuation = shelf?.let(::extractContinuation)
         return YouTubeMusicPage(
-            items = deduplicateByScopedId(tracks),
+            items = tracks, // a repeated recording can be intentional
             page = page,
             hasMore = continuation != null,
             nextCursor = continuation,
             filteredVideoCount = filteredVideos,
+            rawPositionCount = rawPositions,
         )
     }
 

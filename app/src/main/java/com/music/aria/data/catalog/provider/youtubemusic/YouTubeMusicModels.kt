@@ -50,6 +50,8 @@ internal data class YouTubeMusicPage(
     val hasMore: Boolean,
     val nextCursor: String? = null,
     val filteredVideoCount: Int = 0,
+    /** Physical recording rows, including excluded videos and unknown entries. */
+    val rawPositionCount: Int = 0,
 )
 
 internal data class YouTubeMusicShelf(
@@ -113,6 +115,7 @@ internal data class YouTubeMusicCollectionPage(
     val tracks: List<YouTubeMusicItem> = emptyList(),
     val continuation: String? = null,
     val filteredVideoCount: Int = 0,
+    val rawPositionCount: Int = 0,
 )
 
 internal data class YouTubeMusicWatchPlaylist(
