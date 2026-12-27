@@ -62,17 +62,23 @@ internal object MusicBrainzIndexAndroidRuntime {
             val origin=ariaGatewayOrigin()
             if(origin!=null){
                 var credential=credentials.readGateway()?:run{MusicBrainzIndexAndroidRuntime.staticStatus("reader_credential_missing");return null}
-                fun permitted()=isAuthorized()&&credentials.currentGateway(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
+                fun accountAllowed()=isAuthorized()&&credentials.currentGatewayAccount(credential)&&MusicBrainzIndexAndroidRuntime.current()===this
+                if(!accountAllowed())return null
+                val now=System.currentTimeMillis()/1000
+                if(credential.session.needsRefresh(now)){
+                    val renewal=AriaIndexGatewayClient(origin,::accountAllowed,
+                        sessionRejected={credentials.invalidateGateway(credential)})
+                    val refreshed=renewal.refresh(credential.session.refreshToken)
+                    if(refreshed is AriaGatewayLoginResult.Success)
+                        credential=credentials.refreshGateway(credential,refreshed.session,now)?:return null
+                    // A temporary renewal failure may retain a still-valid access token. An
+                    // expired access token must never be sent; the saved refresh credential
+                    // can retry on later entry without exposing or retaining the password.
+                }
+                fun permitted()=accountAllowed()&&credentials.currentGateway(credential)
                 if(!permitted())return null
                 val client=AriaIndexGatewayClient(origin,::permitted,
                     channelChanged={gatewayStale.set(true)},sessionRejected={credentials.invalidateGateway(credential)})
-                val now=System.currentTimeMillis()/1000
-                if(credential.session.expiresAt-now<86400){
-                    val refreshed=client.refresh(credential.session.token)
-                    if(refreshed is AriaGatewayLoginResult.Success)
-                        credential=credentials.refreshGateway(credential,refreshed.session,now)?:return null
-                }
-                if(!permitted())return null
                 val token=credential.session.token
                 return prepareStaticTransport(credential.revision,::permitted,
                     discover={client.envelope(token)},asset={pin,cap->client.asset(token,pin,cap)},

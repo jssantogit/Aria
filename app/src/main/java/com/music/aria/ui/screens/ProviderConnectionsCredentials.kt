@@ -45,8 +45,11 @@ internal fun ProviderConnectionsCredentials(
     onSaveListenBrainzToken: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenSoulseek: () -> Unit,
+    showAriaIndex: Boolean = false,
+    ariaIndexConnected: Boolean = false,
+    onOpenAriaIndex: () -> Unit = {},
 ) {
-    if (!showDiscogs && !showListenBrainz && !showLastFm && !showSoulseek) return
+    if (!showDiscogs && !showListenBrainz && !showLastFm && !showSoulseek && !showAriaIndex) return
 
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -129,6 +132,18 @@ internal fun ProviderConnectionsCredentials(
                     onClick = onOpenSoulseek,
                     minHeight = 60.dp,
                     modifier = Modifier.testTag("providers-connections-soulseek"),
+                )
+                rowShown = true
+            }
+            if (showAriaIndex) {
+                if (rowShown) RowDivider()
+                SettingsRow(
+                    icon = Icons.Rounded.Cloud,
+                    title = "Aria Index",
+                    subtitle = if (ariaIndexConnected) "Conectado" else "Acesso ao catálogo",
+                    onClick = onOpenAriaIndex,
+                    minHeight = 60.dp,
+                    modifier = Modifier.testTag("providers-connections-aria-index"),
                 )
             }
         }

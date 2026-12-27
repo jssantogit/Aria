@@ -21,7 +21,7 @@ For subsequent code-only deployments, run `npx --yes wrangler@4.157.0 deploy --c
 
 ## Security boundary
 
-- Owner password is verified by a server-side keyed HMAC with a high-entropy key, rate limiting and TLS; the owner should use a strong random password. Seven-day signed sessions can be refreshed while valid, but no password or GitHub bearer is retained by the app.
+- Owner password is verified by a server-side keyed HMAC with a high-entropy key, rate limiting and TLS; the owner should use a strong random password. Seven-day access sessions are renewed with a dedicated encrypted 365-day refresh credential, including after idle periods where the access token expired. The refresh credential is restricted to renewal, never authorizes catalog reads, and renews on use. No password or GitHub bearer is retained by the app. A clean uninstall, deliberate sign-out, credential revocation or a year without renewal requires login again.
 - The Worker verifies the signed channel with the independent P-256 key, only uses its pinned root/signature/pack IDs, rejects full pack requests, bounds blocks at 1 MiB, and strips the Github credential at CDN redirects. No cache shared with unauthenticated users.
 - Users cannot register accounts in this single-owner deployment. Reinstalling the app requires only its independent username/password, not a GitHub token.
 - Rotate the owner login/session key or read token using the one-time script when necessary. No secret must be added to app build settings.

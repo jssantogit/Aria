@@ -11,6 +11,7 @@ import java.net.URL
 class AriaIndexGatewayClientTest {
     private val base="https://aria-index-gateway.fixture.workers.dev"
     private val token="aria_s1."+"A".repeat(90)+"."+"B".repeat(43)
+    private val refreshToken="aria_r1."+"C".repeat(90)+"."+"D".repeat(43)
     private val now=1_800_000_000L
     private class Connection(url:URL,private val code:Int,private val bytes:ByteArray,private val fields:Map<String,String> = emptyMap()):HttpURLConnection(url){
         val headers=mutableMapOf<String,String>();val posted=ByteArrayOutputStream()
@@ -27,10 +28,15 @@ class AriaIndexGatewayClientTest {
     }
     @Test fun loginUsesExactOriginAndNeverFollowsRedirects(){
         val seen=mutableListOf<Connection>()
-        val payload="""{"token":"$token","expires_at":${now+86400}}""".toByteArray()
+        val payload="""{"token":"$token","expires_at":${now+86400},"refresh_token":"$refreshToken","refresh_expires_at":${now+365L*86400}}""".toByteArray()
         val c=AriaIndexGatewayClient(base,{true},openConnection={u->Connection(u,200,payload).also{seen+=it}},epoch={now})
         val r=c.login("owner","independent-password") as AriaGatewayLoginResult.Success
         assertEquals(token,r.session.token)
+        assertEquals(refreshToken,r.session.refreshToken)
+        assertTrue(r.session.validAccount(now+2*86400))
+        assertFalse(r.session.valid(now+2*86400))
+        assertTrue(r.session.needsRefresh(now+2*86400))
+        assertFalse(r.session.validAccount(now+366L*86400))
         assertEquals("$base/v1/login",seen.single().url.toString())
         assertNull(seen.single().headers["Authorization"])
         assertTrue(seen.single().posted.toString().contains("independent-password"))
@@ -41,6 +47,12 @@ class AriaIndexGatewayClientTest {
         val redir=AriaIndexGatewayClient(base,{true},openConnection={u->Connection(u,302,byteArrayOf(),mapOf("Location" to "https://evil.invalid")).also{seen+=it}},epoch={now})
         assertEquals(AriaGatewayLoginResult.Unavailable,redir.login("owner","password"))
         assertEquals(2,seen.size)
+        assertTrue(c.refresh(refreshToken) is AriaGatewayLoginResult.Success)
+        assertEquals("$base/v1/refresh",seen.last().url.toString())
+        assertEquals("Bearer $refreshToken",seen.last().headers["Authorization"])
+        assertEquals(AriaGatewayLoginResult.Unavailable,c.refresh(token))
+        assertNull(c.envelope(refreshToken))
+        assertEquals(3,seen.size)
     }
     @Test fun rangeRequiresExactPartialResponseAndSession(){
         var code=206;var header="bytes 0-2/8";var stale=false;var authorized=true

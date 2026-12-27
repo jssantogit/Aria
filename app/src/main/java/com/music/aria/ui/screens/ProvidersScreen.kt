@@ -156,6 +156,13 @@ fun ProvidersScreen(
     var listenBrainzTokenInput by remember { mutableStateOf("") }
     var discogsSavedHint by remember { mutableStateOf<String?>(null) }
     var credentialSaving by remember { mutableStateOf(false) }
+    val indexCredentialRevision by com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsState()
+    var indexConnected by remember { mutableStateOf(false) }
+    LaunchedEffect(connections, indexCredentialRevision) {
+        indexConnected = connections && withContext(Dispatchers.IO) {
+            com.music.aria.data.catalog.metadata.AriaIndexCredentialVault(context).readGateway() != null
+        }
+    }
 
     // The encrypted vault exposes only a four-character display hint.
     // Re-read it on every entrance to Connections (including process restore).
@@ -376,6 +383,7 @@ fun ProvidersScreen(
             ) {
                 when (target) {
                     ProviderAccountDetail.LASTFM -> ProviderLastFmAccountForm()
+                    ProviderAccountDetail.ARIA_INDEX -> AriaIndexReaderCredentialForm()
                     ProviderAccountDetail.SOULSEEK -> SoulseekAccountSettingsScreen(
                         contentPadding = PaddingValues(0.dp),
                         embeddedInProviders = true,
@@ -440,8 +448,10 @@ fun ProvidersScreen(
                     onSaveListenBrainzToken = ::saveListenBrainzToken,
                     onOpenAccounts = { accountDetail = ProviderAccountDetail.LASTFM },
                     onOpenSoulseek = { accountDetail = ProviderAccountDetail.SOULSEEK },
+                    showAriaIndex = "musicbrainz" in available && com.music.aria.data.catalog.metadata.ariaGatewayOrigin() != null,
+                    ariaIndexConnected = indexConnected,
+                    onOpenAriaIndex = { accountDetail = ProviderAccountDetail.ARIA_INDEX },
                 )
-                if ("musicbrainz" in available) AriaIndexReaderCredentialForm()
             }
         }
         return

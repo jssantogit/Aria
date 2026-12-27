@@ -40,7 +40,7 @@ test("owner login, signed channel, scoped ranges, redirects strip credentials, e
   assert.equal(calls.length,0);
   const login=await req("/v1/login","POST",{"Content-Type":"application/json"},{username,password});
   assert.equal(login.status,200);
-  const session=await login.json();assert.match(session.token,/^aria_s1\./);assert.equal(Object.keys(session).sort().join(","),"expires_at,token");
+  const session=await login.json();assert.match(session.token,/^aria_s1\./);assert.match(session.refresh_token,/^aria_r1\./);assert.equal(Object.keys(session).sort().join(","),"expires_at,refresh_expires_at,refresh_token,token");
   const auth={Authorization:"Bearer "+session.token};
   assert.equal((await req("/v1/channel","GET",auth)).status,200);
   assert.equal((await req("/v1/assets/100","GET",auth)).status,200);
@@ -53,8 +53,13 @@ test("owner login, signed channel, scoped ranges, redirects strip credentials, e
   assert.equal((await req("/v1/assets/102?url=https://evil.invalid","GET",auth)).status,404);
   upstreamMode="bad_host";assert.equal((await req("/v1/assets/102","GET",{...auth,Range:"bytes=0-9"})).status,502);
   upstreamMode="bad_status";assert.equal((await req("/v1/assets/102","GET",{...auth,Range:"bytes=0-9"})).status,502);
-  const refresh=await req("/v1/refresh","POST",auth);assert.equal(refresh.status,200);
+  const refreshAuth={Authorization:"Bearer "+session.refresh_token};
+  assert.equal((await req("/v1/refresh","POST",auth)).status,401);
+  assert.equal((await req("/v1/channel","GET",refreshAuth)).status,401);
   now=session.expires_at;assert.equal((await req("/v1/channel","GET",auth)).status,401);
+  const refresh=await req("/v1/refresh","POST",refreshAuth);assert.equal(refresh.status,200);
+  const renewed=await refresh.json();assert.match(renewed.token,/^aria_s1\./);assert.ok(renewed.refresh_expires_at>session.refresh_expires_at);
+  now=session.refresh_expires_at;assert.equal((await req("/v1/refresh","POST",refreshAuth)).status,401);
   env.LOGIN_RATE.limit=async()=>({success:false});
   assert.equal((await req("/v1/login","POST",{"Content-Type":"application/json"},{username,password})).status,429);
 });

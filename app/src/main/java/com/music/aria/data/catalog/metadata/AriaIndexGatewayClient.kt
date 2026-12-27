@@ -16,8 +16,13 @@ internal fun checkedAriaGatewayOrigin(value:String):String? = try{
 internal fun ariaGatewayOrigin()=checkedAriaGatewayOrigin(ARIA_INDEX_GATEWAY_ORIGIN)
 internal fun validAriaGatewaySession(token:String)=token.length in 60..400&&
     Regex("aria_s1\\.[A-Za-z0-9_-]{1,300}\\.[A-Za-z0-9_-]{43}").matches(token)
-internal class AriaGatewaySession(val token:String,val expiresAt:Long){
-    fun valid(now:Long)=validAriaGatewaySession(token)&&expiresAt>now&&expiresAt-now<=7L*86400+60
+internal fun validAriaGatewayRefreshToken(token:String)=token.length in 60..400&&
+    Regex("aria_r1\\.[A-Za-z0-9_-]{1,300}\\.[A-Za-z0-9_-]{43}").matches(token)
+internal class AriaGatewaySession(val token:String,val expiresAt:Long,val refreshToken:String,val refreshExpiresAt:Long){
+    fun validAccount(now:Long)=validAriaGatewaySession(token)&&validAriaGatewayRefreshToken(refreshToken)&&
+        refreshExpiresAt>now&&refreshExpiresAt-now<=365L*86400+60
+    fun valid(now:Long)=validAccount(now)&&expiresAt>now&&expiresAt-now<=7L*86400+60
+    fun needsRefresh(now:Long)=expiresAt-now<86400
 }
 internal sealed interface AriaGatewayLoginResult {
     class Success(val session:AriaGatewaySession):AriaGatewayLoginResult
@@ -40,7 +45,7 @@ internal class AriaIndexGatewayClient(
     private class Reply(val status:Int,val bytes:ByteArray?)
     private fun request(path:String,method:String,token:String?,payload:ByteArray?,cap:Int,
         exactLength:Int?=null,range:String?=null,contentRange:String?=null):Reply?{
-        if(base==null||!allowed()||token?.let{!validAriaGatewaySession(it)}==true||cap<=0)return null
+        if(base==null||!allowed()||token?.let{if(path=="/v1/refresh")!validAriaGatewayRefreshToken(it)else !validAriaGatewaySession(it)}==true||cap<=0)return null
         val start=nano()
         fun active()=allowed()&&nano()-start in 0L..45_000_000_000L
         val uri=URI.create(base+path)
@@ -88,7 +93,9 @@ internal class AriaIndexGatewayClient(
             val o=Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject?:return AriaGatewayLoginResult.Unavailable
             val token=(o["token"] as? JsonPrimitive)?.takeIf{it.isString}?.content?:return AriaGatewayLoginResult.Unavailable
             val expires=(o["expires_at"] as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull?:return AriaGatewayLoginResult.Unavailable
-            val session=AriaGatewaySession(token,expires)
+            val refresh=(o["refresh_token"] as? JsonPrimitive)?.takeIf{it.isString}?.content?:return AriaGatewayLoginResult.Unavailable
+            val refreshExpires=(o["refresh_expires_at"] as? JsonPrimitive)?.takeUnless{it.isString}?.longOrNull?:return AriaGatewayLoginResult.Unavailable
+            val session=AriaGatewaySession(token,expires,refresh,refreshExpires)
             if(session.valid(epoch()))AriaGatewayLoginResult.Success(session)else AriaGatewayLoginResult.Unavailable
         }catch(_:Exception){AriaGatewayLoginResult.Unavailable}
     }
@@ -98,7 +105,7 @@ internal class AriaIndexGatewayClient(
         if(payload.size>4096)return AriaGatewayLoginResult.Invalid
         return session(request("/v1/login","POST",null,payload,4096))
     }
-    fun refresh(token:String)=session(request("/v1/refresh","POST",token,byteArrayOf(),4096))
+    fun refresh(refreshToken:String)=session(request("/v1/refresh","POST",refreshToken,byteArrayOf(),4096))
     fun envelope(token:String)=request("/v1/channel","GET",token,null,AriaStaticChannel.MAX_ENVELOPE)?.bytes
     fun asset(token:String,pin:AriaPagedAssetPin,cap:Int):ByteArray?{
         if(pin.id<=0||pin.size !in 1..cap.toLong())return null

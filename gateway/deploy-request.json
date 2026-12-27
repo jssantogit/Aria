@@ -1,6 +1,6 @@
 {
-  "request": "owner-confirmed-updated-private-gateway-login",
-  "requested_at": "2026-12-27T01:30:47Z",
-  "target": "aria-index-gateway",
-  "scope": "private metadata only"
+  "request": "owner-requested-native-account-page-and-persistent-login",
+  "requested_at": "2026-12-27T01:36:25Z",
+  "scope": "private metadata only",
+  "target": "aria-index-gateway"
 }

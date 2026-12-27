@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.music.aria.data.catalog.provider.opensubsonic.OpenSubsonicAuthMode
 import com.music.aria.ui.components.NativeSettingsPrimaryAction
@@ -57,6 +59,44 @@ class ProviderInlineFormsTest {
         }
     }
 
+    @Test fun ariaIndexAccountUsesNativeFieldsAndHidesLoginAfterConnection() {
+        val user=mutableStateOf("")
+        val pass=mutableStateOf("")
+        val connected=mutableStateOf(false)
+        compose.setContent {
+            AriaTheme {
+                Column {
+                    AriaIndexAccountFields(connected.value,true,user.value,pass.value,false,null,
+                        {user.value=it},{pass.value=it},{connected.value=true},{connected.value=false})
+                }
+            }
+        }
+        compose.onNodeWithTag("providers-aria-index-sign-in").assertIsNotEnabled()
+        compose.onNodeWithTag("providers-inline-field-usuário").performTextInput("owner")
+        compose.onNodeWithTag("providers-inline-field-senha").performTextInput("example-password")
+        compose.onNodeWithTag("providers-aria-index-sign-in").assertIsEnabled().performClick()
+        compose.onNodeWithTag("providers-aria-index-sign-in").assertDoesNotExist()
+        compose.onNodeWithTag("providers-aria-index-connected").assertExists()
+        compose.onNodeWithText("Desconectar conta").performClick()
+        compose.onNodeWithTag("providers-aria-index-sign-in").assertExists()
+    }
+    @Test fun ariaIndexHasDedicatedConnectionsRowEvenWithoutOtherAccounts() {
+        var opened=false
+        compose.setContent {
+            AriaTheme {
+                ProviderConnectionsCredentials(
+                    showDiscogs=false,showListenBrainz=false,showLastFm=false,showSoulseek=false,
+                    discogsConfigured=false,listenBrainzConfigured=false,
+                    discogsToken="",listenBrainzToken="",saving=false,
+                    onDiscogsTokenChange={},onListenBrainzTokenChange={},
+                    onSaveDiscogsToken={},onSaveListenBrainzToken={},onOpenAccounts={},onOpenSoulseek={},
+                    showAriaIndex=true,onOpenAriaIndex={opened=true},
+                )
+            }
+        }
+        compose.onNodeWithTag("providers-connections-aria-index").performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
     @Test fun navidromeLoginRequiresFieldsButReusesStoredCredentialWhenUnchanged() {
         val key = OpenSubsonicAuthMode.API_KEY
         val pass = OpenSubsonicAuthMode.PASSWORD

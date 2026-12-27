@@ -2,8 +2,8 @@
 const API="https://api.github.com/repos/jssantogit/Aria-Index";
 const CHANNEL=API+"/contents/channels/catalog-v2.json";
 const MAX_ENVELOPE=4*1024*1024, MAX_PAYLOAD=2*1024*1024, MAX_ROOT=4*1024*1024;
-const MAX_PACK=1_000_000_000, MAX_BLOCK=1024*1024, SESSION_SECONDS=7*86400;
-const DOMAIN={login:"aria-index/login/v1\0",session:"aria-index/session/v1\0"};
+const MAX_PACK=1_000_000_000, MAX_BLOCK=1024*1024, SESSION_SECONDS=7*86400, REFRESH_SECONDS=365*86400;
+const DOMAIN={login:"aria-index/login/v1\0",session:"aria-index/session/v1\0",refresh:"aria-index/refresh/v1\0"};
 const enc=new TextEncoder(),dec=new TextDecoder("utf-8",{fatal:true});
 const noStore={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff"};
 const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{...noStore,"Content-Type":"application/json"}});
@@ -116,17 +116,25 @@ async function fetchAsset(id,pin,range,env,fetcher){
     }
     return failure(502,"unavailable");
 }
-async function mint(key,now){
-    const payload=b64u(enc.encode(JSON.stringify({sub:"owner",iat:now,exp:now+SESSION_SECONDS,nonce:b64u(crypto.getRandomValues(new Uint8Array(16)))})));
-    const sig=b64u(await sign(key,DOMAIN.session+payload));return {token:"aria_s1."+payload+"."+sig,expires_at:now+SESSION_SECONDS};
+async function mintToken(key,now,refresh){
+    const lifetime=refresh?REFRESH_SECONDS:SESSION_SECONDS,domain=refresh?DOMAIN.refresh:DOMAIN.session;
+    const payload=b64u(enc.encode(JSON.stringify({sub:"owner",iat:now,exp:now+lifetime,nonce:b64u(crypto.getRandomValues(new Uint8Array(16)))})));
+    const sig=b64u(await sign(key,domain+payload));
+    return {token:(refresh?"aria_r1.":"aria_s1.")+payload+"."+sig,expires_at:now+lifetime};
 }
-async function authorized(request,key,now){
+async function mint(key,now){
+    const access=await mintToken(key,now,false),refresh=await mintToken(key,now,true);
+    return {...access,refresh_token:refresh.token,refresh_expires_at:refresh.expires_at};
+}
+async function authorized(request,key,now,refresh=false){
     const auth=request.headers.get("Authorization")??"";
-    const m=/^Bearer aria_s1\.([A-Za-z0-9_-]{1,300})\.([A-Za-z0-9_-]{43})$/.exec(auth);if(!m)return false;
+    const pattern=refresh?/^Bearer aria_r1\.([A-Za-z0-9_-]{1,300})\.([A-Za-z0-9_-]{43})$/:/^Bearer aria_s1\.([A-Za-z0-9_-]{1,300})\.([A-Za-z0-9_-]{43})$/;
+    const m=pattern.exec(auth);if(!m)return false;
+    const domain=refresh?DOMAIN.refresh:DOMAIN.session,lifetime=refresh?REFRESH_SECONDS:SESSION_SECONDS;
     try{
-        if(!await verify(key,DOMAIN.session+m[1],unb64u(m[2])))return false;
+        if(!await verify(key,domain+m[1],unb64u(m[2])))return false;
         const p=JSON.parse(dec.decode(unb64u(m[1])));
-        return p.sub==="owner"&&isInt(p.iat,0,now+30)&&isInt(p.exp,now+1,p.iat+SESSION_SECONDS)&&typeof p.nonce==="string"&&p.nonce.length===22;
+        return p.sub==="owner"&&isInt(p.iat,0,now+30)&&isInt(p.exp,now+1,p.iat+lifetime)&&typeof p.nonce==="string"&&p.nonce.length===22;
     }catch{return false;}
 }
 export function createHandler(fetcher=fetch,clock=()=>Math.floor(Date.now()/1000)){
@@ -150,9 +158,13 @@ export function createHandler(fetcher=fetch,clock=()=>Math.floor(Date.now()/1000
                 await getChannel(env,fetcher,now);
                 return json(200,await mint(key,now));
             }
+            if(p==="/v1/refresh"&&request.method==="POST"){
+                if(!await authorized(request,key,now,true))return failure(401,"login_required");
+                if(!(await env.READ_RATE.limit({key:"owner"})).success)return failure(429,"retry_later");
+                return json(200,await mint(key,now));
+            }
             if(!await authorized(request,key,now))return failure(401,"login_required");
             if(!(await env.READ_RATE.limit({key:"owner"})).success)return failure(429,"retry_later");
-            if(p==="/v1/refresh"&&request.method==="POST")return json(200,await mint(key,now));
             if(request.method!=="GET")return failure(405,"method_not_allowed");
             if(p==="/v1/channel"){
                 const ch=await getChannel(env,fetcher,now);

@@ -21,7 +21,7 @@ async function call(path,opts={}) {
 const noAuth=await call("/v1/channel");assert.equal(noAuth.status,401);
 const login=await call("/v1/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:process.env.ARIA_INDEX_LOGIN_USERNAME,password:process.env.ARIA_INDEX_LOGIN_PASSWORD})});
 assert.equal(login.status,200,"gateway login");
-const {token}=await login.json();assert.match(token,/^aria_s1\./);
+const {token,refresh_token,refresh_expires_at}=await login.json();assert.match(token,/^aria_s1\./);assert.match(refresh_token,/^aria_r1\./);assert.ok(refresh_expires_at>Math.floor(Date.now()/1000)+300*86400);
 const auth={Authorization:"Bearer "+token};
 const envelopeResponse=await call("/v1/channel",{headers:auth});assert.equal(envelopeResponse.status,200);
 const envelope=await envelopeResponse.json();const data=Buffer.from(envelope.payload,"base64");
@@ -75,4 +75,9 @@ console.log("ARIA_GATEWAY_KPOP_COUNTS "+JSON.stringify(counts));
 const pack=Object.values(fam.packs)[0];const end=Math.min(pack.size-1,49);
 const response=await call("/v1/assets/"+pack.id,{headers:{...auth,Range:"bytes=0-"+end}});assert.equal(response.status,206);assert.equal(response.headers.get("Content-Range"),"bytes 0-"+end+"/"+pack.size);assert.equal((await response.arrayBuffer()).byteLength,end+1);
 const forbidden=await call("/v1/assets/"+pack.id,{headers:auth});assert.equal(forbidden.status,416);
+const refreshAuth={Authorization:"Bearer "+refresh_token};
+assert.equal((await call("/v1/channel",{headers:refreshAuth})).status,401);
+const refreshed=await call("/v1/refresh",{method:"POST",headers:refreshAuth});assert.equal(refreshed.status,200);
+const renewed=await refreshed.json();assert.match(renewed.token,/^aria_s1\./);assert.match(renewed.refresh_token,/^aria_r1\./);
+console.log("ARIA_GATEWAY_PERSISTENT_LOGIN_VERIFIED refresh_days=365");
 console.log("ARIA_GATEWAY_LIVE_VERIFIED sequence="+channel.sequence+" strict_range="+(end+1)+" origin="+origin.origin);
