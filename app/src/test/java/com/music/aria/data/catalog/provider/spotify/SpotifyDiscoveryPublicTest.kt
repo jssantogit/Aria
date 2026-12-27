@@ -38,7 +38,7 @@ class SpotifyDiscoveryPublicTest {
     @Test fun liveMetadata() {
         assumeTrue(System.getenv("ARIA_SPOTIFY_METADATA_PROBE") == "1")
         runBlocking {
-            val client = Discovery(PublicMetadata())
+            val client = Discovery(PublicMetadata { println("SPOTIFY_PUBLIC $it") })
             val keys = chartPlaylists.values + listOf(
                 requireNotNull(Key.parse("spotify:album:6N9PS4QXF1D0OWPk0Sxtb4")),
                 requireNotNull(Key.parse("spotify:artist:0gxyHStUsqpMadRV0Di1Qt")),
@@ -46,9 +46,17 @@ class SpotifyDiscoveryPublicTest {
                 requireNotNull(Key.parse("spotify:episode:07gKzPFkbvGF0cHoeG7ARS")),
                 requireNotNull(Key.parse("spotify:track:4uLU6hMCjMI75M1A2tKUQC")),
             )
-            for (key in keys) {
+            val failures = mutableListOf<String>()
+            for ((index,key) in keys.withIndex()) {
+                println("SPOTIFY_PUBLIC index=$index kind=${key.kind}")
                 val outcome = client.load(Query.forKey(key))
-                assertTrue("Public metadata ${key.kind}: ${(outcome as? Outcome.Failed)?.problem}",outcome is Outcome.Ready)
+                if (outcome is Outcome.Failed) {
+                    failures += "$index-${key.kind}-${outcome.problem}"
+                    println("SPOTIFY_PUBLIC failed=${failures.last()}")
+                    if (outcome.problem in setOf(Problem.RATE,Problem.DENIED,Problem.SESSION)) break
+                    kotlinx.coroutines.delay(750)
+                    continue
+                }
                 val page = (outcome as Outcome.Ready).page
                 if (key.kind != Kind.SHOW || page.subject != null) assertEquals(key,page.subject?.key)
                 val count = page.groups.values.sumOf { it.size }
@@ -56,6 +64,7 @@ class SpotifyDiscoveryPublicTest {
                 if (key.kind !in setOf(Kind.TRACK,Kind.EPISODE)) assertTrue(count > 0)
                 kotlinx.coroutines.delay(500)
             }
+            assertTrue("Public metadata failed $failures",failures.isEmpty())
         }
     }
 }

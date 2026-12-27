@@ -8,7 +8,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 // Read the public entity only. This transport has no account, cookies or access to the player.
-internal class PublicMetadata : MetadataSource {
+internal class PublicMetadata(private val observe: (String) -> Unit = {}) : MetadataSource {
     private companion object {
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15,TimeUnit.SECONDS).build()
@@ -23,11 +23,13 @@ internal class PublicMetadata : MetadataSource {
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    observe("transport=${e.javaClass.simpleName}")
                     continuation.resumeWith(Result.failure(Failure(Problem.NETWORK)))
                 }
                 override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
                     val result = runCatching {
                         response.use {
+                            observe("http=${it.code}")
                             when (it.code) {
                                 200 -> Unit
                                 401,403 -> throw Failure(Problem.DENIED)
@@ -38,6 +40,7 @@ internal class PublicMetadata : MetadataSource {
                             val source = requireNotNull(it.body).source()
                             require(!source.request(2_097_153))
                             val html = source.readUtf8()
+                            observe("entityScript=${script.containsMatchIn(html)}")
                             val begin = requireNotNull(script.find(html)).range.last + 1
                             val end = html.indexOf("</script>",begin,ignoreCase=true)
                             require(end > begin)
@@ -46,6 +49,7 @@ internal class PublicMetadata : MetadataSource {
                                 ?.child("data")?.child("entity"))
                         }
                     }
+                    result.exceptionOrNull()?.let { observe("parse=${it.javaClass.simpleName}") }
                     continuation.resumeWith(result)
                 }
             })

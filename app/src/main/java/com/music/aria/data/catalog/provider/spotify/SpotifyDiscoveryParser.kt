@@ -206,8 +206,9 @@ internal fun decode(q: Query, response: Obj): Page {
             if (topics.isNotEmpty()) notes += topics.joinToString(" · ")
             node.child("rating")?.child("averageRating")?.takeIf { it.text("showAverage") == "true" }
                 ?.text("average")?.toDoubleOrNull()?.takeIf { it in 0.0..5.0 }?.let { notes += "★ %.1f".format(it) }
+            // Overview links can be URI-only. SHOW_EPISODES supplies the full first page.
             list(Section.EPISODES,node.child("episodesV2")?.rows().orEmpty().mapNotNull {
-                it.child("entity")?.child("data")
+                it.child("entity")?.child("data")?.takeIf { episode -> episode.text("name") != null }
             },Kind.EPISODE)
             next = Query(Operation.SHOW_EPISODES,q.value)
         }
