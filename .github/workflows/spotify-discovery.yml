@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: spotify-discovery-${{ github.ref }}
+  group: spotify-ui-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
