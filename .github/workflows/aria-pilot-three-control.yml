@@ -1,0 +1,43 @@
+name: Aria — pilot 3 excluded product control
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['.github/workflows/aria-pilot-three-control.yml','app/src/test/java/com/music/aria/AriaPilotThreeExclusionTest.kt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-pilot-external
+          github-token: ${{ github.token }}
+          run-id: 52157728649
+          path: ${{ runner.temp }}/prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-pilot-three-editions
+          github-token: ${{ github.token }}
+          run-id: 52161666015
+          path: ${{ runner.temp }}/checked
+      - name: Revisit pinned product codes
+        env:
+          ARIA_PILOT_THREE: '1'
+          ARIA_FROZEN: ${{ runner.temp }}/prior/external.tsv
+          ARIA_COMPLETE: ${{ runner.temp }}/checked/editions.json
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaPilotThreeExclusionTest'
+          grep -E 'ARIA_COMPLETE genre=|ARIA_EXCLUSION ' app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaPilotThreeExclusionTest.xml
