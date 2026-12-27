@@ -1,0 +1,180 @@
+package com.music.aria.data.catalog.provider.spotify
+
+import kotlinx.serialization.json.*
+import java.net.URI
+
+internal data class Entry(
+    val key: Key, val title: String, val image: String? = null, val credit: String? = null,
+    val date: String? = null, val durationMs: Long? = null, val plays: Long? = null,
+    val number: Int? = null, val disc: Int? = null, val explicit: Boolean = false,
+    val albumType: String? = null, val position: Int? = null, val added: String? = null,
+    val label: String? = null, val description: String? = null, val followers: Long? = null,
+    val listeners: Long? = null, val rank: Long? = null, val owner: Key? = null,
+    val available: Boolean? = null, val precision: String? = null,
+)
+internal enum class Section {
+    TRACKS, ARTISTS, ALBUMS, SINGLES, PLAYLISTS, SHOWS, EPISODES, TOP, RELATED,
+    DISCOGRAPHY, RECOMMENDED, EVENTS, RECENT_ARTISTS, MEMBERS
+}
+internal data class Page(
+    val subject: Entry? = null,
+    val groups: Map<Section,List<Entry>> = emptyMap(),
+    val notes: List<String> = emptyList(),
+    val next: Query? = null,
+    val raw: Int = 0,
+    val total: Int? = null,
+    val partial: Boolean = false,
+    val rejected: Int = 0,
+    val revision: String? = null,
+)
+internal typealias Obj = JsonObject
+internal fun Obj.child(key: String) = get(key) as? JsonObject
+private fun Obj.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+private fun Obj.rows(key: String = "items") = (get(key) as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+private fun Obj.count() = text("totalCount")?.toIntOrNull()?.takeIf { it >= 0 }
+private fun Obj.number(key: String) = text(key)?.toLongOrNull()?.takeIf { it >= 0 }
+private fun Obj.person() = child("profile")?.text("name") ?: text("name")
+private fun Obj.art(): String? {
+    val sources = child("coverArt") ?: child("visuals")?.child("avatarImage")
+        ?: child("images")?.rows()?.firstOrNull() ?: child("avatarImage")
+    val link = sources?.rows("sources")?.maxByOrNull { it.number("width") ?: 0L }?.text("url")
+        ?: text("image_url") ?: return null
+    val uri = runCatching { URI(link) }.getOrNull() ?: return null
+    return link.takeIf { uri.scheme == "https" && uri.userInfo == null && uri.port == -1 &&
+        (uri.host?.endsWith(".scdn.co") == true || uri.host?.endsWith(".spotifycdn.com") == true) }
+}
+private fun Obj.artists() = listOf("firstArtist", "otherArtists", "artists")
+    .flatMap { child(it)?.rows().orEmpty() }.distinctBy { it.text("uri") ?: it.person() }
+private fun Obj.entry(kind: Kind): Entry? {
+    val key = Key.parse(text("uri")) ?: return null
+    if (key.kind != kind || text("id")?.let { it != key.id } == true) return null
+    val title = person() ?: text("title") ?: return null
+    val album = child("albumOfTrack")
+    val profile = child("profile")
+    val stats = child("stats")
+    val date = child("date") ?: child("releaseDate") ?: album?.child("date")
+    val owner = child("ownerV2")?.child("data")
+    val by = artists().mapNotNull { it.person() }.joinToString(", ").ifBlank { null }
+    return Entry(key, title, art() ?: album?.art(),
+        by ?: owner?.text("name") ?: text("owner_name") ?: child("publisher")?.text("name") ?: child("location")?.text("city"),
+        date?.text("isoString") ?: text("startDateIsoString"),
+        (child("duration") ?: child("trackDuration"))?.number("totalMilliseconds"),
+        number("playcount"), text("trackNumber")?.toIntOrNull(), text("discNumber")?.toIntOrNull(),
+        child("contentRating")?.text("label") == "EXPLICIT", text("type"),
+        label = text("label"), description = profile?.child("biography")?.text("text") ?: text("description"),
+        followers = stats?.number("followers") ?: number("followers") ?: number("followers_count"),
+        listeners = stats?.number("monthlyListeners"), rank = stats?.number("worldRank")?.takeIf { it > 0 },
+        owner = Key.parse(owner?.text("uri") ?: text("owner_uri"))?.takeIf { it.kind == Kind.USER },
+        available = child("playability")?.text("playable")?.toBooleanStrictOrNull(),
+        precision = date?.text("precision"))
+}
+
+internal fun decode(q: Query, response: Obj): Page {
+    val groups = linkedMapOf<Section,List<Entry>>()
+    val notes = mutableListOf<String>()
+    var rejected = 0
+    var next: Query? = null
+    var raw = 0
+    var total: Int? = null
+    var incomplete = false
+    val data = if (q.op in setOf(Operation.PROFILE,Operation.CREDITS)) response
+        else requireNotNull(response.child("data"))
+    if (q.op == Operation.COLORS) {
+        val first = data.rows(q.op.root).first()
+        return Page(notes = listOf("colorRaw","colorDark","colorLight").map {
+            requireNotNull(first.child(it)?.text("hex")).also { hex -> require(hex.matches(Regex("#[a-fA-F0-9]{6}"))) }
+        })
+    }
+    val node = if (q.op == Operation.PROFILE || q.op == Operation.CREDITS) data else requireNotNull(data.child(q.op.root))
+    val subject = q.key?.takeIf { it.kind.op == q.op }?.let { key ->
+        requireNotNull(node.entry(key.kind)).also { require(it.key == key) }
+    }
+    if (q.key != null && node.text("uri") != null) require(Key.parse(node.text("uri")) == q.key)
+    fun add(section: Section, entries: List<Entry>) {
+        if (entries.isNotEmpty()) groups[section] = if (section == Section.MEMBERS) entries else entries.distinctBy { it.key }
+    }
+    fun list(section: Section, rows: List<Obj>, kind: Kind) {
+        add(section, rows.mapNotNull { row -> row.entry(kind).also { if (it == null) rejected++ } })
+    }
+    fun page(container: Obj): List<Obj> {
+        val items = requireNotNull(container["items"] as? JsonArray)
+        val size = items.size
+        val n = container.count()
+        total = maxOf(total ?: 0, n ?: 0).takeIf { n != null || total != null }
+        val end = q.offset + size
+        val pending = if (n != null) end < n else size >= q.limit
+        if (pending && size == 0) incomplete = true
+        if (pending && size > 0 && end <= 1_000_000) {
+            if (next == null || end < requireNotNull(next).offset) next = q.copy(offset = end)
+        } else if (pending) incomplete = true
+        raw = maxOf(raw, size)
+        return items.map { it as? Obj ?: JsonObject(emptyMap()) }
+    }
+    fun releases(rows: List<Obj>) = rows.flatMap { it.child("releases")?.rows().orEmpty() }
+    when (q.op) {
+        Operation.SEARCH -> {
+            val mapping = listOf(
+                Triple("tracksV2", Section.TRACKS, Kind.TRACK), Triple("artists",Section.ARTISTS,Kind.ARTIST),
+                Triple("albumsV2",Section.ALBUMS,Kind.ALBUM), Triple("playlists",Section.PLAYLISTS,Kind.PLAYLIST),
+                Triple("podcasts",Section.SHOWS,Kind.SHOW), Triple("episodes",Section.EPISODES,Kind.EPISODE))
+            require(mapping.any { node.child(it.first) != null })
+            for ((key, section, kind) in mapping) {
+                val container = node.child(key) ?: continue
+                list(section,page(container).mapNotNull { (it.child("item") ?: it).child("data") },kind)
+            }
+        }
+        Operation.TRACK -> {
+            list(Section.ARTISTS,node.artists(),Kind.ARTIST)
+            list(Section.ALBUMS,listOfNotNull(node.child("albumOfTrack")),Kind.ALBUM)
+        }
+        Operation.ARTIST -> {
+            val disc = node.child("discography")
+            add(Section.TOP,disc?.child("topTracks")?.rows().orEmpty().mapNotNull { it.child("track")?.entry(Kind.TRACK) })
+            list(Section.ALBUMS,releases(disc?.child("albums")?.rows().orEmpty()),Kind.ALBUM)
+            list(Section.SINGLES,releases(disc?.child("singles")?.rows().orEmpty()),Kind.ALBUM)
+        }
+        Operation.ALBUM, Operation.PLAYLIST -> {
+            val playlist = q.op == Operation.PLAYLIST
+            val rows = page(requireNotNull(node.child(if (playlist) "content" else "tracksV2")))
+            add(Section.MEMBERS,rows.mapIndexedNotNull { i, item ->
+                val row = if (playlist) item.child("itemV2")?.child("data") else item.child("track")
+                val entry = row?.entry(Kind.TRACK)
+                if (entry == null) rejected++
+                entry?.copy(position = q.offset + i + 1, added = item.child("addedAt")?.text("isoString"),
+                    image = entry.image ?: subject?.image?.takeUnless { playlist })
+            })
+            if (!playlist) list(Section.ARTISTS,node.artists(),Kind.ARTIST)
+        }
+        Operation.ARTIST_RELATED -> list(Section.RELATED,
+            requireNotNull(node.child("relatedContent")?.child("relatedArtists")).rows(),Kind.ARTIST)
+        Operation.ARTIST_DISCOGRAPHY -> list(Section.DISCOGRAPHY,
+            releases(page(requireNotNull(node.child("discography")?.child("all")))),Kind.ALBUM)
+        Operation.SIMILAR_ALBUMS -> list(Section.RECOMMENDED,node.rows().mapNotNull { it.child("data") }, Kind.ALBUM)
+        Operation.ARTIST_CONCERTS -> list(Section.EVENTS,requireNotNull(node.child("concerts")).rows().mapNotNull { it.child("data") },Kind.CONCERT)
+        Operation.EPISODE -> list(Section.SHOWS,listOfNotNull(node.child("podcastV2")?.child("data")),Kind.SHOW)
+        Operation.SHOW -> {
+            node.child("publisher")?.text("name")?.let { notes += it }
+            next = Query(Operation.SHOW_EPISODES,q.value)
+        }
+        Operation.SHOW_EPISODES -> list(Section.EPISODES,page(requireNotNull(node.child("episodesV2")))
+            .mapNotNull { it.child("entity")?.child("data") }, Kind.EPISODE)
+        Operation.CREDITS -> {
+            require(Key.parse(node.text("trackUri")) == q.key && node["roleCredits"] is JsonArray)
+            val people = mutableListOf<Obj>()
+            for (role in node.rows("roleCredits")) {
+                val artists = role.rows("artists")
+                people += artists.filter { it.text("uri") != null }
+                val names = artists.mapNotNull { it.person() }
+                if (names.isNotEmpty()) notes += listOfNotNull(role.text("roleTitle"),names.joinToString(", ")).joinToString(" · ")
+            }
+            list(Section.ARTISTS, people, Kind.ARTIST)
+        }
+        Operation.PROFILE -> {
+            list(Section.PLAYLISTS,node.rows("public_playlists"),Kind.PLAYLIST)
+            list(Section.RECENT_ARTISTS,node.rows("recently_played_artists"),Kind.ARTIST)
+            incomplete = (node.number("total_public_playlists_count") ?: 0) > node.rows("public_playlists").size
+        }
+        Operation.COLORS -> error("palette")
+    }
+    return Page(subject,groups,notes,next,raw,total,incomplete || rejected > 0,rejected,node.text("revisionId"))
+}
