@@ -28,3 +28,17 @@ class EditorialOrderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             got=list(ordered_rows(rows,Path(d),launch=True,as_of=dt.date(2026,12,27)))
         self.assertEqual([r["identity"]["id"] for r in got],["2","1"])
+
+    def test_diversity_never_promotes_provisional_over_direct(self):
+        rows=[row(i,100-i,credit="A") for i in range(30)]
+        rows += [row(i,0,credit="Other "+str(i),inference_class="provisional") for i in range(30,60)]
+        with tempfile.TemporaryDirectory() as d:
+            got=list(ordered_rows(rows,Path(d)))
+        self.assertEqual([r["direct_votes"]>0 for r in got],[True]*30+[False]*30)
+        self.assertEqual(len({r["identity"]["id"] for r in got}),60)
+    def test_diversity_across_second_and_later_pages(self):
+        rows=[row(i,1000-i,credit="Artist "+str(i%16)) for i in range(128)]
+        with tempfile.TemporaryDirectory() as d:
+            got=list(ordered_rows(rows,Path(d)))
+        for start in (0,20,40,60,80,100):
+            self.assertGreaterEqual(len({r["credit"] for r in got[start:start+20]}),8)
