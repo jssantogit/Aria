@@ -1,0 +1,45 @@
+name: Aria — unused AMS editorial metadata audit
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-unused-ams-editorial-study.yml','app/src/test/java/com/music/aria/AriaUnusedAmsEditorialLiveStudyTest.kt']
+permissions:
+  contents: read
+jobs:
+  rooms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ARIA_UNUSED_AMS_LIVE_STUDY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Read additional typed room metadata
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaUnusedAmsEditorialLiveStudyTest'
+      - name: Extract room evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaUnusedAmsEditorialLiveStudyTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter('system-out'):
+              for line in (n.text or '').splitlines():
+                  if line.startswith('ARIA_AMS_UNUSED|'):print(line)
+          assert int(r.attrib['tests'])==1 and int(r.attrib['skipped'])==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-ams-unused-editorial-study
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14
