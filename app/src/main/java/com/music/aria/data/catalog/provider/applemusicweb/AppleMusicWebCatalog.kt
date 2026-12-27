@@ -123,6 +123,9 @@ internal enum class AppleMusicWebArtistShelf(val endpoint: String) {
     SIMILAR_ARTISTS("view/similar-artists"),
 }
 
+internal data class AppleMusicWebMixedRoomPage(val room:AppleMusicWebRoomRef,val kinds:Set<AppleMusicWebKind>,val items:List<AppleMusicWebItem>,
+    val sourceRows:Int,val excludedRows:Int,val unresolvedReferences:Int,val nextCursor:String?)
+
 internal data class AppleMusicWebArtist(
     val identity: AppleMusicWebItem,
     val topSongs: List<AppleMusicWebItem>,
@@ -714,7 +717,14 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         room: AppleMusicWebRoomRef, kind: AppleMusicWebKind, limit: Int = 25,
         cursor: String? = null,
     ): AppleMusicWebRoomPage {
-        require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST, AppleMusicWebKind.ARTIST, AppleMusicWebKind.STATION))
+        val page=mixedRoomContents(room,setOf(kind),limit,cursor)
+        return AppleMusicWebRoomPage(room,kind,page.items,page.sourceRows,page.excludedRows,page.unresolvedReferences,page.nextCursor)
+    }
+
+    /** One source page and cursor; retain the admitted audio resource kinds
+     * without fetching the same room separately for albums and playlists. */
+    suspend fun mixedRoomContents(room:AppleMusicWebRoomRef,kinds:Set<AppleMusicWebKind>,limit:Int=25,cursor:String?=null):AppleMusicWebMixedRoomPage {
+        require(kinds.isNotEmpty()&&kinds.all{it in setOf(AppleMusicWebKind.SONG,AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST,AppleMusicWebKind.STATION)})
         require(limit in 1..100 && room.id.matches(Regex("[0-9]{1,12}")))
         val sf = storefront(room.storefront)
         val path = "/v1/editorial/$sf/rooms/" + room.id + "/contents"
@@ -738,12 +748,13 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         var unresolved = 0
         val seen = hashSetOf<String>()
         val rows = raw.mapNotNull { row ->
-            if (row.str("type") != kind.apiType) {
+            val kind=kinds.singleOrNull{row.str("type")==it.apiType}
+            if(kind==null){
                 excluded++
                 null
             } else {
                 val id = resourceId(row.str("id") ?: throw AppleMusicWebProtocolException("Missing ID"), kind)
-                if (!seen.add(id)) {
+                if (!seen.add(kind.apiType+":"+id)) {
                     com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "duplicate_room_identity")
                     throw AppleMusicWebProtocolException("Duplicate room resource")
                 }
@@ -758,7 +769,9 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             cursorArgs(next)
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic room cursor")
         }
-        val projected = if (kind == AppleMusicWebKind.PLAYLIST) playlistRoomArtwork(sf,rows) else rows
+        val playlists=rows.filter{it.kind==AppleMusicWebKind.PLAYLIST}
+        val hydrated=if(playlists.isNotEmpty())playlistRoomArtwork(sf,playlists).associateBy{it.scopedId}else emptyMap()
+        val projected=rows.map{hydrated[it.scopedId]?:it}
         if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow()) {
             val parserAttributes = linkedMapOf(
                 "inputCount" to raw.size.toString(),
@@ -766,7 +779,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 "count_wrongKind" to excluded.toString(),
                 "unresolvedReferences" to unresolved.toString(),
                 "hasNext" to if (next == null) "0" else "1",
-                "roomKind" to kind.name.lowercase(Locale.ROOT),
+                "roomKind" to kinds.sortedBy{it.name}.joinToString("+"){it.name.lowercase(Locale.ROOT)},
                 "count_artworkDeclared" to projected.count { !it.artworkUrl.isNullOrBlank() }.toString(),
             )
             if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed) {
@@ -776,7 +789,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             }
             com.music.aria.ui.CatalogDecisionTrace.observeCurrent("room_parser", "decoded", parserAttributes)
         }
-        return AppleMusicWebRoomPage(room, kind, projected, raw.size, excluded, unresolved, next)
+        return AppleMusicWebMixedRoomPage(room,kinds,projected,raw.size,excluded,unresolved,next)
     }
 
     private suspend fun detail(

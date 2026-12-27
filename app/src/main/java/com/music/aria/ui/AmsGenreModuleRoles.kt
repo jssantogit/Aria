@@ -22,6 +22,7 @@ internal fun amsGenreModuleRole(canonicalHeading: String): CatalogShelfRole? =
         "Essenciais dos artistas" -> CatalogShelfRole.GENRE_ARTIST_ESSENTIALS
         "Playlists" -> CatalogShelfRole.GENRE_PLAYLISTS
         "Estações" -> CatalogShelfRole.GENRE_STATIONS
+        "Seleções em áudio espacial" -> CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS
         "Faixas em destaque" -> CatalogShelfRole.GENRE_FEATURED_SONGS
         "Melhores músicas novas" -> CatalogShelfRole.GENRE_NEW_SONGS
         "Álbuns em destaque" -> CatalogShelfRole.GENRE_EDITORIAL_ALBUMS

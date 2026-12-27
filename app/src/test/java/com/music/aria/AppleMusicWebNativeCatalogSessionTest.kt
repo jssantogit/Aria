@@ -531,4 +531,37 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(listOf("/v1/catalog/br/genres","/v1/catalog/br/search"),calls)
     }
 
+    @Test fun spatialRoomUsesSingleCursorForTypedAlbumsAndPlaylists():Unit=runBlocking{
+        val g=gate(editorial)
+        val curator=AppleMusicWebCuratorRef("976439545","br","Apple Music Rock")
+        val room=AppleMusicWebRoomRef("br",null,"456","Rock in Spatial Audio",curator.id)
+        val cursor="/v1/editorial/br/rooms/456/contents?offset=20"
+        var calls=0
+        val session=AppleMusicWebNativeCatalogSession({g}){owner->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,args->
+                calls++
+                assertEquals("/v1/editorial/br/rooms/456/contents",path)
+                assertEquals("20",args["offset"])
+                """{"data":[
+                {"id":"123","type":"albums","attributes":{"name":"Album","artistName":"Artist"}},
+                {"id":"pl.123456","type":"playlists","attributes":{"name":"Playlist","artwork":{"url":"https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/example/{w}x{h}bb.jpg","width":600,"height":600}}},
+                {"id":"456","type":"music-videos","attributes":{"name":"Not audio"}}],
+                "next":"/v1/editorial/br/rooms/456/contents?offset=40"}"""
+            }),owner)
+        }
+        // Use the actual Rock curator identity known by the source directory.
+        val exactCurator=curator.copy(id=appleMusicWebPublicCuratorReference("br","rock")?:curator.id)
+        val exactRoom=room.copy(curatorId=exactCurator.id)
+        val request=AmsEditorialRequest.MixedRoom(AppleMusicWebRoomContinuation(exactRoom,cursor),exactCurator,"rock")
+        assertTrue(session.nextEditorial(request.copy(position=request.position.copy(visited=setOf(cursor)))) is ProviderCallResult.Failed)
+        val result=session.nextEditorial(request)
+        assertTrue(result is ProviderCallResult.Success)
+        val page=((result as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete).value
+        assertEquals(1,calls)
+        assertEquals(listOf("Album","Playlist"),page.shelves.single().items.map{it.title})
+        assertEquals(CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS,page.shelves.single().catalogRole)
+        assertTrue((page.pending.single() as AmsEditorialRequest.MixedRoom).position.cursor!!.endsWith("offset=40"))
+        assertFalse(page.shelves.single().items.any{it.videoId!=null})
+    }
+
 }

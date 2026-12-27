@@ -702,6 +702,22 @@ internal fun amsStyleCuratorPlaylistDetailMatches(
 internal fun amsRecentCompleteDate(raw:String?,today:java.time.LocalDate):java.time.LocalDate? =
     raw?.let{runCatching{java.time.LocalDate.parse(it)}.getOrNull()}?.takeIf{!it.isAfter(today)&&!it.isBefore(today.minusDays(180))}
 
+internal fun projectAmsCuratorSpatialRoom(curator:AppleMusicWebCuratorRef,tag:String,page:AppleMusicWebMixedRoomPage):HomeShelf?{
+    val allowed=setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST)
+    if(page.kinds!=allowed||page.room.curatorId!=curator.id||page.room.storefront!=curator.storefront||
+        !amsCuratorSpatialRoom(page.room)||!appleMusicWebCuratorMatches(curator,page.room.storefront,tag))return null
+    val shared=appleMusicWebCuratorIsSharedForTag(curator,tag)
+    val seen=HashSet<String>()
+    val cards=page.items.mapNotNull{item->
+        val route=AppleMusicWebNativeRoute.parse(item.scopedId)?:return@mapNotNull null
+        if(item.kind !in allowed||route.kind!=item.kind||route.storefront!=curator.storefront||item.title.isBlank()||
+            (shared&&item.genreNames.none{appleMusicWebGenreNameMatches(it,tag)})||!seen.add(route.browseId))return@mapNotNull null
+        ShelfItem(item.title,item.artistName.orEmpty(),appleMusicWebArtworkUrl(item.artworkUrl),null,route.browseId,
+            appleStoreUrl=appleMusicWebVerifiedStoreUrl(item))
+    }
+    return cards.takeIf{it.isNotEmpty()}?.let{HomeShelf("Seleções em áudio espacial",it,catalogRole=CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS)}
+}
+
 /** Existing HomeShelf model; no new screen and no fake playable IDs. */
 internal fun projectAppleMusicWebGenreLanding(
     landing: AppleMusicWebCuratorLanding, storefront: String, tag: String,
@@ -3333,6 +3349,24 @@ internal class AppleMusicWebNativeCatalogSession(
                                 }
                             }
                         }
+                        for(room in landing.curator.rooms.filter(::amsCuratorSpatialRoom).distinctBy{it.id}){
+                            val result=gateway.mixedRoomContents(room,setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST),limit=20)
+                            val page=when(result){
+                                ProviderCallResult.Denied->return ProviderCallResult.Denied
+                                ProviderCallResult.Stale->return ProviderCallResult.Stale
+                                is ProviderCallResult.Failed->{
+                                    if((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))return result
+                                    interrupted("spatial-room","failed");continue
+                                }
+                                is ProviderCallResult.Success->when(val outcome=result.value.outcome){
+                                    is AppleMusicWebOutcome.Complete->outcome.value
+                                    is AppleMusicWebOutcome.Partial->{interrupted("spatial-room",outcome.reason.name);outcome.value}
+                                    is AppleMusicWebOutcome.Unavailable->continue
+                                }
+                            }
+                            projectAmsCuratorSpatialRoom(landing.curator.identity,tag,page)?.let{shelves+=it}
+                            page.nextCursor?.let{pending+=AmsEditorialRequest.MixedRoom(AppleMusicWebRoomContinuation(room,it),landing.curator.identity,tag)}
+                        }
                         val projected=shelves.map { it.withAmsGenreRole() }.groupBy{it.title to it.catalogRole}.values.map{group->
                             val first=group.first()
                             first.copy(items=group.flatMap{it.items}.distinctBy{it.browseId?:it.title})
@@ -3507,9 +3541,39 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
 
+    private suspend fun nextSpatialRoom(request:AmsEditorialRequest.MixedRoom):ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> = admitted(editorial){gateway->
+        val room=request.position.room;val cursor=request.position.cursor
+        if(cursor==null||cursor in request.position.visited||room.curatorId!=request.curator.id||
+            room.storefront!=request.curator.storefront||!amsCuratorSpatialRoom(room)||
+            !appleMusicWebCuratorMatches(request.curator,room.storefront,request.tag))
+            return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Invalid mixed room cursor"))
+        val allowed=setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST)
+        when(val result=gateway.mixedRoomContents(room,allowed,cursor=cursor)){
+            ProviderCallResult.Denied->ProviderCallResult.Denied
+            ProviderCallResult.Stale->ProviderCallResult.Stale
+            is ProviderCallResult.Failed->result
+            is ProviderCallResult.Success->{
+                val outcome=result.value.outcome
+                val page=when(outcome){
+                    is AppleMusicWebOutcome.Complete->outcome.value
+                    is AppleMusicWebOutcome.Partial->outcome.value.takeIf{it.nextCursor!=null}
+                    else->null
+                }?:return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete mixed room"))
+                val visited=request.position.visited+cursor
+                if(page.room!=room||page.kinds!=allowed||(page.nextCursor!=null&&page.nextCursor in visited))
+                    return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Changed mixed room cursor"))
+                val shelf=projectAmsCuratorSpatialRoom(request.curator,request.tag,page)
+                val pending=page.nextCursor?.let{request.copy(position=AppleMusicWebRoomContinuation(room,it,visited))}
+                val output=AmsEditorialPage(listOfNotNull(shelf),listOfNotNull(pending),request.curator)
+                ProviderCallResult.Success(if(outcome is AppleMusicWebOutcome.Partial)AppleMusicWebOutcome.Partial(output,outcome.reason)else AppleMusicWebOutcome.Complete(output))
+            }
+        }
+    }
+
     /** One deliberate continuation, never a synthetic offset or another source. */
     suspend fun nextEditorial(request: AmsEditorialRequest):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
+        if(request is AmsEditorialRequest.MixedRoom)return nextSpatialRoom(request)
         if(request is AmsEditorialRequest.SearchGenre)return nextGenreSearch(request)
         if (request is AmsEditorialRequest.RefreshGenre) {
             return when (val result = genre(request.tag,request.curator.storefront,true)) {

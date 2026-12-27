@@ -245,6 +245,10 @@ internal fun amsCuratorExtraShelf(room: AppleMusicWebRoomRef): AmsCuratorExtraSh
     }
 }
 
+/** Explicit curator spatial-audio room, not a local playback capability. */
+internal fun amsCuratorSpatialRoom(room:AppleMusicWebRoomRef):Boolean = room.curatorId!=null&&room.genreId==null&&
+    curatorFold(room.title).let{it.endsWith(" in spatial audio")||it.endsWith(" em audio espacial")||it in setOf("spatial audio","audio espacial")}
+
 /** Search terms nominate candidates only. They never authorize a style label. */
 internal fun amsStyleDiscoveryQueries(tag: String): List<String> {
     val localized = when (tag) {

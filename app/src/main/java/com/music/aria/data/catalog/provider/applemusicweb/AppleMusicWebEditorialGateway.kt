@@ -450,6 +450,14 @@ internal class AppleMusicWebEditorialGateway(
             else AppleMusicWebOutcome.Complete(page)
         }
 
+    suspend fun mixedRoomContents(room:AppleMusicWebRoomRef,kinds:Set<AppleMusicWebKind>,limit:Int=25,cursor:String?=null):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebMixedRoomPage>> = guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,room.storefront){storefront->
+            val page=catalog.mixedRoomContents(room,kinds,limit,cursor)
+            validateItems(page.items,storefront,kinds)
+            if(page.unresolvedReferences>0)AppleMusicWebOutcome.Partial(page,AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES)
+            else AppleMusicWebOutcome.Complete(page)
+        }
+
     suspend fun mostPlayedChart(
         kind: AppleMusicWebKind, country: String, genreId: String? = null,
         limit: Int = 25, cursor: String? = null,

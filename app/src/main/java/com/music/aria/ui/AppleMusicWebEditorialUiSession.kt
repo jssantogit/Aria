@@ -51,6 +51,7 @@ internal sealed interface AmsEditorialRequest {
         val tag: String? = null,
         val resourceKind: AppleMusicWebKind = AppleMusicWebKind.ALBUM,
     ) : AmsEditorialRequest
+    data class MixedRoom(val position:AppleMusicWebRoomContinuation,val curator:AppleMusicWebCuratorRef,val tag:String):AmsEditorialRequest
     data class SearchGenre(val tag:String,val nativeId:String?,val label:String,val market:String,
         val kind:AppleMusicWebKind,val cursor:String,val visited:Set<String> = emptySet()) : AmsEditorialRequest
     data class RefreshGenre(val tag: String,val curator: AppleMusicWebCuratorRef) : AmsEditorialRequest
@@ -73,6 +74,7 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
 /** Only exact curator room requests may target a genre module.
  * Whole-curator refresh remains a separate supplemental request. */
 private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
+    if(this is AmsEditorialRequest.MixedRoom)return CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS
     if(this is AmsEditorialRequest.SearchGenre)return if(nativeId==null)CatalogShelfRole.GENRE_RELEASES else when(kind){
         AppleMusicWebKind.ALBUM->CatalogShelfRole.GENRE_ALBUMS
         AppleMusicWebKind.SONG->CatalogShelfRole.GENRE_STYLE_SONGS
@@ -89,7 +91,14 @@ private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
 }
 
 private fun AmsEditorialRequest.continuationRole(tag: String?): CatalogShelfRole? =
-    if (tag == null) homeContinuationRole() else if(this is AmsEditorialRequest.SearchGenre&&this.tag!=tag)null else genreContinuationRole()
+    if (tag == null) homeContinuationRole() else if((this is AmsEditorialRequest.SearchGenre&&this.tag!=tag)||(this is AmsEditorialRequest.MixedRoom&&this.tag!=tag))null else genreContinuationRole()
+
+private fun sameEditorialLineage(old:AmsEditorialRequest,next:AmsEditorialRequest):Boolean=when{
+    old is AmsEditorialRequest.Room&&next is AmsEditorialRequest.Room->old.position.room==next.position.room&&next.copy(position=old.position)==old
+    old is AmsEditorialRequest.MixedRoom&&next is AmsEditorialRequest.MixedRoom->old.position.room==next.position.room&&next.copy(position=old.position)==old
+    old is AmsEditorialRequest.SearchGenre&&next is AmsEditorialRequest.SearchGenre->next.copy(cursor=old.cursor,visited=old.visited)==old
+    else->false
+}
 
 internal data class AmsEditorialPage(
     val shelves: List<HomeShelf>,
@@ -197,6 +206,7 @@ internal fun amsGenreContinuationCardAdmitted(heading:String,role:CatalogShelfRo
     val collection=route?.storefront=="br"&&route.kind in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST,AppleMusicWebKind.ARTIST)
     return when(semantic){
         CatalogShelfRole.GENRE_STATIONS->station
+        CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS->collection&&route?.kind in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.PLAYLIST)
         CatalogShelfRole.GENRE_STYLE_SONGS,CatalogShelfRole.GENRE_PLAYLIST_SONGS,
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,CatalogShelfRole.GENRE_FEATURED_SONGS,
         CatalogShelfRole.GENRE_NEW_SONGS,CatalogShelfRole.GENRE_POPULAR_SONGS->song
@@ -622,8 +632,8 @@ internal class AppleMusicWebEditorialUiSession(
             val safePage=when(outcome){
                 is AppleMusicWebOutcome.Complete->outcome.value
                 is AppleMusicWebOutcome.Partial->outcome.value.takeIf{candidate->
-                    request is AmsEditorialRequest.Room&&outcome.reason==com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES&&
-                        candidate.pending.any{next->next is AmsEditorialRequest.Room&&next!=request&&next.position.room==request.position.room&&next.copy(position=request.position)==request}
+                    outcome.reason==com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES&&
+                        candidate.pending.any{next->next!=request&&sameEditorialLineage(request,next)}
                 }
                 else->null
             }
@@ -710,12 +720,9 @@ internal class AppleMusicWebEditorialUiSession(
             val streaks = paging.zeroYieldStreaks.filterKeys { it in pending }.toMutableMap()
             // Only the same native room/resource lineage inherits a streak.
             // A whole-curator refresh or independent room is not equivalent.
-            if (request is AmsEditorialRequest.Room) {
-                for (next in page.pending.filterIsInstance<AmsEditorialRequest.Room>()) {
-                    if (next in pending && next.position.room == request.position.room &&
-                        next.copy(position = request.position) == request) {
-                        if (streak == 0) streaks.remove(next) else streaks[next] = streak
-                    }
+            for(next in page.pending){
+                if(next in pending&&next!=request&&sameEditorialLineage(request,next)){
+                    if(streak==0)streaks.remove(next)else streaks[next]=streak
                 }
             }
             observation?.event("paging", if (additional.isEmpty()) "cursor_consumed_zero_yield"

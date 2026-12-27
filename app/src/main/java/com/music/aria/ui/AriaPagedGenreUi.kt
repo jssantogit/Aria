@@ -50,6 +50,7 @@ private val genreGroups=listOf(
         CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_DEEP_PLAYLISTS,
         CatalogShelfRole.GENRE_SETLISTS,CatalogShelfRole.GENRE_WORLD_PLAYLISTS),
     group("stations","Estações",CatalogShelfRole.GENRE_STATIONS,emptySet()),
+    group("spatial","Seleções em áudio espacial",CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS,emptySet()),
     group("tracks","Faixas",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("tracks"),CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,CatalogShelfRole.GENRE_FEATURED_SONGS,CatalogShelfRole.GENRE_NEW_SONGS),
     group("discover","Para descobrir",CatalogShelfRole.GENRE_DISCOVERY,setOf("related_releases","related_artists","discogs_titles"),
@@ -273,7 +274,7 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
         val raw=combinedGroupCards(g,base,modules)
         val destination=marker(g)
         val committed=visiblePrefix[destination].orEmpty().toSet()
-        val cards=if(g.key=="discover")raw.filter{cardKey(it) !in seen||cardKey(it) in committed}else raw
+        val cards=if(g.key in setOf("discover","spatial"))raw.filter{cardKey(it) !in seen||cardKey(it) in committed}else raw
         if(cards.isEmpty())continue
         val old=native.firstOrNull()
         val limit=visibleLimit(g,modules,limits)
@@ -322,7 +323,7 @@ internal fun ariaPagedGenreHasMore(base:List<HomeShelf>,module:AriaPagedGenreMod
 private fun eligibleCount(g:GenreDisplayGroup,base:List<HomeShelf>,modules:List<AriaPagedGenreModule>,
     limits:Map<String,Int>,prefix:Map<String,List<String>>):Int{
     val cards=combinedGroupCards(g,base,modules)
-    if(g.key!="discover")return cards.size
+    if(g.key !in setOf("discover","spatial"))return cards.size
     val earlier=genreGroups.takeWhile{it.key!=g.key}.flatMap{
         preserveVisiblePrefix(combinedGroupCards(it,base,modules),prefix[marker(it)].orEmpty()).take(visibleLimit(it,modules,limits))
     }.mapTo(HashSet(),::cardKey)
