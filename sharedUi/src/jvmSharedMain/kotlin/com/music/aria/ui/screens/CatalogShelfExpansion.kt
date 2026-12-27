@@ -10,18 +10,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.model.CatalogShelfRole
@@ -29,11 +24,6 @@ import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.Song
 import com.music.aria.ui.components.PAGE_GUTTER
-import com.music.aria.sharedui.resources.Res
-import com.music.aria.sharedui.resources.more
-import org.jetbrains.compose.resources.stringResource
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 
 /** Expansion identifies a current module, not an obsolete copy of its contents. */
 data class CatalogShelfExpansionKey(
@@ -91,25 +81,19 @@ internal fun CatalogExpandedShelfPage(
     onLoadMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val indexed = shelf.moreBrowseId?.startsWith("aria-paged:")==true
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
     CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
         if (catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
             val essential = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
             val state = rememberLazyListState()
-            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
-                if (onLoadMore == null) return@LaunchedEffect
-                snapshotFlow {
-                    val info = state.layoutInfo
-                    if(indexed) catalogIndexedShelfAtEnd(info.totalItemsCount,info.visibleItemsInfo.lastOrNull()?.index?:-1,state.isScrollInProgress)
-                    else catalogShelfNearEnd(info.totalItemsCount,
-                        info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
-                }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
-            }
             LazyColumn(
                 state = state,
-                modifier = modifier.fillMaxSize().padding(horizontal = PAGE_GUTTER),
+                modifier = modifier.fillMaxSize().catalogContinuationGesture(
+                    enabled=onLoadMore!=null,pageKey=shelf.items.size,
+                    atEnd={val info=state.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                    onNext={latestLoad?.invoke()},
+                ).padding(horizontal = PAGE_GUTTER),
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -122,29 +106,19 @@ internal fun CatalogExpandedShelfPage(
                         item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
                     )
                 }
-                if (onLoadMore != null) item {
-                    TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(Res.string.more))
-                    }
-                }
             }
         } else {
             val state = rememberLazyGridState()
-            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
-                if (onLoadMore == null) return@LaunchedEffect
-                snapshotFlow {
-                    val info = state.layoutInfo
-                    if(indexed) catalogIndexedShelfAtEnd(info.totalItemsCount,info.visibleItemsInfo.lastOrNull()?.index?:-1,state.isScrollInProgress)
-                    else catalogShelfNearEnd(info.totalItemsCount,
-                        info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
-                }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
-            }
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val columns = if (maxWidth >= 600.dp) 3 else 2
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = state,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = PAGE_GUTTER),
+                    modifier = Modifier.fillMaxSize().catalogContinuationGesture(
+                        enabled=onLoadMore!=null,pageKey=shelf.items.size,
+                        atEnd={val info=state.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                        onNext={latestLoad?.invoke()},
+                    ).padding(horizontal = PAGE_GUTTER),
                     contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -160,11 +134,6 @@ internal fun CatalogExpandedShelfPage(
                                 isPlaying = isCurrentItem(item) && isPlaying,
                                 onArtworkState = artworkState,
                             )
-                        }
-                    }
-                    if (onLoadMore != null) item(span = { GridItemSpan(maxLineSpan) }) {
-                        TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(Res.string.more))
                         }
                     }
                 }

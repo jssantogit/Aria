@@ -388,9 +388,6 @@ fun SearchScreen(
     val discogsContinuationLoading = discogsUnifiedContinuationLoading(
         discogsUnshown, discogsNext, discogsArtistLoadingMore, discogsReleaseLoadingMore,
     )
-    val pinnedMoreVisible = (pinnedMixedMore && catalogSearchMusicBrainzVisible &&
-        (canonicalSearchHasMore || canonicalSearchLoadingMore)) ||
-        (discogsMixedMore && (discogsUnshown || discogsNext != null || discogsContinuationLoading))
     LaunchedEffect(listState, results, loadingMore, searchingLibrary, searchingAddons, searchingCanonical) {
         if (results !is UiState.Success || searchingLibrary || searchingAddons || searchingCanonical) return@LaunchedEffect
         snapshotFlow {
@@ -400,21 +397,48 @@ fun SearchScreen(
             if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
         }
     }
-    // Index continuation (and the canonical native lane it supplements) is
-    // triggered only by user scrolling to the exact end of visible results.
-    val indexedMore=searchingCanonical&&searchCommitted&&canonicalDetail==null&&
-        (if(catalogSearchMusicBrainzVisible)canonicalSearchHasMore&&!canonicalSearchLoadingMore
-         else indexedCatalogSupplement?.let{it.hasMore&&!it.loading}==true)
-    val indexedCount=if(catalogSearchMusicBrainzVisible)(canonicalResults as? UiState.Success)?.data?.size?:0
-        else indexedCatalogSupplement?.rows?.size?:0
-    LaunchedEffect(listState,query,filter,indexedMore,indexedCount){
-        if(indexedMore){
-            snapshotFlow{
-                val layout=listState.layoutInfo
-                listState.isScrollInProgress&&layout.totalItemsCount>0&&(layout.visibleItemsInfo.lastOrNull()?.index?:-1)>=layout.totalItemsCount-1
-            }.first{it}
-            if(catalogSearchMusicBrainzVisible)onCanonicalSearchLoadMore()else indexedCatalogSupplement?.onLoadMore?.invoke()
+    // Every catalog lane continues from its actual cursor on the user's forward drag.
+    // Reveal buffered results before another provider request. A failed provider page may
+    // be retried by another drag; no button or technical label is added to the catalog.
+    val appleAr=(appleArtistResults as? UiState.Success)?.data.orEmpty()
+    val appleTr=(appleTrackResults as? UiState.Success)?.data.orEmpty()
+    val appleAl=(appleResults as? UiState.Success)?.data.orEmpty()
+    val appleUnshown=filter==SearchFilter.ALL&&appleUnifiedSearchEntries(query,appleAr,appleTr,appleAl).size>appleGeneralVisibleRows
+    val appleNext=if(filter==SearchFilter.ALL)appleUnifiedNextPage(query,appleAr,appleTr,appleAl,applePaging)else null
+    val appleSection=when(filter){
+        SearchFilter.ARTISTS->AppleSearchSection.ARTISTS
+        SearchFilter.ALBUMS->AppleSearchSection.ALBUMS
+        SearchFilter.SONGS->AppleSearchSection.TRACKS
+        else->null
+    }
+    val appleStatus=appleSection?.let(applePaging::get)
+    val indexNext:(()->Unit)?=indexedCatalogSupplement?.takeIf{it.hasMore&&!it.loading}?.onLoadMore
+    val autoNext:(()->Unit)?=when{
+        !searchingCanonical||!searchCommitted||query.isBlank()->null
+        canonicalDetail!=null->if(canonicalDetail is UiState.Success&&canonicalDetail.data.nextOffset!=null&&!canonicalLoadingMore)onCanonicalLoadMore else null
+        filter==SearchFilter.PLAYLISTS->null
+        catalogSearchMusicBrainzVisible->if(canonicalSearchHasMore&&!canonicalSearchLoadingMore)onCanonicalSearchLoadMore else null
+        discogsArtistResults!=null||discogsReleaseResults!=null->when(filter){
+            SearchFilter.ALL->when{
+                discogsContinuationLoading->null
+                discogsUnshown->({discogsGeneralVisibleRows+=20})
+                discogsNext==DiscogsUnifiedSearchNext.ARTISTS->onDiscogsLoadMore
+                discogsNext==DiscogsUnifiedSearchNext.RELEASES->onDiscogsReleaseLoadMore
+                else->indexNext
+            }
+            SearchFilter.ARTISTS->if(discogsHasMore&&!discogsArtistLoadingMore)onDiscogsLoadMore else indexNext.takeUnless{discogsArtistLoadingMore}
+            SearchFilter.ALBUMS->if(discogsReleaseHasMore&&!discogsReleaseLoadingMore)onDiscogsReleaseLoadMore else indexNext.takeUnless{discogsReleaseLoadingMore}
+            else->indexNext
         }
+        filter==SearchFilter.ALL->when{
+            applePaging.values.any{it.loadingMore}->null
+            appleUnshown->({appleGeneralVisibleRows+=20})
+            appleNext!=null->({onAppleLoadMore(appleNext)})
+            else->indexNext
+        }
+        appleSection!=null&&appleStatus?.loadingMore==true->null
+        appleSection!=null&&appleStatus?.let{it.hasMore||it.retryableError}==true->({onAppleLoadMore(appleSection)})
+        else->indexNext
     }
     Column(modifier = modifier.fillMaxSize()) {
         // Search field and filter tabs stay fixed at the top, outside the
@@ -480,7 +504,11 @@ fun SearchScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().catalogContinuationGesture(
+                enabled=autoNext!=null,pageKey=Triple(query,filter,listState.layoutInfo.totalItemsCount),
+                atEnd={val info=listState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                onNext={autoNext?.invoke()},
+            ),
             contentPadding = PaddingValues(
                 bottom = contentPadding.calculateBottomPadding(),
             ),
@@ -959,44 +987,11 @@ fun SearchScreen(
                 )
             }
         }
-        // When the last results are visible, put ONE pagination action near
-        // the floating tab bar. On short pages this eliminates the oversized
-        // empty strip beneath the former in-list button. Content receives an
-        // extra footer clearance so neither tracks nor CTA are obscured.
-        val atEnd = listState.layoutInfo.let { layout ->
-            nativeCatalogPaginationAtEnd(
-                lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                totalItems = layout.totalItemsCount,
-            )
-        }
-        if (pinnedMoreVisible && atEnd) {
-            NativeSearchSecondaryAction(
-                label = stringResource(Res.string.canonical_more_results),
-                onClick = {
-                    if (discogsMixedMore) {
-                        if (discogsUnshown) discogsGeneralVisibleRows += 20
-                        else when (discogsNext) {
-                            DiscogsUnifiedSearchNext.ARTISTS -> onDiscogsLoadMore()
-                            DiscogsUnifiedSearchNext.RELEASES -> onDiscogsReleaseLoadMore()
-                            null -> Unit
-                        }
-                    } else onCanonicalSearchLoadMore()
-                },
-                enabled = when {
-                    discogsMixedMore -> !discogsContinuationLoading && (discogsUnshown || discogsNext != null)
-                    else -> !canonicalSearchLoadingMore
-                },
-                loading = when {
-                    discogsMixedMore -> discogsContinuationLoading
-                    else -> canonicalSearchLoadingMore
-                },
-                highContrast = true,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(
-                        start = PAGE_GUTTER, end = PAGE_GUTTER,
-                        bottom = contentPadding.calculateBottomPadding() + 12.dp,
-                    ),
+        if(discogsMixedMore&&discogsContinuationLoading){
+            CircularProgressIndicator(
+                modifier=Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom=contentPadding.calculateBottomPadding()+12.dp).size(20.dp),
+                strokeWidth=2.dp,
             )
         }
         }
@@ -1067,16 +1062,9 @@ private fun NativeCatalogSearchLoadMore(
     modifier: Modifier = Modifier,
     loading: Boolean = false,
 ) {
-    // MusicBrainz, Discogs, and iTunes use the SAME pagination control.
-    // White/black contrast and rounded corners are native BitChord style.
-    NativeSearchSecondaryAction(
-        label = label,
-        onClick = onClick,
-        enabled = enabled,
-        loading = loading,
-        highContrast = true,
-        modifier = modifier.testTag("native-catalog-search-load-more"),
-    )
+    if(loading)Box(modifier,contentAlignment=Alignment.Center){
+        CircularProgressIndicator(modifier=Modifier.size(20.dp).testTag("native-catalog-search-loading"),strokeWidth=2.dp)
+    }
 }
 
 /**
@@ -1765,12 +1753,11 @@ private fun LazyListScope.canonicalMusicBrainzResults(
             }
             if (detail is UiState.Success && detail.data.nextOffset != null) {
                 item(key = "musicbrainz:load-more") {
-                    NativeSearchSecondaryAction(
+                    NativeCatalogSearchLoadMore(
                         label = stringResource(Res.string.canonical_more_editions),
                         onClick = onLoadMore,
                         enabled = !loadingMore,
                         loading = loadingMore,
-                        highContrast = true,
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = PAGE_GUTTER, vertical = 12.dp),
                     )
@@ -1782,12 +1769,11 @@ private fun LazyListScope.canonicalMusicBrainzResults(
         searchHasMore
     ) {
         item(key = "musicbrainz:search:load-more") {
-            NativeSearchSecondaryAction(
+            NativeCatalogSearchLoadMore(
                 label = stringResource(Res.string.canonical_more_results),
                 onClick = onSearchLoadMore,
                 enabled = !searchLoadingMore,
                 loading = searchLoadingMore,
-                highContrast = true,
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = PAGE_GUTTER, vertical = 12.dp),
             )

@@ -2480,20 +2480,6 @@ private fun ArtistShelfGridPage(
         visibleLimit=next
         if(shelf.items.size<next)onNearEnd?.invoke()
     }
-    val latestNearEnd by androidx.compose.runtime.rememberUpdatedState(advance)
-    LaunchedEffect(gridState, visible.size, hasMore) {
-        if (hasMore) {
-            snapshotFlow {
-                val layout = gridState.layoutInfo
-                nativeArtistShelfShouldPage(
-                    scrolling = gridState.isScrollInProgress,
-                    lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                    totalItems = layout.totalItemsCount,
-                )
-            }.first { it }
-            latestNearEnd()
-        }
-    }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -2507,6 +2493,9 @@ private fun ArtistShelfGridPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier
                 .fillMaxSize()
+                .catalogContinuationGesture(enabled=hasMore,pageKey=visible.size,
+                    atEnd={val info=gridState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                    onNext=advance)
                 .padding(horizontal = PAGE_GUTTER),
         ) {
             items(visible, key = { it.browseId ?: it.title }) { item ->
@@ -2520,11 +2509,6 @@ private fun ArtistShelfGridPage(
                         item.browseId, item.thumbnailUrl, appleGroupCardPromotions,
                     ),
                 )
-            }
-            if(hasMore)item(span={GridItemSpan(maxLineSpan)}){
-                androidx.compose.material3.TextButton(onClick=advance,modifier=Modifier.fillMaxWidth()){
-                    Text("Carregar mais",color=palette.onBackground)
-                }
             }
         }
     }

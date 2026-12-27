@@ -231,6 +231,7 @@ internal fun <T> NativeArtistTracksShelf(
     itemKey: ((T) -> Any)? = null,
     supportingText: String? = null,
     visibleLimit:Int=20,
+    onNearEnd:(()->Unit)?=null,
     row: @Composable (T) -> Unit,
 ) {
     if (tracks.isEmpty()) return
@@ -248,6 +249,7 @@ internal fun <T> NativeArtistTracksShelf(
         horizontalPadding = horizontalPadding,
         itemKey = itemKey,
         visibleLimit=visibleLimit,
+        onNearEnd=onNearEnd,
         row = row,
     )
 }
@@ -311,13 +313,18 @@ internal fun NativeArtistSourceMetadataTracksSection(
             track.credit?.contains(query, ignoreCase = true) == true
     }
     val shown=eligible.take(visibleLimit)
+    val advance:()->Unit={
+        val next=(visibleLimit.toLong()+20).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        visibleLimit=next
+        if(eligible.size<next)onLoadMore?.invoke()
+    }
     NativeArtistTracksShelf(
         title = if (ranked) androidx.compose.ui.res.stringResource(com.music.aria.R.string.top_songs) else "Faixas",
         tracks = shown,
         palette = palette,
         itemKey = { it.key },
-        supportingText = if (ranked) null else "Amostra de faixas dos lançamentos verificados, sem ranking.",
         visibleLimit=visibleLimit,
+        onNearEnd=advance.takeIf{eligible.size>visibleLimit||onLoadMore!=null},
     ) { track ->
         NativeArtistInformationalTrackRow(
             title = track.title,
@@ -340,9 +347,6 @@ internal fun NativeArtistSourceMetadataTracksSection(
                 }
             },
         )
-    }
-    if(eligible.size>visibleLimit||onLoadMore!=null){
-        androidx.compose.material3.TextButton(onClick={val next=(visibleLimit.toLong()+20).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();visibleLimit=next;if(eligible.size<next)onLoadMore?.invoke()}){Text("Carregar mais",color=palette.onBackground)}
     }
 }
 
@@ -368,6 +372,7 @@ internal fun <T> NativeArtistTracksCarousel(
     horizontalPadding: Dp = PAGE_GUTTER,
     itemKey: ((T) -> Any)? = null,
     visibleLimit:Int=ARTIST_TRACK_LIMIT,
+    onNearEnd:(()->Unit)?=null,
     row: @Composable (T) -> Unit,
 ) {
     if (tracks.isEmpty()) return
@@ -382,6 +387,9 @@ internal fun <T> NativeArtistTracksCarousel(
         }
         LazyRow(
             state = scrollState,
+            modifier=Modifier.catalogContinuationGesture(enabled=onNearEnd!=null,pageKey=tracks.size,horizontal=true,
+                atEnd={val info=scrollState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                onNext={onNearEnd?.invoke()}),
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             flingBehavior = rememberSnapFlingBehavior(lazyListState = scrollState),

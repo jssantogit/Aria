@@ -26,7 +26,7 @@ internal const val ARIA_VISIBLE_PAGE_SIZE=20
 internal const val ARIA_GLOBAL_CATALOG_TAG="aria-index:global"
 internal const val ARIA_GLOBAL_CATALOG_TILE="aria-index:catalog"
 internal val ariaGlobalCatalogGenre=CanonicalExploreGenre(ARIA_GLOBAL_CATALOG_TAG,"Catálogo completo",rootEligible=false)
-internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","Aria Index",null,null,ARIA_GLOBAL_CATALOG_TILE)
+internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","",null,null,ARIA_GLOBAL_CATALOG_TILE)
 private data class PagedGenreKind(val kind:String)
 private val pagedKinds=listOf("tracks","artists","albums","singles_eps","other_releases","related_releases","related_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
 private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles","videos").map(::PagedGenreKind)
@@ -50,7 +50,7 @@ private val genreGroups=listOf(
     group("discover","Para descobrir",CatalogShelfRole.GENRE_DISCOVERY,setOf("related_releases","related_artists","discogs_titles"),
         CatalogShelfRole.GENRE_MORE,CatalogShelfRole.GENRE_CONTINUATION,CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
         CatalogShelfRole.GENRE_ARTIST_RELEASES,CatalogShelfRole.GENRE_PLAYLIST_SONGS,CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,
-        CatalogShelfRole.GENRE_PLAYLIST_RELEASES,subtitle="Faixas e lançamentos relacionados, sem classificação individual garantida."),
+        CatalogShelfRole.GENRE_PLAYLIST_RELEASES),
     group("other","Outros lançamentos",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("other_releases","discogs_releases"),
         CatalogShelfRole.GENRE_COMING_SOON),
 )
@@ -59,10 +59,8 @@ private val globalGroups=listOf(
     group("global-groups","Grupos de lançamentos",CatalogShelfRole.GENRE_ALBUMS,setOf("release_groups")),
     group("global-recordings","Gravações",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("recordings")),
     group("global-editions","Edições",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("official_editions","discogs_releases")),
-    group("global-title-keys","Faixas em edições",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,setOf("discogs_titles"),
-        subtitle="Títulos de faixas com edição de referência; não são gravações únicas."),
-    group("global-videos","Vídeos catalogados",CatalogShelfRole.GENRE_INDEX_VIDEOS,setOf("videos"),
-        subtitle="Metadados de vídeo, não áudio."),
+    group("global-title-keys","Faixas em edições",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,setOf("discogs_titles")),
+    group("global-videos","Vídeos",CatalogShelfRole.GENRE_INDEX_VIDEOS,setOf("videos")),
 )
 private fun marker(g:GenreDisplayGroup)=ARIA_PAGED_MODULE_PREFIX+"group:"+g.key
 private fun isGlobal(modules:List<AriaPagedGenreModule>)=modules.any{it.route.startsWith("catalog/")}
@@ -228,14 +226,14 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
         val destination=marker(g)
         // The grouped shelf keeps a stable expansion key even when the index
         // arrives late. Original provider roles are restored for actions.
-        val subtitle=if(g.subtitle.isNotBlank())g.subtitle else old?.subtitle?.let(::neutralShelfLabel).orEmpty()
+        val subtitle=g.subtitle
         result+=HomeShelf(g.title,preserveVisiblePrefix(cards,visiblePrefix[destination].orEmpty()).take(limit),subtitle,destination,old?.moreParams,g.role)
     }
     // Unknown legacy editorial modules are retained (not silently discarded)
     // after known core sections, and navigation always remains last.
     val known=groups.flatMap{it.roles}.toSet()
     result+=base.filter{it.catalogRole !in known&&it.catalogRole!=CatalogShelfRole.GENRE_RELATIONS}
-        .mapNotNull{old->val cards=old.items.filter{seen.add(cardKey(it))};if(cards.isEmpty())null else old.copy(title=neutralShelfLabel(old.title).ifBlank{"Para descobrir"},subtitle=neutralShelfLabel(old.subtitle),items=cards)}
+        .mapNotNull{old->val cards=old.items.filter{seen.add(cardKey(it))};if(cards.isEmpty())null else old.copy(title=neutralShelfLabel(old.title).ifBlank{"Para descobrir"},subtitle="",items=cards)}
     result+=base.filter{it.catalogRole==CatalogShelfRole.GENRE_RELATIONS}
     return result
 }

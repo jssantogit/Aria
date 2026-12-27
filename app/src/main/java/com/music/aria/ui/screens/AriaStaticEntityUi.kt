@@ -9,7 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -223,9 +223,9 @@ internal fun LazyListScope.ariaStaticEntityFooter(state:AriaStaticEntityState,ha
             leading={Box(Modifier.size(52.dp).clip(RoundedCornerShape(7.dp)).background(palette.onBackground.copy(alpha=.08f))){CoverPlaceholder(Icons.Rounded.MusicNote,Modifier.fillMaxSize())}},
         )
     }
-    if(m.hasMore)item(key="aria-entity-more:$section"){
-        TextButton(onClick={state.next(section)},enabled=!state.loading(section),modifier=Modifier.fillMaxWidth()){
-            Text(if(state.loading(section))"Carregando…" else "Carregar mais")
+    if(state.loading(section))item(key="aria-entity-more:$section"){
+        Box(Modifier.fillMaxWidth().padding(12.dp),contentAlignment=androidx.compose.ui.Alignment.Center){
+            CircularProgressIndicator(modifier=Modifier.size(20.dp),strokeWidth=2.dp)
         }
     }
 }

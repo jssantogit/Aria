@@ -52,7 +52,7 @@ class AriaPagedGenreUiTest{
         val m=appendAriaPagedModule(null,route,"related_releases",AriaPagedCatalogPage(listOf(source),1,null))!!
         val shelf=ariaPagedGenreShelves(emptyList(),listOf(m)).single()
         assertEquals(CatalogShelfRole.GENRE_DISCOVERY,shelf.catalogRole)
-        assertTrue(shelf.subtitle.contains("sem classificação"))
+        assertEquals("",shelf.subtitle)
         assertNull(ariaPagedCatalogRow("related_artists",source))
         val native=buildJsonObject{
             put("identity",buildJsonObject{put("namespace","discogs_artist_title_key");put("artist_id","42");put("title_key","same title")})
