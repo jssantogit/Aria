@@ -147,4 +147,24 @@ class AriaPagedGenreUiTest{
         val confirmed=HomeShelf("Novos",listOf(ShelfItem("Confirmed release","",null,null,"release:1")),catalogRole=CatalogShelfRole.GENRE_RELEASES)
         assertEquals(listOf("Lançamentos","Álbuns","Subgêneros"),ariaPagedGenreShelves(listOf(relationships,confirmed),listOf(m)).map{it.title})
     }
+    @Test fun editorialTypesRemainIndependentAndNoVideoOrUntypedShelfLeaks(){
+        fun s(title:String,role:CatalogShelfRole,id:String)=HomeShelf(title,listOf(ShelfItem(title,"",null,null,id)),catalogRole=role)
+        val shelves=listOf(
+            s("Outros lançamentos",CatalogShelfRole.GENRE_OTHER_RELEASES,"unknown"),
+            s("Vídeos",CatalogShelfRole.GENRE_INDEX_VIDEOS,"video"),
+            s("Em breve",CatalogShelfRole.GENRE_COMING_SOON,"future"),
+            s("Lançamentos",CatalogShelfRole.GENRE_RELEASES,"recent"),
+            s("Música ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,"live"),
+            s("Álbuns",CatalogShelfRole.GENRE_ALBUMS,"album"),
+            s("Sucessos por ano",CatalogShelfRole.GENRE_YEAR_HITS,"apple_music_web:br:playlist:pl.123"),
+            s("Setlists",CatalogShelfRole.GENRE_SETLISTS,"apple_music_web:br:playlist:pl.456"),
+            s("Faixas em destaque",CatalogShelfRole.GENRE_FEATURED_SONGS,"apple_music_web:br:song:123"),
+            s("Estações",CatalogShelfRole.GENRE_STATIONS,"apple_music_web:br:station:ra.123"),
+            s("Subgêneros",CatalogShelfRole.GENRE_RELATIONS,"subgenre"))
+        val display=ariaPagedGenreShelves(shelves,emptyList())
+        assertEquals(listOf("Lançamentos","Em breve","Álbuns","Playlists","Estações","Faixas","Ao vivo","Subgêneros"),display.map{it.title})
+        assertEquals(2,display.single{it.title=="Playlists"}.items.size)
+        assertEquals(CatalogShelfRole.GENRE_YEAR_HITS,ariaGenreNativePagingRole(shelves,CatalogShelfRole.GENRE_PLAYLISTS,setOf(CatalogShelfRole.GENRE_YEAR_HITS)))
+    }
+
 }

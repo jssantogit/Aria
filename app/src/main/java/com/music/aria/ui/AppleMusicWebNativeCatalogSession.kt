@@ -749,10 +749,23 @@ internal fun projectAmsCuratorExtraRoom(
         room.storefront != curator.storefront ||
         !appleMusicWebCuratorMatches(curator,room.storefront,tag)) return null
     val shared = appleMusicWebCuratorIsSharedForTag(curator,tag)
-    val cards = page.items.filter {
+    val admitted = page.items.filter {
         it.kind == spec.kind && it.storefront == curator.storefront && it.title.isNotBlank() &&
-            (!shared || it.genreNames.any { label -> appleMusicWebGenreNameMatches(label,tag) })
-    }.groupBy { it.scopedId }.values.mapNotNull { group ->
+            (!shared || it.genreNames.any { label -> appleMusicWebGenreNameMatches(label,tag) }) &&
+            (spec.heading != "Em breve" || it.releaseDate?.let { raw ->
+                runCatching { java.time.LocalDate.parse(raw) }.getOrNull()?.isAfter(java.time.LocalDate.now())
+            } == true)
+    }
+    if (spec.kind == AppleMusicWebKind.SONG) {
+        // Preserve each complete source page, not the style-preview limit.
+        val items = admitted.groupBy { it.scopedId }.values.flatMap { rows ->
+            amsStyleSongShelf(rows,curator.storefront,if(shared) tag else null)?.items.orEmpty()
+        }
+        return items.takeIf { it.isNotEmpty() }?.let {
+            HomeShelf(spec.heading,it,catalogRole=amsGenreModuleRole(spec.heading))
+        }
+    }
+    val cards = admitted.groupBy { it.scopedId }.values.mapNotNull { group ->
         val item = group.first()
         if (group.any { it != item }) return@mapNotNull null
         if (spec.kind == AppleMusicWebKind.STATION) {
@@ -3219,7 +3232,8 @@ internal class AppleMusicWebNativeCatalogSession(
                                     "Playlists de artistas" -> 3
                                     else -> 4
                                 } }
-                            for ((room,spec) in extras.take(3)) {
+                            // A cursor-only room has no visible expansion target. Every allowlisted room gets a bounded first page.
+                            for ((room,spec) in extras) {
                                 val result = gateway.roomContents(room,spec.kind,limit=12)
                                 val page = when (result) {
                                     ProviderCallResult.Denied -> return ProviderCallResult.Denied
@@ -3240,10 +3254,6 @@ internal class AppleMusicWebNativeCatalogSession(
                                     pending += AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,it),
                                         curator=curator,tag=tag,resourceKind=spec.kind)
                                 }
-                            }
-                            pending += extras.drop(3).map { (room,spec) ->
-                                AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,null),
-                                    curator=curator,tag=tag,resourceKind=spec.kind)
                             }
                         }
                         val page = AmsEditorialPage(shelves.map { it.withAmsGenreRole() },pending,landing.curator.identity)

@@ -28,8 +28,8 @@ internal const val ARIA_GLOBAL_CATALOG_TILE="aria-index:catalog"
 internal val ariaGlobalCatalogGenre=CanonicalExploreGenre(ARIA_GLOBAL_CATALOG_TAG,"Catálogo completo",rootEligible=false)
 internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","",null,null,ARIA_GLOBAL_CATALOG_TILE)
 private data class PagedGenreKind(val kind:String)
-private val pagedKinds=listOf("tracks","artists","albums","singles_eps","other_releases","related_releases","related_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
-private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles","videos").map(::PagedGenreKind)
+private val pagedKinds=listOf("tracks","artists","albums","singles_eps","related_releases","related_artists","discogs_titles").map(::PagedGenreKind)
+private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
 private data class GenreDisplayGroup(
     val key:String,val title:String,val role:CatalogShelfRole,val roles:Set<CatalogShelfRole>,
     val kinds:Set<String>,val subtitle:String="",
@@ -38,22 +38,24 @@ private fun group(key:String,title:String,role:CatalogShelfRole,kinds:Set<String
     GenreDisplayGroup(key,title,role,setOf(role)+aliases,kinds,subtitle)
 private val genreGroups=listOf(
     group("launch","Lançamentos",CatalogShelfRole.GENRE_RELEASES,emptySet()),
+    group("upcoming","Em breve",CatalogShelfRole.GENRE_COMING_SOON,emptySet()),
     group("artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists"),
         CatalogShelfRole.GENRE_STYLE_ARTISTS,CatalogShelfRole.GENRE_MEMBER_ARTISTS,CatalogShelfRole.GENRE_EMERGING_ARTISTS,
         CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS),
-    group("albums","Álbuns",CatalogShelfRole.GENRE_ALBUMS,setOf("albums"),CatalogShelfRole.GENRE_STYLE_ALBUMS,CatalogShelfRole.GENRE_LIVE_ALBUMS),
+    group("albums","Álbuns",CatalogShelfRole.GENRE_ALBUMS,setOf("albums"),CatalogShelfRole.GENRE_STYLE_ALBUMS),
     group("singles","Singles e EPs",CatalogShelfRole.GENRE_SINGLES_EPS,setOf("singles_eps")),
-    group("essentials","Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,emptySet(),CatalogShelfRole.GENRE_ARTIST_ESSENTIALS),
-    group("playlists","Playlists",CatalogShelfRole.GENRE_PLAYLISTS,emptySet(),CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS),
+    group("essentials","Essenciais",CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,emptySet(),CatalogShelfRole.GENRE_ARTIST_ESSENTIALS,CatalogShelfRole.GENRE_EDITORIAL_ALBUMS),
+    group("playlists","Playlists",CatalogShelfRole.GENRE_PLAYLISTS,emptySet(),CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS,
+        CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_DEEP_PLAYLISTS,
+        CatalogShelfRole.GENRE_SETLISTS,CatalogShelfRole.GENRE_WORLD_PLAYLISTS),
     group("stations","Estações",CatalogShelfRole.GENRE_STATIONS,emptySet()),
     group("tracks","Faixas",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("tracks"),CatalogShelfRole.GENRE_POPULAR_SONGS,
-        CatalogShelfRole.GENRE_COMMUNITY_SONGS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_YEAR_HITS),
+        CatalogShelfRole.GENRE_COMMUNITY_SONGS,CatalogShelfRole.GENRE_FEATURED_SONGS,CatalogShelfRole.GENRE_NEW_SONGS),
     group("discover","Para descobrir",CatalogShelfRole.GENRE_DISCOVERY,setOf("related_releases","related_artists","discogs_titles"),
         CatalogShelfRole.GENRE_MORE,CatalogShelfRole.GENRE_CONTINUATION,CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
         CatalogShelfRole.GENRE_ARTIST_RELEASES,CatalogShelfRole.GENRE_PLAYLIST_SONGS,CatalogShelfRole.GENRE_PLAYLIST_ALBUMS,
         CatalogShelfRole.GENRE_PLAYLIST_RELEASES),
-    group("other","Outros lançamentos",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("other_releases","discogs_releases"),
-        CatalogShelfRole.GENRE_COMING_SOON),
+    group("live","Ao vivo",CatalogShelfRole.GENRE_LIVE_ALBUMS,emptySet()),
 )
 private val globalGroups=listOf(
     group("global-artists","Artistas",CatalogShelfRole.GENRE_FEATURED_ARTISTS,setOf("artists","discogs_artists")),
@@ -61,7 +63,6 @@ private val globalGroups=listOf(
     group("global-recordings","Gravações",CatalogShelfRole.GENRE_STYLE_SONGS,setOf("recordings")),
     group("global-editions","Edições",CatalogShelfRole.GENRE_OTHER_RELEASES,setOf("official_editions","discogs_releases")),
     group("global-title-keys","Faixas em edições",CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,setOf("discogs_titles")),
-    group("global-videos","Vídeos",CatalogShelfRole.GENRE_INDEX_VIDEOS,setOf("videos")),
 )
 private fun marker(g:GenreDisplayGroup)=ARIA_PAGED_MODULE_PREFIX+"group:"+g.key
 private fun isGlobal(modules:List<AriaPagedGenreModule>)=modules.any{it.route.startsWith("catalog/")}
@@ -172,11 +173,13 @@ internal fun ariaExplicitEssentialPlaylist(item:ShelfItem):Boolean{
 }
 private fun sourceShelves(g:GenreDisplayGroup,base:List<HomeShelf>):List<HomeShelf>{
     val ordinary=base.filter{it.catalogRole in g.roles}
-    val playlistRoles=setOf(CatalogShelfRole.GENRE_PLAYLISTS,CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,CatalogShelfRole.GENRE_ARTIST_PLAYLISTS)
+    val playlistRoles=genreGroups.single{it.key=="playlists"}.roles
     return when(g.key){
-        "essentials"->ordinary+base.filter{it.catalogRole in playlistRoles}.mapNotNull{s->
+        "essentials"->ordinary+base.filter{it.catalogRole in playlistRoles - setOf(CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_SETLISTS)}.mapNotNull{s->
             s.copy(items=s.items.filter(::ariaExplicitEssentialPlaylist)).takeIf{it.items.isNotEmpty()}}
-        "playlists"->ordinary.mapNotNull{s->s.copy(items=s.items.filterNot(::ariaExplicitEssentialPlaylist)).takeIf{it.items.isNotEmpty()}}
+        "playlists"->ordinary.mapNotNull{s->
+            val items=if(s.catalogRole in setOf(CatalogShelfRole.GENRE_YEAR_HITS,CatalogShelfRole.GENRE_DECADE_HITS,CatalogShelfRole.GENRE_SETLISTS))s.items else s.items.filterNot(::ariaExplicitEssentialPlaylist)
+            s.copy(items=items).takeIf{it.items.isNotEmpty()}}
         else->ordinary
     }
 }
@@ -233,7 +236,9 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
     // Unknown legacy editorial modules are retained (not silently discarded)
     // after known core sections, and navigation always remains last.
     val known=groups.flatMap{it.roles}.toSet()
-    result+=base.filter{it.catalogRole !in known&&it.catalogRole!=CatalogShelfRole.GENRE_RELATIONS}
+    result+=base.filter{it.catalogRole !in known&&it.catalogRole !in setOf(CatalogShelfRole.GENRE_RELATIONS,
+        CatalogShelfRole.GENRE_OTHER_RELEASES,CatalogShelfRole.GENRE_INDEX_VIDEOS) &&
+        it.title.trim().lowercase(java.util.Locale.ROOT) !in setOf("outros lançamentos","vídeos","clipes")}
         .mapNotNull{old->val cards=old.items.filter{seen.add(cardKey(it))};if(cards.isEmpty())null else old.copy(title=neutralShelfLabel(old.title).ifBlank{"Para descobrir"},subtitle="",items=cards)}
     result+=base.filter{it.catalogRole==CatalogShelfRole.GENRE_RELATIONS}
     return result

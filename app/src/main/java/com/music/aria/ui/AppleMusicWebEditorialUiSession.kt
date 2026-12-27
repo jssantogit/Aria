@@ -193,8 +193,10 @@ internal fun amsGenreWithPlaylistContinuation(
     for ((heading,items) in extras) {
         val valid = items.filter {
             AppleMusicWebNativeRoute.parse(it.browseId)?.storefront == "br" ||
-                (heading in setOf("Músicas do estilo","Músicas das playlists") &&
+                (heading in setOf("Músicas do estilo","Músicas das playlists","Faixas em destaque","Melhores músicas novas") &&
                     amsSongStorefront(it.browseId) == "br" &&
+                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null) ||
+                (heading == "Estações" && it.browseId.orEmpty().startsWith("apple_music_web:br:station:") &&
                     com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null)
         }
         if (valid.isEmpty()) continue

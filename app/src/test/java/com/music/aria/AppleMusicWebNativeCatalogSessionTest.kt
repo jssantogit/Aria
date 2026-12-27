@@ -476,4 +476,23 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertNull(com.music.aria.ui.parseAmsIndexArtistName(json,"wrong"))
         assertTrue(com.music.aria.ui.amsGenrePortraitNominations("thrash metal").contains("Metallica"))
     }
+    @Test fun auditedRoomLabelsAndFutureDatesAreTyped(){
+        val curator=AppleMusicWebCuratorRef("988658197","br","Apple Music K-pop")
+        fun room(title:String)=AppleMusicWebRoomRef("br",null,"456",title,curator.id)
+        assertEquals(AppleMusicWebKind.SONG,amsCuratorExtraShelf(room("Faixas em destaque"))?.kind)
+        assertEquals(AppleMusicWebKind.SONG,amsCuratorExtraShelf(room("Melhores músicas novas"))?.kind)
+        assertEquals(AppleMusicWebKind.PLAYLIST,amsCuratorExtraShelf(room("Set Lists "))?.kind)
+        assertEquals(AppleMusicWebKind.ALBUM,amsCuratorExtraShelf(room("Os 100 melhores álbuns: destaques"))?.kind)
+        assertNull(amsCuratorExtraShelf(room("Vídeos")))
+    }
+    @Test fun typedStationContinuationIsNotLost(){
+        val card=com.music.aria.data.model.ShelfItem("Estação","",null,null,"apple_music_web:br:station:ra.123",
+            appleStoreUrl="https://music.apple.com/br/station/rock/ra.123")
+        val rejected=card.copy(browseId="apple_music_web:us:station:ra.123")
+        val paging=AmsEditorialPaging(additionalByHeading=mapOf("Estações" to listOf(card,rejected)))
+        val shelf=amsGenreWithPlaylistContinuation(emptyList(),paging).single()
+        assertEquals(CatalogShelfRole.GENRE_STATIONS,shelf.catalogRole)
+        assertEquals(listOf(card),shelf.items)
+    }
+
 }

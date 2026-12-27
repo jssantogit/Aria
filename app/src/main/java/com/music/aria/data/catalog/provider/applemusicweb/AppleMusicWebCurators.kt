@@ -226,6 +226,12 @@ internal data class AmsCuratorExtraShelf(val heading: String, val kind: AppleMus
 internal fun amsCuratorExtraShelf(room: AppleMusicWebRoomRef): AmsCuratorExtraShelf? {
     if (room.curatorId == null || room.genreId != null) return null
     return when (curatorFold(room.title)) {
+        "faixas em destaque", "featured songs" -> AmsCuratorExtraShelf("Faixas em destaque", AppleMusicWebKind.SONG)
+        "melhores musicas novas", "best new songs" -> AmsCuratorExtraShelf("Melhores músicas novas", AppleMusicWebKind.SONG)
+        "os 100 melhores albuns destaques", "100 best albums highlights" -> AmsCuratorExtraShelf("Álbuns em destaque", AppleMusicWebKind.ALBUM)
+        "se aprofunde mais", "deep cuts" -> AmsCuratorExtraShelf("Se aprofunde mais", AppleMusicWebKind.PLAYLIST)
+        "set lists", "setlists" -> AmsCuratorExtraShelf("Setlists", AppleMusicWebKind.PLAYLIST)
+        "rock do mundo", "rock around the world" -> AmsCuratorExtraShelf("Rock do mundo", AppleMusicWebKind.PLAYLIST)
         "albuns essenciais", "essential albums" -> AmsCuratorExtraShelf("Álbuns essenciais", AppleMusicWebKind.ALBUM)
         "artistas que amamos", "artists we love" -> AmsCuratorExtraShelf("Artistas que amamos", AppleMusicWebKind.ARTIST)
         "playlists de artistas", "essenciais de artistas", "artist playlists", "artist essentials" -> AmsCuratorExtraShelf("Playlists de artistas", AppleMusicWebKind.PLAYLIST)
