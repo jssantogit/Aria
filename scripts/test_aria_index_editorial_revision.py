@@ -133,6 +133,30 @@ class EditorialRevisionTest(unittest.TestCase):
         self.assertEqual([r["identity"] for r in rows],[r["identity"] for r in out])
         db.close()
 
+    def test_caa_front_nomination_binds_exact_recording_uuid_and_credit_only(self):
+        db=sqlite3.connect(":memory:")
+        for name in ("base","hints","caahints"):db.execute("ATTACH DATABASE ':memory:' AS "+name)
+        db.executescript("""
+            CREATE TABLE base.disc_recording(id INTEGER,mbid BLOB);
+            CREATE TABLE hints.recording_hint(recording INTEGER,isrc TEXT);
+            CREATE TABLE caahints.recording_hint(recording_mbid BLOB,edition_id INTEGER);
+            CREATE TABLE caahints.edition_hint(edition_id INTEGER,edition_mbid BLOB,credit TEXT);
+        """)
+        for i in (11,12):
+            db.execute("INSERT INTO base.disc_recording VALUES(?,?)",(i,UUID(int=i).bytes))
+            db.execute("INSERT INTO caahints.recording_hint VALUES(?,?)",(UUID(int=i).bytes,3))
+        db.execute("INSERT INTO caahints.edition_hint VALUES(?,?,?)",(3,UUID(int=33).bytes,"Artist"))
+        rows=[dict(identity=dict(namespace="musicbrainz_recording",id=str(UUID(int=i))),title="Track",credit=credit)
+            for i,credit in ((11,"Artist"),(12,"Other"),(13,"Artist"))]
+        stats={};out=list(annotate_artwork_hints(db,rows,stats,caa_front_hints=True))
+        h=out[0]["artwork_identity_hint"]["recording_caa"]
+        self.assertEqual(h["recording_id"],rows[0]["identity"]["id"])
+        self.assertEqual(h["edition_id"],str(UUID(int=33)))
+        self.assertEqual(h["evidence"],"official_recording_occurrence_caa_front_type_candidate")
+        self.assertTrue(all("artwork_identity_hint" not in r for r in out[1:]))
+        self.assertEqual(stats,dict(examined=3,hinted=1,recording_caa=1))
+        db.close()
+
     def test_discogs_reissue_route_is_native_and_requires_explicit_form(self):
         db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row
         for name in ("base","bank","dcctx","dcformat"):db.execute("ATTACH DATABASE ':memory:' AS "+name)

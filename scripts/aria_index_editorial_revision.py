@@ -5,7 +5,7 @@ Keep the original routes and counts, reorder artists/tracks without changing
 their identities, and add new release routes from exact UUID and source types.
 The format snapshot is separately authenticated; numeric IDs never cross it.
 """
-import argparse,datetime as dt,itertools,json,sqlite3,tempfile
+import argparse,datetime as dt,itertools,json,sqlite3,tempfile,unicodedata
 from pathlib import Path
 from uuid import UUID
 from aria_source_index import digest,read,require
@@ -218,7 +218,29 @@ def attach_recording_album_hints(db,m,full_sha,stage,pin):
     return dict(artifact=pin["artifact"],database_sha256=pin["database_sha256"],manifest_sha256=pin["manifest_sha256"],
                 policy=manifest["policy"],counts=manifest["counts"])
 
-def annotate_artwork_hints(db,rows,stats,recording_album_hints=False):
+def attach_caa_front_hints(db,m,full_sha,stage,pin):
+    archive=stage/"caa-hints.zip";download(pin["artifact"],archive)
+    folder=stage/"caa-hints";extract_exact(archive,folder,{"caa-front-hints.sqlite","manifest.json"});archive.unlink()
+    path=folder/"caa-front-hints.sqlite";manifest=read(folder/"manifest.json")
+    edition=m["components"]["editions"]
+    require(manifest["scope"]=="caa_front_typed_official_recording_edition_candidates_not_approved_or_images"
+        and manifest["license"]=="CC BY-NC-SA 3.0"
+        and manifest["snapshot"]==edition["edition_snapshot"] and manifest["core_sha256"]==edition["core_sha256"]
+        and manifest["caa_dump_sha256"]==pin["caa_dump_sha256"]
+        and manifest["generation"]==m["generation"] and manifest["full_proof_sha256"]==full_sha
+        and manifest["source_components"]=={"editions":edition}
+        and digest(path)==pin["database_sha256"]==manifest["database_sha256"]
+        and digest(folder/"manifest.json")==pin["manifest_sha256"],"CAA hint lineage")
+    db.execute("ATTACH DATABASE ? AS caahints",(path.resolve().as_uri()+"?mode=ro&immutable=1",))
+    for table,key in (("recording_hint","recording_hints"),("edition_hint","edition_hints")):
+        require(db.execute("SELECT count(*) FROM caahints."+table).fetchone()[0]==manifest["counts"][key],"CAA hint count")
+    return dict(artifact=pin["artifact"],database_sha256=pin["database_sha256"],manifest_sha256=pin["manifest_sha256"],
+                caa_dump_sha256=pin["caa_dump_sha256"],license=manifest["license"],attribution=manifest["attribution"],counts=manifest["counts"])
+
+def hint_credit(value):
+    return " ".join(unicodedata.normalize("NFKC",str(value or "")).casefold().split())
+
+def annotate_artwork_hints(db,rows,stats,recording_album_hints=False,caa_front_hints=False):
     # The numeric hints come from the same authenticated base/plan lineage.
     # Every outward subject is mapped from the exact UUID in the base. No artist,
     # release group or edition may inherit another entity's identity.
@@ -230,7 +252,7 @@ def annotate_artwork_hints(db,rows,stats,recording_album_hints=False):
         group_ids={UUID(r["identity"]["id"] if r["identity"]["namespace"]=="musicbrainz_release_group" else r["group_mbid"]).bytes
                    for r in batch if r["identity"]["namespace"]=="musicbrainz_release_group" or
                     (r["identity"]["namespace"]=="musicbrainz_release" and r.get("group_mbid"))}
-        track_hints={};group_hints={};track_albums={}
+        track_hints={};group_hints={};track_albums={};track_caa={}
         if rec_ids:
             args=tuple(sorted(rec_ids))
             for mbid,isrc in db.execute("SELECT b.mbid,h.isrc FROM base.disc_recording b JOIN hints.recording_hint h ON h.recording=b.id WHERE b.mbid IN ("+",".join("?" for _ in args)+") ORDER BY b.mbid,h.isrc",args):
@@ -244,6 +266,13 @@ def annotate_artwork_hints(db,rows,stats,recording_album_hints=False):
                     if title and credit and len(title)<=512 and len(credit)<=512:
                         track_albums[bytes(mbid)]=dict(recording_id=str(UUID(bytes=mbid)),edition_id=str(UUID(bytes=edition)),
                             gtin=gtin,title=title,credit=credit,evidence="official_track_in_unique_gtin_edition_same_credit")
+            if caa_front_hints:
+                for mbid,edition,credit in db.execute("""SELECT h.recording_mbid,e.edition_mbid,e.credit
+                    FROM caahints.recording_hint h JOIN caahints.edition_hint e ON e.edition_id=h.edition_id
+                    WHERE h.recording_mbid IN ("""+",".join("?" for _ in args)+") ORDER BY h.recording_mbid",args):
+                    if credit and len(credit)<=512:
+                        track_caa[bytes(mbid)]=dict(recording_id=str(UUID(bytes=mbid)),edition_id=str(UUID(bytes=edition)),
+                            credit=credit,evidence="official_recording_occurrence_caa_front_type_candidate")
         if group_ids:
             args=tuple(sorted(group_ids))
             for mbid,gtin,edition,title,credit,barcode in db.execute("""SELECT b.mbid,h.gtin,h.edition_mbid,h.title,c.name,h.barcode_raw
@@ -263,7 +292,10 @@ def annotate_artwork_hints(db,rows,stats,recording_album_hints=False):
             if ns=="musicbrainz_recording" and key in track_albums:
                 hint["recording_album"]=track_albums[key]
                 stats["recording_album"]=stats.get("recording_album",0)+1
-            if "isrcs" in hint or "editions" in hint or "recording_album" in hint:
+            if ns=="musicbrainz_recording" and key in track_caa and hint_credit(r.get("credit"))==hint_credit(track_caa[key]["credit"]):
+                hint["recording_caa"]=track_caa[key]
+                stats["recording_caa"]=stats.get("recording_caa",0)+1
+            if "isrcs" in hint or "editions" in hint or "recording_album" in hint or "recording_caa" in hint:
                 stats["hinted"]=stats.get("hinted",0)+1
                 yield dict(r,artwork_identity_hint=hint)
             else:yield r
@@ -274,7 +306,7 @@ def sample_iter(rows,route,samples):
         part=list(itertools.islice(it,100));return dict(rows=part,next=True if len(part)==100 else None)
     return sampled(fetch,route,samples)
 
-def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False,recording_album_hints=False,home_history=False):
+def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False,recording_album_hints=False,home_history=False,caa_front_hints=False):
     require(family=="genre","genre only")
     for item in routes(db):
         rid=item["id"];prefix="genre/"+route_segment(rid)+"/"
@@ -290,12 +322,12 @@ def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_for
                 rows=merged_rows(db,m,rid,sec)
                 if sec in ("artists","tracks"):rows=ordered_rows(rows,work)
                 if hint_counts is not None and sec in ("tracks","related_releases","related_artists"):
-                    rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints)
+                    rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints,caa_front_hints)
                 yield prefix+sec,sample_iter(rows,prefix+sec,samples)
             for sec in NEW:
                 rows=(json.loads(x[0]) for x in spool.execute("SELECT payload FROM form WHERE kind=? ORDER BY id",(sec,)))
                 rows=ordered_rows(rows,work,launch=sec=="launches",as_of=as_of)
-                if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints)
+                if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}),recording_album_hints,caa_front_hints)
                 yield prefix+sec,sample_iter(rows,prefix+sec,samples)
             if native_formats:
                 for sec in DC_FORMS:yield prefix+sec,sample_iter(discogs_native_typed_rows(db,m,rid,sec),prefix+sec,samples)
@@ -331,11 +363,15 @@ def main():
             if recording_album_hints:
                 require(hint_counts is not None,"recording album hints require base artwork hints")
                 receipt["recording_album_hints"]=attach_recording_album_hints(db,m,full_sha,stage,pins["recording_album_hints"])
+            caa_front_hints=bool(pins.get("caa_front_hints"))
+            if caa_front_hints:
+                require(hint_counts is not None,"CAA hints require base artwork hints")
+                receipt["caa_front_hints"]=attach_caa_front_hints(db,m,full_sha,stage,pins["caa_front_hints"])
             home_history=pins.get("home_history") is True
             if home_history:receipt["home_history"]=prepare_home_history(db,as_of)
             print("ARIA_EDITORIAL_REVISION "+json.dumps(receipt,sort_keys=True),flush=True)
             project(db,m,full_sha,"genre",a.output,
                 expected_fn=lambda db,family:editorial_expected(db,family,as_of,native_formats,home_history),
-                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats,recording_album_hints,home_history),revision=receipt)
+                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats,recording_album_hints,home_history,caa_front_hints),revision=receipt)
         finally:db.close()
 if __name__=="__main__":main()
