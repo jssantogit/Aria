@@ -1,0 +1,43 @@
+name: Aria Index — verify exact release format artifact
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['scripts/aria_index_format_readback_pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify pinned zip manifest database and declared evidence
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          import json,tempfile,sqlite3
+          from pathlib import Path
+          from aria_index_restore import download,extract_exact
+          from aria_source_index import read,digest,require
+          pin=read(Path("scripts/aria_index_format_readback_pin.json"))
+          with tempfile.TemporaryDirectory() as td:
+              stage=Path(td);archive=stage/"format.zip";folder=stage/"format"
+              download(pin["artifact"],archive)
+              extract_exact(archive,folder,{"release-format-evidence.sqlite","manifest.json","SHA256SUMS"})
+              db=folder/"release-format-evidence.sqlite";manifest=folder/"manifest.json";m=read(manifest)
+              sha=digest(db);mh=digest(manifest)
+              require(m["scope"]=="explicit_release_format_metadata_not_genre_assignments" and m["snapshot"]==pin["snapshot"] and m["database_sha256"]==sha,"manifest/source mismatch")
+              expected={"release-format-evidence.sqlite":sha,"manifest.json":mh}
+              got={name:checksum for checksum,name in (line.split(None,1) for line in (folder/"SHA256SUMS").read_text().splitlines())}
+              require(got==expected,"artifact per-file checksum mismatch")
+              with sqlite3.connect(db.resolve().as_uri()+"?mode=ro&immutable=1",uri=True) as sql:
+                  require(sql.execute("PRAGMA quick_check").fetchone()[0]=="ok","database integrity")
+                  require(sql.execute("SELECT count(*) FROM group_identity").fetchone()[0]==m["counts"]["group_identities"],"group count mismatch")
+                  require(dict(sql.execute("SELECT t.label,count(*) FROM group_type j JOIN type t ON t.id=j.type_id GROUP BY t.label"))==m["counts"]["forms"],"form counts mismatch")
+              print("ARIA_FORMAT_PIN "+json.dumps(dict(snapshot=m["snapshot"],core_sha256=m["core_sha256"],database_sha256=sha,manifest_sha256=mh,artifact=pin["artifact"],counts=m["counts"]),sort_keys=True))
+          PY

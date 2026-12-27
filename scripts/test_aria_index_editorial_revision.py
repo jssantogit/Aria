@@ -21,7 +21,10 @@ class EditorialRevisionTest(unittest.TestCase):
         db.execute("INSERT INTO formats.relationship_type VALUES(1,'reissue','reissue of','reissued as')")
         db.execute("INSERT INTO formats.typed_edition_relations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           ("reissue","reissue of","reissued as",keys[4],keys[5],keys[0],keys[0],"Official","Official","Exact edition","Original"))
-        prepare_formats(db,dict(name="reissue",forward="reissue of",reverse="reissued as",target="entity0"))
+        db.execute("INSERT INTO formats.typed_edition_relations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          ("reissue","reissue of","reissued as",keys[6],keys[5],keys[0],keys[0],"Official","Bootleg","Unsupported","Original"))
+        proof=prepare_formats(db,dict(name="reissue",forward="reissue of",reverse="reissued as",target="entity0"))
+        self.assertEqual(proof["reissue_editions"],1)
         def row(i,primary="Album",day=10):
             return dict(identity=dict(namespace="musicbrainz_release_group",id=str(UUID(bytes=keys[i]))),
                 primary_type=primary,title="same title",first_year=2026,first_month=12,first_day=day)

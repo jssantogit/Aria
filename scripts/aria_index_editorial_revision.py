@@ -64,7 +64,7 @@ def prepare_formats(db,reissue_contract=None):
             db.execute(f"""INSERT OR IGNORE INTO editorial_reissue
                 SELECT {target}_group_mbid,{target}_mbid,{target}_title FROM formats.typed_edition_relations
                 WHERE name=? AND forward_phrase=? AND reverse_phrase=?
-                  AND entity0_group_mbid=entity1_group_mbid AND lower({target}_status)='official'
+                  AND entity0_group_mbid=entity1_group_mbid AND lower(entity0_status)='official' AND lower(entity1_status)='official'
                   AND entity0_mbid<>entity1_mbid""",(name,forward,reverse))
         db.commit()
         return dict(secondary_groups=db.execute("SELECT count(*) FROM editorial_form_mask WHERE mask>0").fetchone()[0],
@@ -307,6 +307,8 @@ def main():
         stage=Path(td);db,m,full_sha=selected(stage,"genre",read(here/"aria_index_full_package_pins.json"),read(here/"aria_index_restore_proof_pins.json"))
         try:
             receipt=attach_induction(db,m,full_sha,stage);receipt.update(attach_supplement(db,m,full_sha,stage,read(here/"aria_index_genre_supplement_pins.json")))
+            require(pins["snapshot"]==m["components"]["editions"]["edition_snapshot"] and
+                    pins["core_sha256"]==m["components"]["editions"]["core_sha256"],"format/official-editions source snapshot")
             receipt["merge_counts"]=prepare(db);receipt["format_evidence"]=attach_formats(db,stage,pins)
             receipt["typed_policy"]=prepare_formats(db,pins.get("reissue_contract"))
             receipt["editorial_policy"]=POLICY;receipt["editorial_as_of"]=a.as_of
