@@ -35,7 +35,6 @@ class AriaUnusedAmsEditorialLiveStudyTest {
             for(room in rooms){
                 val title=room.title.trim().lowercase()
                 val kinds=when(title){
-                    "vídeos","videos","music videos" -> listOf(AppleMusicWebKind.MUSIC_VIDEO)
                     "faixas em destaque","melhores músicas novas","músicas que amamos" -> listOf(AppleMusicWebKind.SONG)
                     "em breve" -> listOf(AppleMusicWebKind.ALBUM)
                     "sucessos por ano","sucessos por década","set lists","setlists","playlists de artistas","se aprofunde mais","rock do mundo","na curadoria" -> listOf(AppleMusicWebKind.PLAYLIST)
