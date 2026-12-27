@@ -1,6 +1,6 @@
 import datetime as dt,sqlite3,unittest
 from uuid import UUID
-from aria_index_editorial_revision import prepare_formats,typed_rows,editorial_expected,NEW,annotate_artwork_hints
+from aria_index_editorial_revision import prepare_formats,typed_rows,editorial_expected,NEW,annotate_artwork_hints,discogs_native_expected,discogs_native_typed_rows
 from aria_index_static_v2 import route_segment
 from unittest.mock import patch
 class EditorialRevisionTest(unittest.TestCase):
@@ -100,4 +100,27 @@ class EditorialRevisionTest(unittest.TestCase):
         self.assertEqual(result[3]["artwork_identity_hint"]["id"],str(UUID(int=31)))
         self.assertNotIn("artwork_identity_hint",result[4])
         self.assertEqual([r["identity"] for r in rows],[r["identity"] for r in result])
+        db.close()
+
+    def test_discogs_reissue_route_is_native_and_requires_explicit_form(self):
+        db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row
+        for name in ("base","bank","dcctx","dcformat"):db.execute("ATTACH DATABASE ':memory:' AS "+name)
+        db.executescript("""
+            CREATE TABLE bank.route(id TEXT,title TEXT,state TEXT,kind TEXT);
+            INSERT INTO bank.route VALUES('metal','Metal','active','genre');
+            CREATE TABLE base.dc_release(id INTEGER,title TEXT,released TEXT,artist_ids TEXT,genres TEXT,styles TEXT);
+            INSERT INTO base.dc_release VALUES(1,'Official edition','2024','[7]','["Rock"]','["Heavy Metal"]'),(2,'Remastered','2025','[7]','["Rock"]','["Heavy Metal"]');
+            CREATE TABLE dcctx.dc_route_release(route TEXT,release_id INTEGER,style_labels TEXT,genre_labels TEXT);
+            INSERT INTO dcctx.dc_route_release VALUES('metal',1,'Heavy Metal','Rock'),('metal',2,'Heavy Metal','Rock');
+            CREATE TABLE dcformat.release_format(release_id INTEGER,form TEXT);
+            INSERT INTO dcformat.release_format VALUES(1,'reissue'),(1,'compilation'),(2,'remastered');
+        """)
+        expected=discogs_native_expected(db,{})
+        self.assertEqual(expected["genre/"+route_segment("metal")+"/discogs_reissues"],1)
+        rows=list(discogs_native_typed_rows(db,dict(generation="g",components={"dcctx":{}}),"metal","discogs_reissues"))
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["identity"],{"namespace":"discogs_release","id":"1"})
+        self.assertEqual(rows[0]["editorial_form"],"discogs_reissues")
+        self.assertEqual(rows[0]["format_evidence"],"discogs_explicit_format_description")
+        self.assertEqual(list(discogs_native_typed_rows(db,dict(generation="g",components={"dcctx":{}}),"metal","discogs_remixes")),[])
         db.close()

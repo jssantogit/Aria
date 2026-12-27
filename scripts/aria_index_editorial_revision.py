@@ -12,7 +12,7 @@ from aria_source_index import digest,read,require
 from aria_index_restore import download,extract_exact
 from aria_index_static_projection import selected,project,sampled
 from aria_index_genre_supplement_revision import attach_induction,attach_supplement,prepare,merged_rows,merged_expected,old_guards,extra_guard
-from aria_index_query_bank import QUERIES,FORMS,routes
+from aria_index_query_bank import QUERIES,FORMS,routes,page
 from aria_index_static_v2 import route_segment
 from aria_index_editorial_order import ordered_rows,release_shelves,is_launch
 
@@ -20,6 +20,9 @@ POLICY="aria_genre_editorial_v1"
 NEW=("launches","editorial_albums","editorial_singles_eps","compilations","live","remixes","reissues")
 GROUP_MAP={"albums":"editorial_albums","singles_eps":"editorial_singles_eps","compilations":"compilations","live":"live","remixes":"remixes"}
 MASK={"compilation":1,"live":2,"remix":4}
+DC_FORMS={"discogs_compilations":"compilation","discogs_live":"live","discogs_remixes":"remix","discogs_reissues":"reissue"}
+DC_SCOPE="discogs_native_explicit_format_evidence_not_cross_source_identity"
+DC_CSV_SHA="c2ddf507f57e4147445f6de864421260b61857b87509fe09998757309b1c8c11"
 
 def attach_formats(db,stage,pins):
     archive=stage/"formats.zip";download(pins["artifact"],archive)
@@ -111,7 +114,7 @@ def membership_sql():
         UNION ALL SELECT i.route,i.release_group FROM induction.induced_group i WHERE """+old_guards()["groups"]+"""
         UNION ALL SELECT s.route,s.entity FROM supp.supp_group s WHERE """+extra_guard("groups")
 
-def editorial_expected(db,family,as_of):
+def editorial_expected(db,family,as_of,native_formats=False):
     # Independent aggregate query, not counting the streaming output.
     out=merged_expected(db,family)
     for item in routes(db):
@@ -138,6 +141,47 @@ def editorial_expected(db,family,as_of):
     for route,n in db.execute(cte+"""SELECT x.route,count(*) FROM member x
         JOIN base.disc_group g ON g.id=x.entity JOIN editorial_reissue e ON e.group_mbid=g.mbid GROUP BY x.route"""):
         out["genre/"+route_segment(route)+"/reissues"]=n
+    return discogs_native_expected(db,out) if native_formats else out
+
+def attach_discogs_formats(db,stage,pin):
+    archive=stage/"discogs-formats.zip";download(pin["artifact"],archive)
+    folder=stage/"discogs-formats";extract_exact(archive,folder,{"discogs-formats.sqlite","manifest.json"});archive.unlink()
+    path=folder/"discogs-formats.sqlite";manifest=read(folder/"manifest.json")
+    require(manifest["scope"]==DC_SCOPE and manifest["csv_sha256"]==DC_CSV_SHA==pin["csv_sha256"]
+        and manifest["csv_bytes"]==33024619121 and manifest["counts"]["release_rows"]==19658112
+        and digest(path)==pin["database_sha256"]==manifest["database_sha256"]
+        and digest(folder/"manifest.json")==pin["manifest_sha256"],"Discogs native format lineage")
+    db.execute("ATTACH DATABASE ? AS dcformat",(path.resolve().as_uri()+"?mode=ro&immutable=1",))
+    observed=dict(db.execute("SELECT form,count(*) FROM dcformat.release_format GROUP BY form"))
+    require(observed==manifest["counts"]["forms"],"Discogs type counts")
+    require(db.execute("""SELECT count(*) FROM dcformat.master_evidence f LEFT JOIN base.dc_release r ON r.id=f.release_id
+        WHERE r.id IS NULL OR r.master_id IS NOT f.master_id OR r.main_release!=f.main_release""").fetchone()[0]==0,"Discogs source release/master mismatch")
+    return dict(artifact=pin["artifact"],database_sha256=pin["database_sha256"],manifest_sha256=pin["manifest_sha256"],
+                csv_sha256=DC_CSV_SHA,counts=manifest["counts"])
+
+def discogs_native_typed_rows(db,m,route,section):
+    form=DC_FORMS[section];queries=dict(QUERIES)
+    template=queries["discogs_releases"]
+    target="ORDER BY x.release_id LIMIT ?"
+    require(template.count(target)==1,"native release query contract")
+    queries["discogs_releases"]=template.replace(target,"AND EXISTS(SELECT 1 FROM dcformat.release_format f WHERE f.release_id=x.release_id AND f.form='"+form+"') "+target)
+    cursor=None
+    while True:
+        result=page(db,m,route,"discogs_releases",100,cursor,queries=queries)
+        for row in result["rows"]:
+            require(row["identity"]["namespace"]=="discogs_release","native edition identity")
+            yield dict(row,editorial_form=section,format_evidence="discogs_explicit_format_description")
+        cursor=result["next"]
+        if cursor is None:break
+
+def discogs_native_expected(db,out):
+    for item in routes(db):
+        for sec in DC_FORMS:out["genre/"+route_segment(item["id"])+"/"+sec]=0
+    mapping={v:k for k,v in DC_FORMS.items()}
+    for route,form,n in db.execute("""SELECT x.route,f.form,count(*) FROM dcctx.dc_route_release x
+        JOIN dcformat.release_format f ON f.release_id=x.release_id WHERE f.form IN ('compilation','live','remix','reissue')
+        GROUP BY x.route,f.form"""):
+        out["genre/"+route_segment(route)+"/"+mapping[form]]=n
     return out
 
 def attach_artwork_hints(db,m,full_sha,stage,pin):
@@ -199,7 +243,7 @@ def sample_iter(rows,route,samples):
         part=list(itertools.islice(it,100));return dict(rows=part,next=True if len(part)==100 else None)
     return sampled(fetch,route,samples)
 
-def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None):
+def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None,native_formats=False):
     require(family=="genre","genre only")
     for item in routes(db):
         rid=item["id"];prefix="genre/"+route_segment(rid)+"/"
@@ -222,7 +266,9 @@ def editorial_sources(db,m,family,samples,work,as_of,hint_counts=None):
                 rows=ordered_rows(rows,work,launch=sec=="launches",as_of=as_of)
                 if hint_counts is not None:rows=annotate_artwork_hints(db,rows,hint_counts.setdefault(sec,{}))
                 yield prefix+sec,sample_iter(rows,prefix+sec,samples)
-            print("ARIA_EDITORIAL_ROUTE "+json.dumps({"route":rid,"counts":{sec:samples[prefix+sec]["count"] for sec in NEW}},sort_keys=True),flush=True)
+            if native_formats:
+                for sec in DC_FORMS:yield prefix+sec,sample_iter(discogs_native_typed_rows(db,m,rid,sec),prefix+sec,samples)
+            print("ARIA_EDITORIAL_ROUTE "+json.dumps({"route":rid,"counts":{sec:samples[prefix+sec]["count"] for sec in NEW+tuple(DC_FORMS if native_formats else ())}},sort_keys=True),flush=True)
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--work",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
@@ -236,13 +282,15 @@ def main():
             receipt["merge_counts"]=prepare(db);receipt["format_evidence"]=attach_formats(db,stage,pins)
             receipt["typed_policy"]=prepare_formats(db,pins.get("reissue_contract"))
             receipt["editorial_policy"]=POLICY;receipt["editorial_as_of"]=a.as_of
+            native_formats=bool(pins.get("discogs_formats"))
+            if native_formats:receipt["discogs_formats"]=attach_discogs_formats(db,stage,pins["discogs_formats"]);receipt["discogs_format_policy"]="discogs_native_explicit_v1"
             hint_counts=None
             if pins.get("artwork_hints"):
                 receipt["artwork_hints"]=attach_artwork_hints(db,m,full_sha,stage,pins["artwork_hints"])
                 hint_counts={};receipt["artwork_hint_counts"]=hint_counts
             print("ARIA_EDITORIAL_REVISION "+json.dumps(receipt,sort_keys=True),flush=True)
             project(db,m,full_sha,"genre",a.output,
-                expected_fn=lambda db,family:editorial_expected(db,family,as_of),
-                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts),revision=receipt)
+                expected_fn=lambda db,family:editorial_expected(db,family,as_of,native_formats),
+                sources_fn=lambda db,m,family,samples:editorial_sources(db,m,family,samples,stage,as_of,hint_counts,native_formats),revision=receipt)
         finally:db.close()
 if __name__=="__main__":main()
