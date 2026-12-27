@@ -1,0 +1,16 @@
+name: Aria Index — independent editorial ordering contracts
+on:
+  push:
+    branches: [study/aria-editorial-organizer-20261227]
+    paths: ['.github/workflows/aria-index-editorial-order-contracts.yml','scripts/aria_index_editorial_order.py','scripts/test_aria_index_editorial_order.py']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_aria_index_editorial_order.py -v
