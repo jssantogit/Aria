@@ -1,0 +1,36 @@
+name: Spotify Kotlin discovery
+on:
+  push:
+    branches: ['feature/spotify-kotlin-discovery-20261227']
+permissions:
+  contents: read
+concurrency:
+  group: spotify-discovery-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile Android and test Spotify contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*Spotify*'
+      - name: Count executed tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          tests = [t for p in Path('app/build/test-results/testDevDebugUnitTest').glob('TEST-*.xml') for t in ET.parse(p).iter('testcase') if t.find('skipped') is None]
+          print(len(tests), 'tests')
+          assert any('SpotifyDiscovery' in t.get('classname') for t in tests)
+          PY
