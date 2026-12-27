@@ -2714,7 +2714,8 @@ private fun AriaApp(
      */
     val onShelfLongPress: (ShelfItem) -> Unit = { item ->
         val song = shelfSong(item)
-        if (song != null) openSongMenu(song) else onBrowseLongPress(item)
+        if(item.browseId.orEmpty().matches(Regex("apple_music_web:[a-z]{2}:station:ra\\..+"))) Unit
+        else if (song != null) openSongMenu(song) else onBrowseLongPress(item)
     }
 
     /**
@@ -3169,15 +3170,21 @@ private fun AriaApp(
         }
         if (item.browseId?.startsWith("apple_music_web:") == true) {
             if (item.browseId.orEmpty().contains(":station:")) {
-                val tag = activeGenrePagingTag ?: return@click
+                val tag = activeGenrePagingTag
                 val gate = ProviderRuntime.gateOrNull() ?: return@click
                 val ticket = gate.open(com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY,
                     com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB) ?: return@click
-                if (selectedTab == TAB_EXPLORE && latestCatalogGenreTag.value == tag &&
+                val homeStation=selectedTab==TAB_HOME&&canonicalHomeEditorialSelection.admittedProvider==
+                    com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB&&
+                    (canonicalHomeState as? UiState.Success)?.data.orEmpty().any{shelf->
+                        shelf.catalogRole==com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS&&item in shelf.items
+                    }&&viewModel.appleMusicWebEditorialUi.containsCard(null,item)
+                val genreStation=selectedTab==TAB_EXPLORE&&tag!=null&&latestCatalogGenreTag.value==tag&&
                     (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { shelf ->
                         shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STATIONS && item in shelf.items
                     } && (viewModel.appleMusicWebEditorialUi.containsCard(tag,item) ||
-                        viewModel.appleMusicWebEditorialUi.containsSourceCard(tag,item)) && gate.accept(ticket)) {
+                        viewModel.appleMusicWebEditorialUi.containsSourceCard(tag,item))
+                if ((homeStation||genreStation)&&gate.accept(ticket)) {
                     // Metadata-only station click opens its verified public page;
                     // never turn a radio identifier into a local playback track.
                     com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->

@@ -24,6 +24,9 @@ internal enum class AppleMusicWebHomeShelf(val labels: Set<String>, val kind: Ap
     CITY_CHARTS(setOf("City Charts", "As mais tocadas por cidade"), AppleMusicWebKind.PLAYLIST),
     ON_TOUR(setOf("On Tour", "Agora em turnê"), AppleMusicWebKind.PLAYLIST),
     COMING_SOON(setOf("Coming Soon", "Em breve"), AppleMusicWebKind.ALBUM),
+    DJ_MIXES(setOf("Latest DJ Mixes","New DJ Mixes","DJ mixes mais recentes"),AppleMusicWebKind.ALBUM),
+    RADIO_LIVE(setOf("Listen to Live Radio Now","Listen to Live Radio","Ouça rádio ao vivo agora"),AppleMusicWebKind.STATION),
+    RADIO_CATALOG(setOf("New Radio Episodes","Novos episódios de rádio"),AppleMusicWebKind.STATION),
 }
 
 internal fun resolveAppleMusicWebHomeRoom(

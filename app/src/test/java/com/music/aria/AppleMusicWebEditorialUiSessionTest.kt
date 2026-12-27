@@ -256,6 +256,43 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.state.value.paging[null]!!.hasMore)
     }
 
+    @Test fun homeRadioUsesVerifiedStationUrlsAndMergesBothRoomsWithoutEpisodeClaim(){
+        val live=room.copy(id="321",title="Ouça rádio ao vivo agora")
+        val catalog=room.copy(id="654",title="Novos episódios de rádio")
+        fun station(i:Int)=AppleMusicWebItem("ra.$i",AppleMusicWebKind.STATION,"br","Rádio $i",
+            storeUrl="https://music.apple.com/br/station/radio/ra.$i")
+        fun project(ref:AppleMusicWebRoomRef,kind:AppleMusicWebHomeShelf,rows:List<AppleMusicWebItem>)=
+            projectAppleMusicWebHomeRoom(ref,AppleMusicWebRoomPage(ref,kind.kind,rows,rows.size,0,0,null),"br",kind)!!
+        val first=project(live,AppleMusicWebHomeShelf.RADIO_LIVE,(101..106).map(::station)+station(555).copy(storeUrl="https://example.com/not-station"))
+        assertEquals(6,first.items.size)
+        assertEquals("Estações de rádio",first.title)
+        assertEquals(CatalogShelfRole.HOME_STATIONS,first.catalogRole)
+        assertTrue(first.items.none{it.videoId!=null||it.hasAudioPreview})
+        val second=project(catalog,AppleMusicWebHomeShelf.RADIO_CATALOG,(104..110).map(::station))
+        val combined=amsHomeOptionalProjection(amsHomeOptionalProjection(emptyList(),first),second)
+        assertEquals(1,combined.size)
+        assertEquals(10,combined.single().items.size)
+        assertEquals("Estações de rádio",combined.single().title)
+        val later=station(111)
+        val page=project(catalog,AppleMusicWebHomeShelf.RADIO_CATALOG,listOf(later))
+        val display=amsHomeWithTrendingContinuation(combined,AmsEditorialPaging(additionalByHeading=mapOf(page.title to page.items)))
+        assertEquals(11,display.single().items.size)
+        assertFalse(amsHomeContinuationCardAdmitted(first.title,first.catalogRole,first.items.first().copy(appleStoreUrl=null)))
+    }
+
+    @Test fun optionalDjMixesNeedDistinctAudioAlbumEvidence(){
+        val ref=room.copy(title="DJ mixes mais recentes")
+        val kind=AppleMusicWebHomeShelf.DJ_MIXES
+        val rows=(1..7).map{album.copy(id=it.toString(),title="Mix $it")}
+        val candidate=projectAppleMusicWebHomeRoom(ref,roomPage(ref,rows),"br",kind)!!
+        assertEquals(CatalogShelfRole.HOME_DJ_MIXES,candidate.catalogRole)
+        assertEquals("DJ mixes",candidate.title)
+        assertTrue(amsHomeOptionalProjection(emptyList(),candidate.copy(items=candidate.items.take(5))).isEmpty())
+        val existing=shelf.copy(items=candidate.items.take(3))
+        assertEquals(listOf(existing),amsHomeOptionalProjection(listOf(existing),candidate))
+        assertEquals(1,amsHomeOptionalProjection(emptyList(),candidate).size)
+    }
+
     @Test fun homePartialInitialRoomKeepsExactCursorAndNextPage()=runBlocking {
         val g=gate()
         val roomId="123"

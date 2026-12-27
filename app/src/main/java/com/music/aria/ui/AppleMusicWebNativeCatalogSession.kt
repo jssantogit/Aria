@@ -896,6 +896,9 @@ internal fun projectAppleMusicWebHomeRoom(
             if (amsSongStorefront(item.scopedId) != storefront ||
                 appleMusicWebVerifiedStoreUrl(item) == null) return@mapNotNull null
             item.scopedId
+        } else if(shelf.kind==AppleMusicWebKind.STATION) {
+            if(appleMusicWebVerifiedStoreUrl(item)==null)return@mapNotNull null
+            item.scopedId
         } else AppleMusicWebNativeRoute.parse(item.scopedId)?.browseId ?: return@mapNotNull null
         ShelfItem(title = item.title, subtitle = item.artistName.orEmpty(),
             thumbnailUrl = appleMusicWebArtworkUrl(item.artworkUrl),
@@ -915,6 +918,8 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.CITY_CHARTS -> "Mais tocadas por cidade"
         AppleMusicWebHomeShelf.ON_TOUR -> "Agora em turnê"
         AppleMusicWebHomeShelf.COMING_SOON -> "Em breve"
+        AppleMusicWebHomeShelf.DJ_MIXES -> "DJ mixes"
+        AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> "Estações de rádio"
     }
     val role = when (shelf) {
         AppleMusicWebHomeShelf.RECENT_RELEASES -> CatalogShelfRole.HOME_RELEASES
@@ -925,8 +930,29 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.CITY_CHARTS -> CatalogShelfRole.HOME_CITY_CHARTS
         AppleMusicWebHomeShelf.ON_TOUR -> CatalogShelfRole.HOME_ON_TOUR
         AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
+        AppleMusicWebHomeShelf.DJ_MIXES -> CatalogShelfRole.HOME_DJ_MIXES
+        AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> CatalogShelfRole.HOME_STATIONS
     }
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = role) }
+}
+
+/** A new optional rail must provide real, distinct content. Once the
+ * station rail exists, a second verified source contributes new IDs to the
+ * same destination, never a fabricated episode or a duplicate rail. */
+internal fun amsHomeOptionalProjection(initial:List<HomeShelf>,candidate:HomeShelf):List<HomeShelf>{
+    val role=candidate.catalogRole
+    if(role !in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS))return initial
+    val existing=initial.indexOfFirst{it.catalogRole==role}
+    val seen=initial.flatMap{it.items}.mapNotNull{it.browseId}.toSet()
+    val valid=candidate.items.filter{amsHomeContinuationCardAdmitted(candidate.title,role,it)}.distinctBy{it.browseId}
+    val fresh=valid.filter{it.browseId !in seen}
+    if(existing>=0){
+        if(fresh.isEmpty())return initial
+        return initial.mapIndexed{i,shelf->if(i==existing)shelf.copy(items=shelf.items+fresh)else shelf}
+    }
+    val minimum=if(role==CatalogShelfRole.HOME_STATIONS)3 else 6
+    if(fresh.size<minimum||fresh.size*5<valid.size*3)return initial
+    return initial+candidate.copy(items=fresh)
 }
 
 /** Nominate only exact linked artists from cards admitted on this Home.
@@ -3413,7 +3439,8 @@ internal class AppleMusicWebNativeCatalogSession(
             for (kind in listOf(AppleMusicWebHomeShelf.RECENT_RELEASES,
                 AppleMusicWebHomeShelf.NEW_THIS_WEEK,AppleMusicWebHomeShelf.TRENDING_SONGS,
                 AppleMusicWebHomeShelf.BEST_NEW_SONGS,AppleMusicWebHomeShelf.UPDATED_PLAYLISTS,
-                AppleMusicWebHomeShelf.CITY_CHARTS,AppleMusicWebHomeShelf.ON_TOUR,AppleMusicWebHomeShelf.COMING_SOON)) {
+                AppleMusicWebHomeShelf.CITY_CHARTS,AppleMusicWebHomeShelf.ON_TOUR,AppleMusicWebHomeShelf.COMING_SOON,
+                AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG)) {
                 val room = resolveAppleMusicWebHomeRoom(rooms, storefront, kind)
                 if (room == null) {
                     CatalogDecisionTrace.observeCurrent("ams_home_room", "room_missing", mapOf("roomKind" to kind.name))
@@ -3448,16 +3475,22 @@ internal class AppleMusicWebNativeCatalogSession(
                         AppleMusicWebRoomContinuation(room,page.nextCursor), homeKind=kind,resourceKind=kind.kind)
                     if (incomplete == null) incomplete = AppleMusicWebCompleteness.PAGE_LIMIT
                 }
-                val projected = projectAppleMusicWebHomeRoom(room, page, storefront, kind, seen)
+                val optional=kind in setOf(AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG)
+                val projected = projectAppleMusicWebHomeRoom(room, page, storefront, kind, if(optional)emptySet()else seen)
                 CatalogDecisionTrace.observeCurrent("ams_home_room", "projected", mapOf(
                     "roomKind" to kind.name, "inputCount" to page.items.size.toString(),
                     "outputCount" to (projected?.items?.size ?: 0).toString(),
                     "unresolvedReferences" to page.unresolvedReferences.toString(),
                     "hasNext" to if (page.nextCursor == null) "0" else "1"))
                 projected?.let { shelf ->
-                    shelves += shelf
-                    seen += shelf.items.mapNotNull { it.browseId }
-                    homeSource += page.items
+                    if(optional){
+                        val updated=amsHomeOptionalProjection(shelves,shelf)
+                        if(updated!=shelves){shelves.clear();shelves.addAll(updated);seen+=shelves.flatMap{it.items}.mapNotNull{it.browseId}}
+                    }else{
+                        shelves += shelf
+                        seen += shelf.items.mapNotNull { it.browseId }
+                        homeSource += page.items
+                    }
                 }
             }
             var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)

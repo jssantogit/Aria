@@ -504,6 +504,8 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_CITY_CHARTS("home/city-charts"),
     HOME_ON_TOUR("home/on-tour"),
     HOME_COMING_SOON("home/coming-soon"),
+    HOME_DJ_MIXES("home/dj-mixes"),
+    HOME_STATIONS("home/stations"),
     HOME_COUNTRY_CHARTS("home/country-charts"),
     HOME_CONTINUATION("home/continuation"),
     HOME_OTHER_RELEASES("home/other-releases"),

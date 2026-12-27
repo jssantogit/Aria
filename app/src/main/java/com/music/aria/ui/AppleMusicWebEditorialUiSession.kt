@@ -68,6 +68,8 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
         AppleMusicWebHomeShelf.CITY_CHARTS -> CatalogShelfRole.HOME_CITY_CHARTS
         AppleMusicWebHomeShelf.ON_TOUR -> CatalogShelfRole.HOME_ON_TOUR
         AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
+        AppleMusicWebHomeShelf.DJ_MIXES -> CatalogShelfRole.HOME_DJ_MIXES
+        AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> CatalogShelfRole.HOME_STATIONS
         else -> null
     }
 
@@ -161,6 +163,8 @@ private val amsHomeRoleByHeading = linkedMapOf(
         "Mais tocadas por cidade" to CatalogShelfRole.HOME_CITY_CHARTS,
         "Agora em turnê" to CatalogShelfRole.HOME_ON_TOUR,
         "Em breve" to CatalogShelfRole.HOME_COMING_SOON,
+        "DJ mixes" to CatalogShelfRole.HOME_DJ_MIXES,
+        "Estações de rádio" to CatalogShelfRole.HOME_STATIONS,
     )
 
 /** The source role, exact market and native resource kind must survive both
@@ -173,10 +177,12 @@ internal fun amsHomeContinuationCardAdmitted(heading:String,role:CatalogShelfRol
     return when(semantic){
         CatalogShelfRole.HOME_TRENDING_SONGS,CatalogShelfRole.HOME_BEST_NEW_SONGS->
             amsSongStorefront(card.browseId)=="br"&&com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
-        CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON->
+        CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON,CatalogShelfRole.HOME_DJ_MIXES->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.ALBUM
         CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_CITY_CHARTS,CatalogShelfRole.HOME_ON_TOUR->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.PLAYLIST
+        CatalogShelfRole.HOME_STATIONS->card.browseId.orEmpty().startsWith("apple_music_web:br:station:")&&
+            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
         else->false
     }
 }
@@ -197,6 +203,11 @@ internal fun amsHomeWithTrendingContinuation(
         // Never append its contents arbitrarily to the first ambiguous room.
         if (matches.size > 1) continue
         val index = matches.singleOrNull() ?: -1
+        if(index<0&&role in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS)){
+            result=amsHomeOptionalProjection(result,HomeShelf(heading,extra,catalogRole=role))
+            seen+=result.flatMap{it.items}.mapNotNull{it.browseId}
+            continue
+        }
         seen+=extra.mapNotNull{it.browseId}
         result = if (index < 0) result + HomeShelf(heading,extra.distinctBy { it.browseId }, catalogRole = role)
         else result.mapIndexed { i,shelf ->
