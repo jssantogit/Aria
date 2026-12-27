@@ -74,6 +74,8 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? {
         AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
         AppleMusicWebHomeShelf.DJ_MIXES -> CatalogShelfRole.HOME_DJ_MIXES
         AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> CatalogShelfRole.HOME_STATIONS
+        AppleMusicWebHomeShelf.SEASON_SUMMER -> CatalogShelfRole.HOME_SEASONAL_PLAYLISTS
+        AppleMusicWebHomeShelf.YEAR_REVIEW -> CatalogShelfRole.HOME_YEAR_REVIEW
         else -> null
     }
 }
@@ -175,21 +177,25 @@ private val amsHomeRoleByHeading = linkedMapOf(
         "DJ mixes" to CatalogShelfRole.HOME_DJ_MIXES,
         "Estações de rádio" to CatalogShelfRole.HOME_STATIONS,
         "Álbuns essenciais" to CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,
+        "Sons do verão" to CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,
     )
+private fun amsHomeRoleForHeading(heading:String):CatalogShelfRole? =
+    amsHomeRoleByHeading[heading]?:Regex("Retrospectiva de ([0-9]{4})").matchEntire(heading)?.groupValues?.get(1)?.toIntOrNull()
+        ?.takeIf{it in java.time.LocalDate.now().year-1..java.time.LocalDate.now().year}?.let{CatalogShelfRole.HOME_YEAR_REVIEW}
 
 /** The source role, exact market and native resource kind must survive both
  * publication filters. A collection need not have an external URL because
  * its native detail action is itself verified by identity; songs do. */
 internal fun amsHomeContinuationCardAdmitted(heading:String,role:CatalogShelfRole?,card:ShelfItem):Boolean{
     if(card.videoId!=null||card.title.isBlank()||amsExplicitVideoPlaylist(card))return false
-    val semantic=role?:amsHomeRoleByHeading[heading]
+    val semantic=role?:amsHomeRoleForHeading(heading)
     val route=AppleMusicWebNativeRoute.parse(card.browseId)
     return when(semantic){
         CatalogShelfRole.HOME_TRENDING_SONGS,CatalogShelfRole.HOME_BEST_NEW_SONGS->
             amsSongStorefront(card.browseId)=="br"&&com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
         CatalogShelfRole.HOME_RELEASES,CatalogShelfRole.HOME_NEW_THIS_WEEK,CatalogShelfRole.HOME_COMING_SOON,CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.ALBUM
-        CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_CITY_CHARTS,CatalogShelfRole.HOME_ON_TOUR->
+        CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_CITY_CHARTS,CatalogShelfRole.HOME_ON_TOUR,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW->
             route?.storefront=="br"&&route.kind==AppleMusicWebKind.PLAYLIST
         CatalogShelfRole.HOME_STATIONS->card.browseId.orEmpty().startsWith("apple_music_web:br:station:")&&
             com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId)!=null
@@ -203,17 +209,19 @@ internal fun amsHomeRawWithContinuation(
     val explicit=paging?.additionalByHeading.orEmpty()
     val seen=initial.flatMap{it.items}.mapNotNull{it.browseId}.toHashSet()
     var result=initial
-    for((heading,role) in amsHomeRoleByHeading){
+    val dynamic=explicit.keys.mapNotNull{heading->amsHomeRoleForHeading(heading)?.takeIf{it==CatalogShelfRole.HOME_YEAR_REVIEW}?.let{heading to it}}.toMap()
+    for((heading,role) in amsHomeRoleByHeading+dynamic){
         val extra=explicit[heading].orEmpty().filter{card->
             amsHomeContinuationCardAdmitted(heading,role,card)&&card.browseId !in paging?.rejectedIds.orEmpty()&&card.browseId !in seen
         }
         if(extra.isEmpty())continue
-        val matches = result.indices.filter { result[it].matchesCatalogRole(role, heading) }
+        val matches = result.indices.filter { result[it].matchesCatalogRole(role, heading)&&
+            (role!=CatalogShelfRole.HOME_YEAR_REVIEW||result[it].title==heading) }
         // The legacy continuation carries a role/heading, not a room identity.
         // Never append its contents arbitrarily to the first ambiguous room.
         if (matches.size > 1) continue
         val index = matches.singleOrNull() ?: -1
-        if(index<0&&role in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)){
+        if(index<0&&role in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW)){
             result=amsHomeOptionalProjection(result,HomeShelf(heading,extra,catalogRole=role))
             seen+=result.flatMap{it.items}.mapNotNull{it.browseId}
             continue
@@ -231,7 +239,8 @@ internal fun amsHomeRawWithContinuation(
  * expose 20 at a time even when the upstream returns a larger page. */
 internal const val AMS_HOME_VISIBLE_PAGE=20
 private fun amsHomeRole(shelf:HomeShelf):CatalogShelfRole? =
-    if(shelf.catalogRole!=null)shelf.catalogRole.takeIf{it in amsHomeRoleByHeading.values}else amsHomeRoleByHeading[shelf.title]
+    if(shelf.catalogRole!=null)shelf.catalogRole.takeIf{it in amsHomeRoleByHeading.values||
+        it==CatalogShelfRole.HOME_YEAR_REVIEW&&amsHomeRoleForHeading(shelf.title)==it}else amsHomeRoleForHeading(shelf.title)
 internal fun amsHomeVisibleLimit(paging:AmsEditorialPaging?,role:CatalogShelfRole)=
     paging?.homeVisibleLimits?.get(role)?.coerceAtLeast(AMS_HOME_VISIBLE_PAGE)?:AMS_HOME_VISIBLE_PAGE
 internal fun amsHomeWithTrendingContinuation(initial:List<HomeShelf>,paging:AmsEditorialPaging?):List<HomeShelf> =
@@ -756,7 +765,7 @@ internal class AppleMusicWebEditorialUiSession(
             for (shelf in page.shelves) {
                 // Typed editorial roles can legitimately overlap; only
                 // untyped legacy pages retain the global deduplication rule.
-                val shelfRole = if(tag==null)shelf.catalogRole?:amsHomeRoleByHeading[shelf.title] else shelf.catalogRole
+                val shelfRole = if(tag==null)shelf.catalogRole?:amsHomeRoleForHeading(shelf.title) else shelf.catalogRole
                 if(tag==null&&shelfRole!=request.homeContinuationRole())continue
                 val relatedRoles = if (tag != null) amsGenreRelatedOverlapRoles(shelfRole) else emptySet()
                 val sameRoleExisting = if (shelfRole == null) emptyList() else

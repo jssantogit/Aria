@@ -511,6 +511,8 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_LIVE("home/live"),
     HOME_BR_ALBUM_CHART("home/br-albums-ranked"),
     HOME_ESSENTIAL_ALBUMS("home/essential-albums"),
+    HOME_SEASONAL_PLAYLISTS("home/seasonal-playlists"),
+    HOME_YEAR_REVIEW("home/year-review"),
     HOME_COUNTRY_CHARTS("home/country-charts"),
     HOME_CONTINUATION("home/continuation"),
     HOME_OTHER_RELEASES("home/other-releases"),

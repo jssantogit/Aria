@@ -256,6 +256,27 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.state.value.paging[null]!!.hasMore)
     }
 
+    @Test fun seasonalAndYearReviewRemainQualifiedPlaylistRooms(){
+        val year=java.time.LocalDate.now().year
+        val summer=room.copy(id="550",title="Sons do verão")
+        val review=room.copy(id="551",title="As músicas mais ouvidas de $year")
+        fun playlist(i:Int)=AppleMusicWebItem("pl.$i",AppleMusicWebKind.PLAYLIST,"br","Playlist $i")
+        fun project(ref:AppleMusicWebRoomRef,kind:AppleMusicWebHomeShelf)=
+            projectAppleMusicWebHomeRoom(ref,AppleMusicWebRoomPage(ref,kind.kind,(100001..100010).map(::playlist)+album,11,0,0,null),"br",kind)
+        val seasonal=project(summer,AppleMusicWebHomeShelf.SEASON_SUMMER)!!
+        val retrospective=project(review,AppleMusicWebHomeShelf.YEAR_REVIEW)!!
+        assertEquals(10,seasonal.items.size)
+        assertEquals(CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,seasonal.catalogRole)
+        assertEquals("Retrospectiva de $year",retrospective.title)
+        assertEquals(CatalogShelfRole.HOME_YEAR_REVIEW,retrospective.catalogRole)
+        assertNull(project(review.copy(title="As músicas mais ouvidas de 1900"),AppleMusicWebHomeShelf.YEAR_REVIEW))
+        assertNull(project(review.copy(title="Top 100 do dia"),AppleMusicWebHomeShelf.YEAR_REVIEW))
+        val extra=retrospective.items.first().copy(browseId="apple_music_web:br:playlist:pl.555555")
+        val result=amsHomeWithTrendingContinuation(listOf(retrospective),AmsEditorialPaging(additionalByHeading=mapOf(retrospective.title to listOf(extra))))
+        assertEquals(retrospective.items+extra,result.single().items)
+        assertFalse(amsHomeContinuationCardAdmitted(retrospective.title,retrospective.catalogRole,album.let{ShelfItem(it.title,"",null,null,it.scopedId)}))
+    }
+
     @Test fun bufferedHomeModuleReveals20WithoutAnyProviderCursor():Unit=runBlocking {
         val g=gate();val role=CatalogShelfRole.HOME_RELEASES
         val first=HomeShelf("Lançamentos recentes",(1..45).map{

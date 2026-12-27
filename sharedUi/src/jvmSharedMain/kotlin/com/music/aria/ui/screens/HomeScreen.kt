@@ -1852,7 +1852,7 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
     ) -> CatalogShelfLayout.TRACK_COLUMNS
     role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) ||
         (size >= 4 && role == CatalogShelfRole.HOME_NEW_THIS_WEEK) -> CatalogShelfLayout.FEATURED_RELEASES
-    role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS, CatalogShelfRole.GENRE_PLAYLISTS,
+    role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW, CatalogShelfRole.GENRE_PLAYLISTS,
         CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->
         CatalogShelfLayout.PLAYLIST_COLUMNS
     role in setOf(CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS) ||

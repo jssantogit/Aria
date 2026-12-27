@@ -27,15 +27,24 @@ internal enum class AppleMusicWebHomeShelf(val labels: Set<String>, val kind: Ap
     DJ_MIXES(setOf("Latest DJ Mixes","New DJ Mixes","DJ mixes mais recentes"),AppleMusicWebKind.ALBUM),
     RADIO_LIVE(setOf("Listen to Live Radio Now","Listen to Live Radio","Ouça rádio ao vivo agora"),AppleMusicWebKind.STATION),
     RADIO_CATALOG(setOf("New Radio Episodes","Novos episódios de rádio"),AppleMusicWebKind.STATION),
+    SEASON_SUMMER(setOf("Summer Sounds","Sons do verão"),AppleMusicWebKind.PLAYLIST),
+    YEAR_REVIEW(emptySet(),AppleMusicWebKind.PLAYLIST),
 }
+
+private fun homeFold(value:String):String = Normalizer.normalize(value,Normalizer.Form.NFKD)
+    .replace(Regex("\\p{M}+"),"").lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
+
+/** The exact observed year-specific playlist room, not a generic chart.
+ * A previous-year retrospective may stay active in the new year's opening. */
+internal fun appleMusicWebHomeReviewYear(title:String,nowYear:Int=java.time.LocalDate.now().year):Int? =
+    Regex("(?:as musicas mais ouvidas de|most played songs of|most listened to songs of) ([0-9]{4})")
+        .matchEntire(homeFold(title))?.groupValues?.get(1)?.toIntOrNull()?.takeIf{it in nowYear-1..nowYear}
 
 internal fun resolveAppleMusicWebHomeRoom(
     rooms: List<AppleMusicWebRoomRef>, storefront: String, shelf: AppleMusicWebHomeShelf,
 ): AppleMusicWebRoomRef? {
-    fun fold(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKD)
-        .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-    val keys = shelf.labels.map(::fold).toSet()
-    return rooms.filter { it.storefront == storefront && it.genreId == null && it.curatorId == null && fold(it.title) in keys }
+    val keys=shelf.labels.map(::homeFold).toSet()
+    return rooms.filter { it.storefront == storefront && it.genreId == null && it.curatorId == null &&
+        (if(shelf==AppleMusicWebHomeShelf.YEAR_REVIEW)appleMusicWebHomeReviewYear(it.title)!=null else homeFold(it.title) in keys) }
         .distinctBy { it.id }.singleOrNull()
 }

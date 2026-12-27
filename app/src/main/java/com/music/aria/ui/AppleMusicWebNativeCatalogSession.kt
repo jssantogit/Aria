@@ -920,6 +920,8 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.COMING_SOON -> "Em breve"
         AppleMusicWebHomeShelf.DJ_MIXES -> "DJ mixes"
         AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> "Estações de rádio"
+        AppleMusicWebHomeShelf.SEASON_SUMMER -> "Sons do verão"
+        AppleMusicWebHomeShelf.YEAR_REVIEW -> "Retrospectiva de "+(appleMusicWebHomeReviewYear(room.title)?:return null)
     }
     val role = when (shelf) {
         AppleMusicWebHomeShelf.RECENT_RELEASES -> CatalogShelfRole.HOME_RELEASES
@@ -932,6 +934,8 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
         AppleMusicWebHomeShelf.DJ_MIXES -> CatalogShelfRole.HOME_DJ_MIXES
         AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG -> CatalogShelfRole.HOME_STATIONS
+        AppleMusicWebHomeShelf.SEASON_SUMMER -> CatalogShelfRole.HOME_SEASONAL_PLAYLISTS
+        AppleMusicWebHomeShelf.YEAR_REVIEW -> CatalogShelfRole.HOME_YEAR_REVIEW
     }
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = role) }
 }
@@ -941,8 +945,9 @@ internal fun projectAppleMusicWebHomeRoom(
  * same destination, never a fabricated episode or a duplicate rail. */
 internal fun amsHomeOptionalProjection(initial:List<HomeShelf>,candidate:HomeShelf):List<HomeShelf>{
     val role=candidate.catalogRole
-    if(role !in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS))return initial
+    if(role !in setOf(CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW))return initial
     val existing=initial.indexOfFirst{it.catalogRole==role}
+    if(role==CatalogShelfRole.HOME_YEAR_REVIEW&&existing>=0&&initial[existing].title!=candidate.title)return initial
     val seen=initial.flatMap{it.items}.mapNotNull{it.browseId}.toSet()
     val valid=candidate.items.filter{amsHomeContinuationCardAdmitted(candidate.title,role,it)}.distinctBy{it.browseId}
     val fresh=valid.filter{it.browseId !in seen}
@@ -3464,7 +3469,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 AppleMusicWebHomeShelf.TRENDING_SONGS,AppleMusicWebHomeShelf.NEW_THIS_WEEK,
                 AppleMusicWebHomeShelf.UPDATED_PLAYLISTS,AppleMusicWebHomeShelf.BEST_NEW_SONGS,
                 AppleMusicWebHomeShelf.CITY_CHARTS,AppleMusicWebHomeShelf.ON_TOUR,AppleMusicWebHomeShelf.COMING_SOON,
-                AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG)) {
+                AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG,
+                AppleMusicWebHomeShelf.SEASON_SUMMER,AppleMusicWebHomeShelf.YEAR_REVIEW)) {
                 val room = resolveAppleMusicWebHomeRoom(rooms, storefront, kind)
                 if (room == null) {
                     CatalogDecisionTrace.observeCurrent("ams_home_room", "room_missing", mapOf("roomKind" to kind.name))
@@ -3499,7 +3505,7 @@ internal class AppleMusicWebNativeCatalogSession(
                         AppleMusicWebRoomContinuation(room,page.nextCursor), homeKind=kind,resourceKind=kind.kind)
                     if (incomplete == null) incomplete = AppleMusicWebCompleteness.PAGE_LIMIT
                 }
-                val optional=kind in setOf(AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG)
+                val optional=kind in setOf(AppleMusicWebHomeShelf.DJ_MIXES,AppleMusicWebHomeShelf.RADIO_LIVE,AppleMusicWebHomeShelf.RADIO_CATALOG,AppleMusicWebHomeShelf.SEASON_SUMMER,AppleMusicWebHomeShelf.YEAR_REVIEW)
                 val projected = projectAppleMusicWebHomeRoom(room, page, storefront, kind, if(optional)emptySet()else seen)
                 CatalogDecisionTrace.observeCurrent("ams_home_room", "projected", mapOf(
                     "roomKind" to kind.name, "inputCount" to page.items.size.toString(),
