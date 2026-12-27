@@ -1,0 +1,29 @@
+name: Aria pilot 2 full route comparison
+on:
+  push:
+    branches: [study/aria-provider-contribution-20261227]
+    paths: ['scripts/aria_pilot_route_match.py','.github/workflows/aria-pilot-routes.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Rebuild signed membership and compare external album codes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts
+          PREP: '52157555215'
+          ARM: '52157728649'
+        run: python3 scripts/aria_pilot_route_match.py
