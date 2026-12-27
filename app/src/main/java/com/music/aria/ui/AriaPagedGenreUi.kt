@@ -28,9 +28,11 @@ internal const val ARIA_GLOBAL_CATALOG_TILE="aria-index:catalog"
 internal val ariaGlobalCatalogGenre=CanonicalExploreGenre(ARIA_GLOBAL_CATALOG_TAG,"Catálogo completo",rootEligible=false)
 internal val ariaGlobalCatalogCard=ShelfItem("Catálogo completo","",null,null,ARIA_GLOBAL_CATALOG_TILE)
 private data class PagedGenreKind(val kind:String)
-private val pagedKinds=listOf("tracks","artists","albums","singles_eps","related_releases","related_artists","discogs_titles").map(::PagedGenreKind)
-private val editorialKinds=listOf("launches","tracks","artists","editorial_albums","editorial_singles_eps","related_releases","related_artists","discogs_titles","compilations","live","remixes","reissues").map(::PagedGenreKind)
-private val globalKinds=listOf("recordings","artists","release_groups","official_editions","discogs_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
+private val pagedKinds=listOf("artists","albums","singles_eps","tracks","related_releases","related_artists","discogs_titles").map(::PagedGenreKind)
+private val editorialKinds=listOf("launches","artists","editorial_albums","editorial_singles_eps","tracks","related_releases","related_artists","discogs_titles","compilations","live","remixes","reissues").map(::PagedGenreKind)
+private val globalKinds=listOf("artists","release_groups","recordings","official_editions","discogs_artists","discogs_releases","discogs_titles").map(::PagedGenreKind)
+internal fun ariaGenreInitialKinds(global:Boolean,editorial:Boolean):List<String> =
+    (if(global)globalKinds else if(editorial)editorialKinds else pagedKinds).map{it.kind}
 private data class GenreDisplayGroup(
     val key:String,val title:String,val role:CatalogShelfRole,val roles:Set<CatalogShelfRole>,
     val kinds:Set<String>,val subtitle:String="",
@@ -396,13 +398,29 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 return
             }
             val nativeId=if(global)null else musicBrainzNativeGenreId(tag)
-            for(spec in if(global)globalKinds else if(candidate.editorialGenreV1)editorialKinds else pagedKinds){
+            val kinds=ariaGenreInitialKinds(global,candidate.editorialGenreV1)
+            suspend fun readFirst(kind:String):AriaPagedGenreModule?=withContext(Dispatchers.IO){
+                if(!permitted()||!candidate.isCurrent())return@withContext null
+                val route=candidate.route(nativeId,if(global)null else canonicalMusicBrainzGenreLabel(tag)?:tag,kind)?:return@withContext null
+                val page=candidate.page(route)?:return@withContext null
+                appendAriaPagedModule(null,route,kind,page)?.takeIf{it.bufferedCount>0}
+            }
+            fun publish(m:AriaPagedGenreModule?){
+                if(m!=null&&current()&&session===candidate)
+                    modules=modules.filterNot{it.route==m.route}+m
+            }
+            // First show releases/artists rather than blocking them behind
+            // the largest recording family. Then admit at most two typed
+            // page reads at once, under the same signed generation and lease.
+            for(kind in kinds.take(2)){
                 if(!current())return
-                val route=candidate.route(nativeId,if(global)null else canonicalMusicBrainzGenreLabel(tag)?:tag,spec.kind)?:continue
-                val page=withContext(Dispatchers.IO){candidate.page(route)}?:continue
+                publish(readFirst(kind))
+            }
+            for(chunk in kinds.drop(2).chunked(2)){
                 if(!current())return
-                val m=appendAriaPagedModule(null,route,spec.kind,page)?:continue
-                if(m.bufferedCount>0)modules=modules.filterNot{it.route==route}+m
+                val results=coroutineScope{chunk.map{kind->async{readFirst(kind)}}.awaitAll()}
+                if(!current()||session!==candidate)return
+                results.forEach(::publish)
             }
         }finally{
             preparing=false

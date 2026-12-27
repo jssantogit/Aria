@@ -241,4 +241,12 @@ class AriaPagedGenreUiTest{
         }
         assertNull(ariaPagedCatalogRow("official_editions",release)!!.artworkIdentityHint)
     }
+    @Test fun initialReadsPrioritizeEditorialLaunchesAndArtistsWithoutLosingKinds(){
+        val editorial=ariaGenreInitialKinds(global=false,editorial=true)
+        assertEquals(listOf("launches","artists","editorial_albums"),editorial.take(3))
+        assertEquals(12,editorial.distinct().size)
+        assertTrue(editorial.containsAll(listOf("tracks","related_artists","reissues","compilations","live","remixes")))
+        assertEquals("artists",ariaGenreInitialKinds(global=false,editorial=false).first())
+        assertEquals(listOf("artists","release_groups"),ariaGenreInitialKinds(global=true,editorial=false).take(2))
+    }
 }
