@@ -11,6 +11,8 @@ internal data class Entry(
     val label: String? = null, val description: String? = null, val followers: Long? = null,
     val listeners: Long? = null, val rank: Long? = null, val owner: Key? = null,
     val available: Boolean? = null, val precision: String? = null, val occurrence: String? = null,
+    val artistNativeId: String? = null, val albumNativeId: String? = null,
+    val recordingIsrc: String? = null,
 )
 internal enum class Section {
     TRACKS, ARTISTS, ALBUMS, SINGLES, PLAYLISTS, SHOWS, EPISODES, TOP, RELATED,
@@ -50,6 +52,19 @@ private fun Obj.art(): String? {
 }
 private fun Obj.artists() = listOf("firstArtist", "otherArtists", "artists")
     .flatMap { child(it)?.rows().orEmpty() }.distinctBy { it.text("uri") ?: it.person() }
+/** Exact typed metadata only; artist names and images never synthesize IDs. */
+private fun Obj.exactKey(kind:Kind):Key? {
+    val main=text("uri");val alternate=text("_uri")
+    if(main!=null&&alternate!=null&&main!=alternate)return null
+    val key=Key.parse(main?:alternate)?:return null
+    return key.takeIf{it.kind==kind&&text("id")?.let{id->id==it.id}!=false}
+}
+private fun Obj.recordingCode():String? {
+    val raw=listOfNotNull(text("isrc"),child("externalIds")?.text("isrc"),child("external_ids")?.text("isrc"))
+    val normalized=raw.map{it.replace("-","").uppercase(java.util.Locale.ROOT)}
+    if(normalized.any{!it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}"))})return null
+    return normalized.distinct().singleOrNull()
+}
 private fun Obj.releaseDate(): String? {
     val iso = text("isoString")?.substringBefore('T')
     val year = text("year")?.toIntOrNull() ?: iso?.take(4)?.toIntOrNull() ?: return null
@@ -75,7 +90,8 @@ private fun Obj.entry(kind: Kind): Entry? {
     val stats = child("stats")
     val date = child("date") ?: child("releaseDate") ?: album?.child("date")
     val owner = child("ownerV2")?.child("data")
-    val by = artists().mapNotNull { it.person() }.joinToString(", ").ifBlank { null }
+    val credits=artists()
+    val by = credits.mapNotNull { it.person() }.joinToString(", ").ifBlank { null }
     return Entry(key, title, art() ?: album?.art(),
         by ?: owner?.text("name") ?: text("owner_name") ?: child("publisher")?.text("name") ?: child("location")?.text("city"),
         date?.releaseDate() ?: text("startDateIsoString"),
@@ -87,7 +103,10 @@ private fun Obj.entry(kind: Kind): Entry? {
         listeners = stats?.number("monthlyListeners"), rank = stats?.number("worldRank")?.takeIf { it > 0 },
         owner = Key.parse(owner?.text("uri") ?: text("owner_uri"))?.takeIf { it.kind == Kind.USER },
         available = child("playability")?.text("playable")?.toBooleanStrictOrNull(),
-        precision = date?.text("precision"))
+        precision = date?.text("precision"),
+        artistNativeId=credits.singleOrNull()?.exactKey(Kind.ARTIST)?.id,
+        albumNativeId=album?.exactKey(Kind.ALBUM)?.id,
+        recordingIsrc=if(kind==Kind.TRACK)recordingCode() else null)
 }
 
 internal fun decode(q: Query, response: Obj): Page {

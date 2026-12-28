@@ -44,6 +44,31 @@ class SpotifyCatalogSearchAdapterTest {
         assertEquals("d".repeat(22),next.items.single().identity.nativeId)
         assertFalse(next.hasMore);assertEquals(listOf(0,0,2),called.map{it.offset})
     }
+    @Test fun actualTypedSourceCreditsAndCodesSurviveWithoutInventedFallback()=runBlocking {
+        val artist="a".repeat(22);val album="b".repeat(22);val track="c".repeat(22)
+        fun record(conflict:Boolean)=buildJsonObject{
+            putJsonObject("item"){putJsonObject("data"){
+                put("uri","spotify:track:$track");put("name","Record")
+                putJsonObject("artists"){putJsonArray("items"){add(buildJsonObject{
+                    put("uri","spotify:artist:$artist");put("id",if(conflict)"d".repeat(22)else artist)
+                    putJsonObject("profile"){put("name","Artist")}
+                })}}
+                putJsonObject("albumOfTrack"){put("uri","spotify:album:$album")}
+                put("isrc","US-ABC-24-12345")
+                putJsonObject("externalIds"){put("isrc",if(conflict)"USABC2412346"else "USABC2412345")}
+            }}
+        }
+        suspend fun parsed(conflict:Boolean):CatalogSearchItem {
+            val adapter=SpotifyCatalogSearchAdapter{q->Outcome.Ready(decode(q,answer(listOf(record(conflict)),emptyList(),1,0)))}
+            return (adapter.search(CatalogSearchRequest(CatalogSearchKind.TRACK,"Record")) as ProviderCallResult.Success).value.items.single()
+        }
+        val valid=parsed(false)
+        assertEquals(artist,valid.artistNativeId);assertEquals(album,valid.albumNativeId)
+        assertEquals("USABC2412345",valid.recordingIsrc)
+        val conflict=parsed(true)
+        assertNull(conflict.artistNativeId);assertNull(conflict.recordingIsrc)
+        assertEquals(album,conflict.albumNativeId)
+    }
     @Test fun unreturnedBucketIsNotAnEmptyConfirmedCatalog()=runBlocking {
         val raw=answer(emptyList(),listOf(row("album","c".repeat(22))),0,1)
         val adapter=SpotifyCatalogSearchAdapter{q->Outcome.Ready(decode(q,raw))}

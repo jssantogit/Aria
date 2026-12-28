@@ -51,6 +51,7 @@ internal class SpotifyCatalogSearchAdapter(
                     identity=CatalogNativeIdentity(key,request.kind,it.key.id,null),
                     title=it.title,subtitle=it.credit,artworkUrl=it.image,storeUrl=it.key.url,
                     releaseDate=it.date,durationMs=it.durationMs,hasAudioPreview=false,
+                    artistNativeId=it.artistNativeId,albumNativeId=it.albumNativeId,recordingIsrc=it.recordingIsrc,
                 )
             }
             overlaps+=rows.size-items.size
