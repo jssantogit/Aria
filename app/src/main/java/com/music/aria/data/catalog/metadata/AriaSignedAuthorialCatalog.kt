@@ -134,16 +134,17 @@ internal class AriaSignedAuthorialCatalog(
      * member route is present and every member passes artist/period evidence. */
     fun artistPlaylist(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):AriaSignedPlaylistDescriptor?{
         if(!isCurrent()||admittedArtists[profile.artistId]!=profile)return null
-        val recipes=listOfNotNull(profile.panorama,profile.collaborations)+profile.years+profile.decades
+        val recipes=listOfNotNull(profile.panorama,profile.collaborations,profile.discovery)+profile.years+profile.decades
         if(recipe !in recipes)return null
         val title=when(recipe.recipe){
             "artist_panorama"->"Panorama: "+profile.title
             "artist_collaborations"->"Colaborações: "+profile.title
+            "artist_discovery"->"Descobertas: "+profile.title
             "artist_year"->profile.title+" em "+recipe.bucket
             "artist_decade"->profile.title+": anos "+recipe.bucket
             else->return null
         }
-        val route="entity/aria_editorial_playlist/${recipe.id}/members"
+        val route=if(recipe.recipe=="artist_discovery")"entity/musicbrainz_artist/${profile.artistId}/aria_related_station_seed" else "entity/aria_editorial_playlist/${recipe.id}/members"
         val page=entities.page(route)?:return null
         if(page.total !in 6..minOf(recipe.eligibleRecordings,40)||page.rows.size!=page.total||page.next!=null)return null
         val d=AriaSignedPlaylistDescriptor(recipe.id,recipe.recipe,recipe.scope,title,revision,page.total,generation,route)
@@ -156,7 +157,11 @@ internal class AriaSignedAuthorialCatalog(
     /** Direct seed lane is executable for self-sufficient artists. Related
      * pool eligibility is not yet a verified member route and is not played. */
     fun artistStationQueue(profile:AriaSignedArtistProfile):AriaStationQueue?{
-        if(!isCurrent()||admittedArtists[profile.artistId]!=profile||!profile.stationSelfSufficient)return null
+        if(!profile.stationSelfSufficient)return null
+        return directArtistQueue(profile)
+    }
+    private fun directArtistQueue(profile:AriaSignedArtistProfile):AriaStationQueue?{
+        if(!isCurrent()||admittedArtists[profile.artistId]!=profile)return null
         val d=AriaSignedStationDescriptor(profile.stationId,profile.scope,"Estação: "+profile.title,revision,generation,profile.scope)
         return AriaStationQueue(d,{isCurrent()&&admittedArtists[profile.artistId]==profile},
             candidate=::ariaDirectArtistStationCandidate,artistCooldown=0){cursor->
@@ -169,6 +174,28 @@ internal class AriaSignedAuthorialCatalog(
                     ((p.next==null)==((cursor?.page?:0)*AriaPagedCatalogReader.PAGE+p.rows.size==p.total))
             }
         }
+    }
+    /** Related rows must be exact signed solo recordings of another
+     * artist who shares a small recording credit with this seed. */
+    fun artistMixedStationQueue(profile:AriaSignedArtistProfile):AriaArtistMixedStationQueue?{
+        if(!isCurrent()||admittedArtists[profile.artistId]!=profile||!profile.stationVerifiedPool)return null
+        val direct=directArtistQueue(profile)?:return null
+        val related=if(profile.relatedSoloCandidates>0){
+            val route="entity/musicbrainz_artist/${profile.artistId}/aria_related_station_seed"
+            val page=entities.page(route)
+            if(page==null||page.total==0)emptyList() else {
+                if(page.total !in 1..minOf(40,profile.relatedSoloCandidates)||page.rows.size!=page.total||page.next!=null)return null
+                val id=ariaSignedCollectionId("aria_editorial_playlist","artist_discovery",profile.scope)
+                val d=AriaSignedPlaylistDescriptor(id,"artist_discovery",profile.scope,"Descobertas: "+profile.title,revision,page.total,generation,route)
+                if(!page.rows.withIndex().all{(i,row)->validMember(d,row,i)})return null
+                page.rows.map{row->
+                    val rid=row.aObj("identity")?.aText("id")?:return null
+                    AriaStationCandidate(rid,row.aText("credit")?:return null,row)
+                }.also{if(it.map{row->row.recordingId}.distinct().size!=it.size)return null}
+            }
+        }else emptyList()
+        if(!isCurrent()||profile.recordings.toLong()+related.size<6)return null
+        return AriaArtistMixedStationQueue(direct.descriptor,direct,related){isCurrent()&&admittedArtists[profile.artistId]==profile}
     }
     fun stations(segment:String?=null,cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedStationDescriptor>?{
         if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
@@ -223,6 +250,11 @@ internal class AriaSignedAuthorialCatalog(
             val aid=scope.groupValues[1]
             if(aUuid(aid)==null||row.aText("artist_id")!=aid||row.aText("recipe_id")!=d.id||
                 (row.aInt("credit_artist_count")?:0)<1)return false
+            if(d.recipe=="artist_discovery"){
+                val related=aUuid(row.aText("related_artist_id"))?:return false
+                return scope.groupValues[2].isEmpty()&&related!=aid&&row.aInt("credit_artist_count")==1&&
+                    evidence=="exact_collaborator_solo_nonvideo"
+            }
             val collab=d.recipe=="artist_collaborations"
             if(collab){
                 if(evidence!="exact_small_credit_collaboration"||(row.aInt("credit_artist_count")?:0) !in 2..5)return false

@@ -152,6 +152,28 @@ class AriaSignedAuthorialCatalogTest{
         val source=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
             Pages("entities",mapOf(profileRoute to listOf(profile),artistScope to direct,
                 yearRoute to yearRows(yearId,2020),"entity/aria_editorial_playlist/$decadeId/members" to yearRows(decadeId,2019)))){allowed}
+        val discoveryId=ariaSignedCollectionId("aria_editorial_playlist","artist_discovery",artistScope)
+        val relatedRoute="entity/musicbrainz_artist/$aid/aria_related_station_seed"
+        val relatedRows=(0..7).map{n->buildJsonObject{
+            member(60+n).forEach{(k,v)->put(k,v)}
+            put("position",n);put("evidence","exact_collaborator_solo_nonvideo")
+            put("artist_id",aid);put("related_artist_id",UUID(1,2).toString())
+            put("recipe_id",discoveryId);put("credit_artist_count",1);put("credit","Related")
+        }}
+        val relatedSource=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
+            Pages("entities",mapOf(profileRoute to listOf(profile),artistScope to direct,relatedRoute to relatedRows))){allowed}
+        val relatedProfile=relatedSource.artistProfile(aid)!!
+        val discovery=relatedSource.artistPlaylist(relatedProfile,relatedProfile.discovery!!)!!
+        assertEquals(8,relatedSource.members(discovery)!!.members.size)
+        val mixed=relatedSource.artistMixedStationQueue(relatedProfile)!!
+        val window=mixed.next()!!
+        assertEquals(20,window.candidates.size)
+        assertEquals(listOf("Artist","Artist","Artist","Related","Related"),window.candidates.take(5).map{it.credit})
+        assertEquals(8,window.candidates.count{it.credit=="Related"})
+        assertTrue(mixed.contains(window.candidates.first()))
+        val nextMixed=mixed.next()!!
+        assertEquals(20,nextMixed.candidates.size)
+        assertTrue(nextMixed.candidates.none{it.recordingId in window.candidates.map{r->r.recordingId}})
         val parsed=source.artistProfile(aid)!!
         assertEquals(44,parsed.recordings);assertEquals(8,parsed.discovery!!.eligibleRecordings)
         assertEquals(2020,parsed.years.single().bucket)
@@ -160,6 +182,8 @@ class AriaSignedAuthorialCatalogTest{
         assertNotNull(AriaSignedPlaylistPresentation(source,y).handle{allowed})
         assertNull(source.artistPlaylist(parsed,parsed.decades.single()))
         assertNull(source.artistPlaylist(parsed,parsed.discovery!!))
+        val mixedFallback=source.artistMixedStationQueue(parsed)!!
+        assertEquals(20,mixedFallback.next()!!.candidates.size)
         assertNull(source.artistPlaylist(parsed.copy(title="Foreign"),parsed.years.single()))
         assertNull(source.artistProfile(UUID(1,2).toString()))
         assertNull(source.artistStationQueue(parsed.copy(title="Foreign")))

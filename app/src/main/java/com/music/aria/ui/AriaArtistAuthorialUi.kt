@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ARIA_ARTIST_PLAYLIST_SHELF="aria-artist:collections"
 internal fun ariaArtistCollectionDefinitions(p:AriaSignedArtistProfile):List<AriaArtistRecipeDefinition> =
-    listOfNotNull(p.panorama,p.collaborations)+p.decades.sortedByDescending{it.bucket}+p.years.sortedByDescending{it.bucket}
+    listOfNotNull(p.panorama,p.collaborations,p.discovery)+p.decades.sortedByDescending{it.bucket}+p.years.sortedByDescending{it.bucket}
 
 /** The parent artist identity and authorization outlive the opened playlist
  * overlay, but not navigation to a different artist or provider revision. */
