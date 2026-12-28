@@ -1,7 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
-import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,6 +24,19 @@ class AriaNativeArtworkIdentityTest {
         put("id",id);put("relations",JsonArray(rows.toList()))
         if(groupId!=null)putJsonObject("release-group"){put("id",groupId)}
     }.toString()
+    @Test fun publicSpotifyArtworkNeedsChoiceNotPersonalLogin(){
+        val registry=ProviderCapabilityRegistry.inventory(spotifyConfigured=false)
+        val entries=registry.filter{it.key==BuiltInProviderKeys.SPOTIFY&&
+            it.capability in setOf(ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)}
+        assertEquals(2,entries.size)
+        assertTrue(entries.all{it.readiness==ProviderReadiness.READY})
+        val descriptor=ProviderDescriptor(BuiltInProviderKeys.SPOTIFY,
+            setOf(ProviderCapability.ARTIST_ARTWORK,ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY)
+        val gate=ProviderPolicyGate(ProviderCapabilityPolicy(listOf(descriptor),mapOf(
+            ProviderCapability.ARTIST_ARTWORK to listOf(ProviderChoice(BuiltInProviderKeys.SPOTIFY,false,0)),
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(ProviderChoice(BuiltInProviderKeys.SPOTIFY,true,0)))))
+        assertNull(gate.open(ProviderCapability.ARTIST_ARTWORK,BuiltInProviderKeys.SPOTIFY))
+    }
     @Test fun directArtistLinksMustBeExactAndUnambiguous(){
         val sp=row(artist,"https://open.spotify.com/artist/$spotify")
         val y=row(ytm,"https://music.youtube.com/channel/$channel")

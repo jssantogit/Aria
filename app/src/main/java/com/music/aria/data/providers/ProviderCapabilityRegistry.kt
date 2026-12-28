@@ -215,8 +215,8 @@ internal object ProviderCapabilityRegistry {
                 supportsReordering=true,notes="Artwork por identidade nativa verificada; não inclui vídeo."))
             add(ProviderInventoryEntry(key=BuiltInProviderKeys.SPOTIFY,capability=capability,
                 tab=ProviderSettingsTab.ARTWORK,displayName="Spotify",
-                readiness=if(spotifyConfigured)ProviderReadiness.READY else ProviderReadiness.NEEDS_CONFIGURATION,
-                supportsReordering=true,notes="Artwork por identidade nativa verificada; exige sessão e autorização."))
+                readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Artwork de catálogo público por identidade nativa verificada; autorização explícita."))
         }
 
         for (capability in listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)) {

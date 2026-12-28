@@ -3,7 +3,6 @@ package com.music.aria.data.catalog.metadata
 import com.music.aria.data.catalog.provider.spotify.*
 import com.music.aria.data.catalog.provider.youtubemusic.*
 import com.music.aria.data.providers.*
-import com.music.aria.data.spotify.SpotifyLibrary
 import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -100,6 +99,19 @@ internal class AriaNativeArtworkResolver(
     private val mb=MusicBrainzClient()
     private val graph=MusicBrainzCatalogGraph(mb)
     private val ytm by lazy{YouTubeMusicCatalogGateway(YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{gate}),gate)}
+    private fun spotifyArtworkAllowed(capability:ProviderCapability)=
+        ProviderRuntime.gateOrNull()===gate&&gate.open(capability,BuiltInProviderKeys.SPOTIFY)!=null&&
+            gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.SPOTIFY)!=null&&
+            gate.open(ProviderCapability.IDENTITY,BuiltInProviderKeys.MUSICBRAINZ)!=null&&
+            gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.MUSICBRAINZ)!=null
+    private val spotifyArtist by lazy {
+        val active={spotifyArtworkAllowed(ProviderCapability.ARTIST_ARTWORK)}
+        Discovery(SpotifyAnonymousCatalogHttp({op->op==Operation.ARTIST&&active()}),active)
+    }
+    private val spotifyRelease by lazy {
+        val active={spotifyArtworkAllowed(ProviderCapability.RELEASE_ARTWORK)}
+        Discovery(SpotifyAnonymousCatalogHttp({op->op in setOf(Operation.ALBUM,Operation.TRACK)&&active()}),active)
+    }
     private fun capability(target:NativeArtTarget)=if(target.kind==NativeArtEntity.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK
     private fun lease(target:NativeArtTarget,provider:ProviderKey)=ProviderReadLease.acquire(gate,listOf(
         ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
@@ -111,9 +123,7 @@ internal class AriaNativeArtworkResolver(
         var identityLinks:List<NativeArtLink>?=null
         for(provider in eligible(target)){
             val proof=lease(target,provider)?:continue
-            val auth=SpotifyLibrary.auth
-            fun allowed()=ProviderRuntime.gateOrNull()===gate&&proof.isCurrent()&&
-                (provider!=BuiltInProviderKeys.SPOTIFY||auth!=null&&SpotifyLibrary.auth===auth)
+            fun allowed()=ProviderRuntime.gateOrNull()===gate&&proof.isCurrent()
             if(!allowed())continue
             val key=target.toString()+"|"+provider.providerId
             val memo=synchronized(cache){cache[key]}?.takeIf{clock()-it.at in 0L until 900_000L}
@@ -123,8 +133,7 @@ internal class AriaNativeArtworkResolver(
                 for(ref in links.filter{it.provider==provider}){
                     if(!allowed())break
                     val image=if(provider==BuiltInProviderKeys.SPOTIFY){
-                        val a=auth?:continue
-                        spotify(ref,Discovery(SpotifyMetadataHttp(::allowed,a),::allowed))
+                        spotify(ref,if(target.kind==NativeArtEntity.ARTIST)spotifyArtist else spotifyRelease)
                     }else youtube(ref)
                     if(image!=null&&allowed()){
                         synchronized(cache){cache[key]=Memo(ResolvedNativeArtwork(ref,image),clock());while(cache.size>128)cache.remove(cache.keys.first())}
