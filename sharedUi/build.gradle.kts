@@ -92,6 +92,9 @@ kotlin {
             implementation(kotlin("test"))
             implementation("junit:junit:4.13.2")
         }
+        getByName("androidUnitTest").dependencies {
+            implementation("junit:junit:4.13.2")
+        }
         androidMain.dependencies {
             // The phone's own versions, so nothing here moves them.
             implementation("androidx.activity:activity-compose:1.9.3")

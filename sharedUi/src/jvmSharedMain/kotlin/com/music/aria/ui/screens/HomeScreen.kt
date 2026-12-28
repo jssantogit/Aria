@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -825,33 +829,14 @@ private fun RecentSectionHeader(
     onViewTypeToggle: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        ShelfHeading(title, subtitle, false, Modifier.weight(1f).padding(vertical = 10.dp))
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onViewTypeToggle),
             contentAlignment = Alignment.Center,
@@ -1225,57 +1210,81 @@ private fun SectionHeader(
 ) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
+    val action = shelfHeadingAction(showAllChevron, onShowAll != null)
+    val label = stringResource(Res.string.show_all)
+    val clickableHeader = if (action == ShelfHeadingAction.EXPAND && onShowAll != null)
+        Modifier.clickable(
+            onClickLabel = label,
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClick = onShowAll,
+        ) else Modifier
     Row(
-        modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(clickableHeader)
+            .heightIn(min = 48.dp).padding(horizontal = PAGE_GUTTER),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Row(
-                modifier = if (showAllChevron && onShowAll != null)
-                    Modifier.clickable(onClick = onShowAll) else Modifier,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        ShelfHeading(displayTitle, displaySubtitle, action == ShelfHeadingAction.EXPAND,
+            Modifier.weight(1f).padding(vertical = 10.dp))
+        if (action == ShelfHeadingAction.SHOW_ALL && onShowAll != null) {
             Text(
-                text = displayTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (showAllChevron && onShowAll != null) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = stringResource(Res.string.show_all),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(27.dp),
-                )
-            }
-            }
-            if (displaySubtitle.isNotBlank()) {
-                Text(
-                    text = displaySubtitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (onShowAll != null && !showAllChevron) {
-            Text(
-                text = stringResource(Res.string.show_all),
+                text = label,
                 style = MaterialTheme.typography.titleSmall,
                 color = appleMusicKeyColor(),
-                modifier = Modifier
-                    .clickable(onClick = onShowAll)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onShowAll)
+                    .heightIn(min = 48.dp).wrapContentHeight().padding(start = 12.dp),
             )
         }
     }
 }
+
+internal enum class ShelfHeadingAction { NONE, EXPAND, SHOW_ALL }
+
+internal fun shelfHeadingAction(chevron: Boolean, hasDestination: Boolean) = when {
+    !hasDestination -> ShelfHeadingAction.NONE
+    chevron -> ShelfHeadingAction.EXPAND
+    else -> ShelfHeadingAction.SHOW_ALL
+}
+
+private val shelfWhitespace = Regex("\\s+")
+internal fun shelfSupportingText(title: String, subtitle: String): String {
+    fun normalize(value: String) = value.trim().replace(shelfWhitespace, " ")
+    return subtitle.trim().takeUnless { normalize(it).equals(normalize(title), ignoreCase = true) }.orEmpty()
+}
+
+@Composable
+private fun ShelfHeading(title: String, subtitle: String, chevron: Boolean, modifier: Modifier) {
+    val supporting = shelfSupportingText(title, subtitle)
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+            )
+            if (chevron) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(27.dp),
+                )
+            }
+        }
+        if (supporting.isNotBlank()) {
+            Text(
+                text = supporting,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun localizeShelfTitle(title: String): String {
     val trimmed = title.trim()
