@@ -2,7 +2,9 @@ package com.music.aria.ui.screens
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.music.aria.ui.theme.AriaTheme
@@ -23,17 +25,31 @@ import java.io.File
 class MusicExperiencePreviewTest {
     @get:Rule val ui=createComposeRule()
 
+    private lateinit var host:View
+
     private fun save(name:String) {
         ui.waitForIdle()
         val target=File("build/music-preview/$name.png")
         checkNotNull(target.parentFile).mkdirs()
-        val bitmap=ui.onRoot().captureToImage().asAndroidBitmap()
+        // Robolectric has no physical display callback for PixelCopy.
+        val bitmap=ui.runOnIdle {
+            check(host.isLaidOut && host.width>0 && host.height>0)
+            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also {
+                host.draw(Canvas(it))
+            }
+        }
+        val colors=mutableSetOf<Int>()
+        for(y in 0 until bitmap.height step 5) for(x in 0 until bitmap.width step 5) {
+            colors.add(bitmap.getPixel(x,y))
+        }
+        check(colors.size>16) { "Empty frame: $name" }
         target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
     }
 
     @Test fun panels() {
         val page=androidx.compose.runtime.mutableStateOf(MusicPanel.ROOT)
         ui.setContent {
+            host=LocalView.current
             AriaTheme(darkTheme=true) {
                 androidx.compose.runtime.key(page.value) { MusicExperiencePreview(page.value) }
             }
@@ -62,7 +78,7 @@ class MusicExperiencePreviewTest {
 
     @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
     fun compactLight() {
-        ui.setContent { AriaTheme(darkTheme=false) { MusicExperiencePreview() } }
+        ui.setContent { host=LocalView.current; AriaTheme(darkTheme=false) { MusicExperiencePreview() } }
         save("compact-light")
         ui.onNodeWithTag("open-ADVANCED").performScrollTo().assertIsDisplayed()
         save("compact-light-end")
