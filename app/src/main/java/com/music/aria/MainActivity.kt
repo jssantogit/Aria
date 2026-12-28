@@ -6088,7 +6088,10 @@ private fun AriaApp(
                           val staticSearch = com.music.aria.ui.rememberAriaStaticSearchPresentation(viewModel,query,filter,active=false)
                           val ownSearch=com.music.aria.ui.rememberAriaOwnCollectionSearch(query,filter,
                               selectedTab==TAB_SEARCH&&searchSource==SearchSource.CANONICAL&&contributionSearchCommitted,
-                              discoveredGenres.map{com.music.aria.ui.AriaOwnSearchGenre(it.tag,it.title)})
+                              discoveredGenres.map{com.music.aria.ui.AriaOwnSearchGenre(it.tag,it.title)},ariaContribution.artistProof,
+                              artistProofCurrent={ariaContribution.artistProof?.let{proof->
+                                  com.music.aria.ui.ariaOwnArtistIntent(query)?.let{viewModel.ariaContributionUi.exactVerifiedArtist(it)}==proof
+                              }==true})
                           val verifiedSearch=com.music.aria.ui.rememberVerifiedSearchWithOwnCollections(
                               ariaContribution.supplement,ownSearch,query,filter,
                               onPlaylist={handle->if(handle.current()&&selectedTab==TAB_SEARCH){detailActiveShelf=null;authorialOpened=selectedTab to handle}},

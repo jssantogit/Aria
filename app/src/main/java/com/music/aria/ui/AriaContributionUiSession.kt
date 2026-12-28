@@ -39,6 +39,8 @@ internal class AriaContributionUiSession(
         val reader:AriaNativeDetailReader?,val view:DetailView,val proofCurrent:(()->Boolean)?=null,
     )
 
+    private data class ArtistProofSnapshot(val owner:ProviderPolicyGate,val group:VerifiedReferenceGroup,val lease:ProviderReadLease)
+    @Volatile private var publishedArtists:List<ArtistProofSnapshot> = emptyList()
     private val _search=MutableStateFlow(SearchView())
     val search=_search.asStateFlow()
     private val _detail=MutableStateFlow<DetailView?>(null)
@@ -128,14 +130,13 @@ internal class AriaContributionUiSession(
     fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
         val key=ariaSearchFold(title)
         if(key.isBlank())return null
-        return graph().groups.filter{it.type==AriaSearchType.ARTIST&&!it.singleOfficial&&
-            it.titles.values.all{title->ariaSearchFold(title)==key}}.singleOrNull()
+        return publishedArtists.filter{snapshot->gate()===snapshot.owner&&snapshot.lease.isCurrent()&&
+            snapshot.group.titles.values.all{title->ariaSearchFold(title)==key}}.singleOrNull()?.group
     }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
         item.takeIf{it in verifiedRows()}?.let(::referenceSearchKey)?.let(graph()::find)
-    private fun verifiedRows():List<CatalogSearchItem>{
-        val current=graph()
+    private fun verifiedRows(current:AriaVerifiedReferenceGraph=graph()):List<CatalogSearchItem>{
         val prefix=_search.value.rows.take(_search.value.visibleLimit).mapNotNull{row->
             referenceSearchKey(row)?.let(current::find)?.let{"${it.type.name}|${it.identity}"}
         }
@@ -152,7 +153,20 @@ internal class AriaContributionUiSession(
             }).map{it.row}.filter{it.identity.kind in kinds}
     }
     private fun publish(){
-        val rows=verifiedRows()
+        val graph=graph()
+        val gateOwner=owner
+        publishedArtists=if(gateOwner==null||gate()!==gateOwner)emptyList() else graph.groups.filter{
+            it.type==AriaSearchType.ARTIST&&!it.singleOfficial
+        }.mapNotNull{group->
+            val keys=group.keys.map{k->when(k.catalog){
+                AriaReferenceCatalog.AMS->BuiltInProviderKeys.APPLE_MUSIC_WEB
+                AriaReferenceCatalog.SPOTIFY->BuiltInProviderKeys.SPOTIFY
+                AriaReferenceCatalog.YOUTUBE_MUSIC->BuiltInProviderKeys.YOUTUBE_MUSIC
+            }}
+            val required=keys.flatMap{listOf(ProviderCapability.CATALOG_SEARCH to it,ProviderCapability.EDITORIAL_DISCOGRAPHY to it)}
+            ProviderReadLease.acquire(gateOwner,required)?.let{ArtistProofSnapshot(gateOwner,group,it)}
+        }
+        val rows=verifiedRows(graph)
         _search.value=_search.value.copy(rows=rows,
             hasMore=rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
             loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
@@ -176,6 +190,7 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     private fun resetProof(){
+        publishedArtists=emptyList()
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){

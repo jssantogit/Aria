@@ -33,6 +33,14 @@ internal data class AriaSignedStationDescriptor(
     val id:String,val scope:String,val title:String,val revision:String,val generation:String,val seedRoute:String,
 )
 internal data class AriaSignedAuthorialPage<T>(val rows:List<T>,val total:Int,val next:AriaPagedCursor?)
+internal fun ariaArtistRecipeTitle(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):String?=when(recipe.recipe){
+    "artist_panorama"->"Panorama: "+profile.title
+    "artist_collaborations"->"Colaborações: "+profile.title
+    "artist_discovery"->"Descobertas: "+profile.title
+    "artist_year"->profile.title+" em "+recipe.bucket
+    "artist_decade"->profile.title+": anos "+recipe.bucket
+    else->null
+}
 internal data class AriaSignedPlaylistBuffer(
     val descriptor:AriaSignedPlaylistDescriptor,val members:List<JsonObject>,val next:AriaPagedCursor?,
 )
@@ -136,14 +144,7 @@ internal class AriaSignedAuthorialCatalog(
         if(!isCurrent()||admittedArtists[profile.artistId]!=profile)return null
         val recipes=listOfNotNull(profile.panorama,profile.collaborations,profile.discovery)+profile.years+profile.decades
         if(recipe !in recipes)return null
-        val title=when(recipe.recipe){
-            "artist_panorama"->"Panorama: "+profile.title
-            "artist_collaborations"->"Colaborações: "+profile.title
-            "artist_discovery"->"Descobertas: "+profile.title
-            "artist_year"->profile.title+" em "+recipe.bucket
-            "artist_decade"->profile.title+": anos "+recipe.bucket
-            else->return null
-        }
+        val title=ariaArtistRecipeTitle(profile,recipe)?:return null
         val route=if(recipe.recipe=="artist_discovery")"entity/musicbrainz_artist/${profile.artistId}/aria_related_station_seed" else "entity/aria_editorial_playlist/${recipe.id}/members"
         val page=entities.page(route)?:return null
         if(page.total !in 6..minOf(recipe.eligibleRecordings,40)||page.rows.size!=page.total||page.next!=null)return null

@@ -5,7 +5,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.model.SearchFilter
 import com.music.aria.data.model.ShelfItem
-import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.*
+import kotlinx.serialization.json.*
 import com.music.aria.ui.screens.NativeCatalogSearchSupplement
 import com.music.aria.ui.screens.NativeCatalogSearchUiRow
 import kotlinx.coroutines.*
@@ -50,27 +51,36 @@ internal fun ariaOwnSearchGenres(query:String,genres:List<AriaOwnSearchGenre>):L
 internal class AriaOwnCollectionSearchState(
     private val query:String,private val genres:List<AriaOwnSearchGenre>,private val filter:SearchFilter,
     private val scope:CoroutineScope,
+    private val artistProof:VerifiedReferenceGroup?=null,
+    private val artistProofCurrent:()->Boolean={false},
 ){
     private sealed interface Hit{
         val card:ShelfItem
         data class Playlist(val descriptor:AriaSignedPlaylistDescriptor):Hit{
             override val card get()=ariaSignedPlaylistCard(descriptor)
         }
+        data class ArtistStation(val profile:AriaSignedArtistProfile,val revision:String):Hit{
+            override val card get()=ariaArtistStationCard(profile)
+        }
         data class Station(val descriptor:AriaSignedStationDescriptor,val segment:String):Hit{
             override val card get()=ariaSignedStationCard(descriptor)
         }
     }
-    private enum class Kind{GLOBAL,GENRE,CATALOG,STATIONS}
+    private enum class Kind{GLOBAL,GENRE,CATALOG,STATIONS,ARTIST}
     private data class Lane(val kind:Kind,val segment:String?=null,val cursor:AriaPagedCursor?=null,val exhausted:Boolean=false)
     private val alive=AtomicBoolean(true)
     private var owner:AriaSignedAuthorialCatalog?=null
+    private var artistBound=false
+    private var artistProfile:AriaSignedArtistProfile?=null
+    private var artistRecipes:List<AriaArtistRecipeDefinition> = emptyList()
+    private var artistOffset=0
     private var lanes by mutableStateOf<List<Lane>>(emptyList())
     private var hits by mutableStateOf<List<Hit>>(emptyList())
     private var limit by mutableIntStateOf(20)
     var loading by mutableStateOf(false);private set
     private var turn=0
-    fun current()=alive.get()&&owner?.isCurrent()==true
-    fun close(){alive.set(false);owner=null;hits=emptyList();lanes=emptyList()}
+    fun current()=alive.get()&&owner?.isCurrent()==true&&(!artistBound||artistProofCurrent())
+    fun close(){alive.set(false);owner=null;hits=emptyList();lanes=emptyList();artistProfile=null;artistRecipes=emptyList()}
     private fun matches()=if(current())hits.sortedWith(compareByDescending<Hit>{ariaSearchFold(it.card.title)==ariaSearchFold(query)}
         .thenBy{it.card.title.length})else emptyList()
     val rows:List<NativeCatalogSearchUiRow> get()=matches().take(limit).map{
@@ -84,8 +94,11 @@ internal class AriaOwnCollectionSearchState(
         return AriaSignedPlaylistPresentation(s,hit.descriptor).handle{current()&&owner===s}
     }
     fun openStation(key:String):AriaStationRequest?{
-        val hit=matches().take(limit).filterIsInstance<Hit.Station>().singleOrNull{it.card.browseId==key}?:return null
-        return AriaStationRequest.Genre(hit.segment,hit.descriptor)
+        return when(val hit=matches().take(limit).singleOrNull{it.card.browseId==key}){
+            is Hit.Station->AriaStationRequest.Genre(hit.segment,hit.descriptor)
+            is Hit.ArtistStation->AriaStationRequest.Artist(hit.profile,hit.revision)
+            else->null
+        }
     }
     private fun accept(all:List<Hit>){
         if(!current())return
@@ -98,13 +111,66 @@ internal class AriaOwnCollectionSearchState(
         val global=selected.isEmpty()&&(words.any{it.matches(Regex("(19|20)[0-9]{2}"))}||words.any{it in setOf("musica","anos")})
         val general=selected.isEmpty()&&!global&&words.isEmpty()
         val stationOnly=filter==SearchFilter.ALL&&selected.isEmpty()&&words.any{it in setOf("estacao","estacoes")}
-        if(selected.isEmpty()&&!global&&!general&&!stationOnly)return
+        val artistName=ariaOwnArtistIntent(query)
+        val useArtist=selected.isEmpty()&&!general&&artistName!=null&&artistProof!=null&&artistProofCurrent()
+        if(selected.isEmpty()&&!global&&!general&&!stationOnly&&!useArtist)return
         val gate=ProviderRuntime.gateOrNull()?:return
         val lease=acquireMusicBrainzIndexGenreDiscoveryLease(gate)?:return
         val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
         fun permitted()=alive.get()&&lease.isCurrent()&&ProviderRuntime.gateOrNull()===gate&&MusicBrainzIndexAndroidRuntime.current()===cfg
         loading=true
         try{
+            if(useArtist){
+                val name=artistName?:return
+                val proof=artistProof?:return
+                val mbLease=ProviderReadLease.acquire(gate,listOf(
+                    ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+                    ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ))?:return
+                fun artistAllowed()=permitted()&&mbLease.isCurrent()&&artistProofCurrent()
+                val result=withContext(Dispatchers.IO){
+                    if(!artistAllowed())return@withContext null
+                    val s=cfg.prepareStaticAuthorial(::artistAllowed)?:return@withContext null
+                    val metadata=cfg.prepareStaticMetadata(::artistAllowed)?:return@withContext null
+                    if(metadata.generation!=s.generation)return@withContext null
+                    val page=metadata.exact("name",ariaStaticNormalizedKey(name))?:return@withContext null
+                    if(page.next!=null||page.rows.size !in 1..8)return@withContext null
+                    fun JsonObject.str(k:String)=(get(k) as? JsonPrimitive)?.takeIf{it.isString}?.content
+                    val candidates=page.rows.mapNotNull{row->
+                        val id=row["identity"] as? JsonObject?:return@mapNotNull null
+                        val title=row.str("name")?:return@mapNotNull null
+                        if(id.str("namespace")!="musicbrainz_artist"||ariaSearchFold(title)!=ariaSearchFold(name))return@mapNotNull null
+                        id.str("id")?.takeIf{runCatching{java.util.UUID.fromString(it).toString()==it}.getOrDefault(false)}
+                            ?.let{it to title}
+                    }.toMap()
+                    if(candidates.isEmpty())return@withContext null
+                    val mb=MusicBrainzClient(admission={gate})
+                    val links=linkedMapOf<String,List<ReferenceArtistLink>>()
+                    for((id,title) in candidates){
+                        if(!artistAllowed())return@withContext null
+                        val raw=try{withTimeoutOrNull(20_000){mb.get("artist/$id",mapOf("fmt" to "json","inc" to "url-rels"),
+                            ProviderCapability.IDENTITY)}}catch(c:CancellationException){throw c}catch(_:Exception){null}?:return@withContext null
+                        val root=runCatching{Json.parseToJsonElement(raw) as? JsonObject}.getOrNull()?:return@withContext null
+                        if(root.str("id")!=id||ariaSearchFold(root.str("name").orEmpty())!=ariaSearchFold(title))return@withContext null
+                        links[id]=referenceArtistLinks(id,raw)
+                    }
+                    val id=verifiedReferenceArtistMbid(proof,name,candidates,links)?:return@withContext null
+                    val profile=s.artistProfile(id)?.takeIf{ariaSearchFold(it.title)==ariaSearchFold(name)}?:return@withContext null
+                    val station=if(filter==SearchFilter.ALL&&profile.stationVerifiedPool&&
+                        ariaOwnCollectionTitleMatches(query,"Estação: "+profile.title))
+                        s.artistMixedStationQueue(profile)!=null||s.artistStationQueue(profile)!=null else false
+                    if(artistAllowed())Triple(s,profile,station)else null
+                }?:return
+                if(!artistAllowed())return
+                owner=result.first;artistBound=true;artistProfile=result.second
+                artistRecipes=(listOfNotNull(result.second.panorama,result.second.collaborations,result.second.discovery)+
+                    result.second.years+result.second.decades).filter{recipe->
+                    ariaArtistRecipeTitle(result.second,recipe)?.let{ariaOwnCollectionTitleMatches(query,it)}==true
+                }
+                if(result.third)accept(listOf(Hit.ArtistStation(result.second,result.first.revision)))
+                lanes=listOf(Lane(Kind.ARTIST,exhausted=artistRecipes.isEmpty()))
+                repeat(minOf(6,artistRecipes.size)){if(current())read(0)}
+                return
+            }
             val prepared=withContext(Dispatchers.IO){
                 if(selected.isEmpty()){
                     val s=cfg.prepareStaticAuthorial(::permitted)?:return@withContext null
@@ -141,8 +207,19 @@ internal class AriaOwnCollectionSearchState(
     private suspend fun read(index:Int){
         val s=owner?:return;val lane=lanes.getOrNull(index)?:return
         if(!current()||lane.exhausted)return
+        if(lane.kind==Kind.ARTIST){
+            val profile=artistProfile?:return
+            val recipe=artistRecipes.getOrNull(artistOffset)?:return
+            val descriptor=withContext(Dispatchers.IO){s.artistPlaylist(profile,recipe)}
+            if(!current()||owner!==s||lanes.getOrNull(index)!=lane)return
+            descriptor?.let{accept(listOf(Hit.Playlist(it)))}
+            artistOffset++
+            lanes=lanes.toMutableList().also{it[index]=lane.copy(exhausted=artistOffset>=artistRecipes.size)}
+            return
+        }
         val result=withContext(Dispatchers.IO){
             when(lane.kind){
+                Kind.ARTIST->null
                 Kind.GLOBAL->s.globalPlaylists(lane.cursor)?.let{it.rows.map{d->Hit.Playlist(d)} to it.next}
                 Kind.GENRE,Kind.CATALOG->s.playlists(lane.segment,lane.cursor)?.let{it.rows.map{d->Hit.Playlist(d)} to it.next}
                 Kind.STATIONS->s.stations(lane.segment,lane.cursor)?.let{p->
@@ -169,12 +246,13 @@ internal class AriaOwnCollectionSearchState(
 }
 
 @Composable internal fun rememberAriaOwnCollectionSearch(query:String,filter:SearchFilter,
-    enabled:Boolean,genres:List<AriaOwnSearchGenre>):AriaOwnCollectionSearchState{
+    enabled:Boolean,genres:List<AriaOwnSearchGenre>,artistProof:VerifiedReferenceGroup?=null,
+    artistProofCurrent:()->Boolean={false}):AriaOwnCollectionSearchState{
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val credentialRevision=AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
-    val state=remember(query,filter,enabled,genres,policy,credentialRevision){
-        AriaOwnCollectionSearchState(query,genres,filter,scope)
+    val state=remember(query,filter,enabled,genres,policy,credentialRevision,artistProof){
+        AriaOwnCollectionSearchState(query,genres,filter,scope,artistProof,artistProofCurrent)
     }
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,enabled){if(enabled&&filter in setOf(SearchFilter.ALL,SearchFilter.PLAYLISTS))state.prepare()}
