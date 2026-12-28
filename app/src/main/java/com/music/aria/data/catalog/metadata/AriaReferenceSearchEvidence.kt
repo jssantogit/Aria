@@ -2,12 +2,14 @@ package com.music.aria.data.catalog.metadata
 
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
+import kotlinx.coroutines.*
 
 /** A proof snapshot exposes only still-authorized direct pairs. It may
  * lose a source after loading; the public projection must re-evaluate it. */
 internal fun interface AriaReferenceSearchProof{
     fun currentPairs():List<DirectReferenceArtistPair>
     fun currentOfficialEditions():List<AriaVerifiedOfficialSourceEdition> = emptyList()
+    fun currentRows():List<CatalogSearchItem> = emptyList()
 }
 internal fun interface AriaReferenceSearchEvidence{
     suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof
@@ -42,20 +44,75 @@ internal fun preferredReferenceEditions(rows:List<CatalogSearchItem>,query:Strin
         id?.takeIf{it.isNotBlank()}?.let{key.catalog to it}
     }.toSet()
 }
+internal data class ReferenceCompoundHint(val artist:String,val work:String)
+private fun workBase(title:String)=ariaSearchFold(title.replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),""))
+/** Query decomposition only proposes source reads. No artist/name match is
+ * itself identity evidence. Exact full-query artist intents need no extra
+ * traffic; a compound work+credit may need separate typed source queries. */
+internal fun referenceCompoundHints(query:String,rows:List<CatalogSearchItem>):List<ReferenceCompoundHint>{
+    val q=ariaSearchFold(query)
+    if(q.isBlank())return emptyList()
+    val exactArtistSources=rows.filter{it.identity.kind==CatalogSearchKind.ARTIST&&ariaSearchFold(it.title)==q}
+        .map{it.identity.provider}.distinct()
+    if(exactArtistSources.size>=2)return emptyList()
+    val explicit=rows.filter{it.identity.kind!=CatalogSearchKind.ARTIST}.mapNotNull{row->
+        val credit=row.subtitle?.trim()?.takeIf{it.isNotBlank()}?:return@mapNotNull null
+        val a=ariaSearchFold(credit)
+        val t=listOf(ariaSearchFold(row.title),workBase(row.title)).distinct().firstOrNull{
+            q=="$a $it"||q=="$it $a"
+        }?:return@mapNotNull null
+        ReferenceCompoundHint(credit,t)
+    }.distinctBy{ariaSearchFold(it.artist) to ariaSearchFold(it.work)}
+    if(explicit.isNotEmpty())return explicit.take(2)
+    val words=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
+    if(words.size !in 2..5)return emptyList()
+    // Prefer a multi-word artist at either end over speculative token fanout.
+    return listOf(ReferenceCompoundHint(words.dropLast(1).joinToString(" "),words.last()),
+        ReferenceCompoundHint(words.drop(1).joinToString(" "),words.first()))
+        .distinctBy{ariaSearchFold(it.artist) to ariaSearchFold(it.work)}.take(2)
+}
+
 internal class DirectAriaReferenceSearchEvidence(
-    gate:ProviderPolicyGate,currentGate:()->ProviderPolicyGate?,
+    private val gate:ProviderPolicyGate,private val currentGate:()->ProviderPolicyGate?,
 ):AriaReferenceSearchEvidence{
     private val reader=AriaDirectReferenceReader(gate,currentGate)
+    private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof{
-        val resolution=reader.resolve(referenceArtistSeeds(rows,query),query,preferredReferenceEditions(rows,query))
+        val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
+        suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>>=coroutineScope{
+            native.eligible(kind).map{provider->async{
+                if(currentGate()!==gate)return@async emptyList()
+                val lease=ProviderReadLease.acquire(gate,listOf(ProviderCapability.CATALOG_SEARCH to provider))?:return@async emptyList()
+                val response=withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}
+                if(!lease.isCurrent()||currentGate()!==gate)return@async emptyList()
+                (response as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items.orEmpty().map{lease to it}
+            }}.awaitAll().flatten()
+        }
+        for(hint in referenceCompoundHints(query,rows)){
+            val artistKey=ariaSearchFold(hint.artist);val workKey=ariaSearchFold(hint.work)
+            val artists=read(CatalogSearchKind.ARTIST,hint.artist).filter{ariaSearchFold(it.second.title)==artistKey}
+            if(artists.map{it.second.identity.provider}.distinct().size<2)continue
+            val byProvider=artists.groupBy{it.second.identity.provider}.mapValues{(_,values)->values.map{it.second.identity.nativeId}.toSet()}
+            extra+=artists
+            for(kind in listOf(CatalogSearchKind.TRACK,CatalogSearchKind.ALBUM)){
+                extra+=read(kind,hint.work).filter{(_,row)->
+                    val ids=byProvider[row.identity.provider].orEmpty()
+                    val sourceTitle=ariaSearchFold(row.title)
+                    (sourceTitle==workKey||workBase(row.title)==workKey)&&
+                        (row.artistNativeId?.let{it in ids}?: (ariaSearchFold(row.subtitle.orEmpty())==artistKey))
+                }
+            }
+        }
+        val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
+        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query))
         val graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
-        val candidates=rows.filter{row->
+        val singleCandidates=candidates.filter{row->
             val key=referenceSearchKey(row)
             key!=null&&key.type in setOf(AriaSearchType.ALBUM,AriaSearchType.TRACK)&&
                 graph.find(key)==null&&officialSourceEditionLabel(key.catalog,row.title)
         }.distinctBy{it.identity}.take(3)
-        for(row in candidates){
+        for(row in singleCandidates){
             val key=referenceSearchKey(row)?:continue
             val albumId=if(key.type==AriaSearchType.ALBUM)key.id else row.albumNativeId
             val anchor=resolution.anchors.filter{a->
@@ -70,6 +127,7 @@ internal class DirectAriaReferenceSearchEvidence(
         return object:AriaReferenceSearchProof{
             override fun currentPairs()=resolution.currentPairs()
             override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
+            override fun currentRows()=extra.filter{it.first.isCurrent()&&currentGate()===gate}.map{it.second}.distinctBy{it.identity}
         }
     }
 }

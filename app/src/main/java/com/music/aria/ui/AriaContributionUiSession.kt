@@ -107,6 +107,12 @@ internal class AriaContributionUiSession(
             override fun currentOfficialEditions()=proof.currentOfficialEditions().filter{allowed(it.candidate.catalog)}
         }})
     }
+    internal data class SearchProofDiagnostics(val rawRows:Int,val seeds:Int,val compoundHints:Int,val supplemental:Int,val graphArtists:Int,val graphTracks:Int)
+    internal fun proofDiagnostics():SearchProofDiagnostics {
+        val rows=rawRows();val proof=graph()
+        return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
+            proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK})
+    }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
         item.takeIf{it in verifiedRows()}?.let(::referenceSearchKey)?.let(graph()::find)
@@ -115,7 +121,10 @@ internal class AriaContributionUiSession(
         val prefix=_search.value.rows.take(_search.value.visibleLimit).mapNotNull{row->
             referenceSearchKey(row)?.let(current::find)?.let{"${it.type.name}|${it.identity}"}
         }
-        return verifiedReferenceSearchRows(searchKey,rawRows(),current,topResults=kinds.size>1,
+        val rows=(rawRows()+proofs.flatMap{it.currentRows()}.filter{row->
+            owner?.open(ProviderCapability.CATALOG_SEARCH,row.identity.provider)!=null&&sourceKey(row)!=null
+        }).distinctBy{it.identity}
+        return verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
             committedPrefix=prefix).map{it.row}.filter{it.identity.kind in kinds}
     }
     private fun publish(){
@@ -131,7 +140,7 @@ internal class AriaContributionUiSession(
         val raw=rawRows()
         val special=raw.mapNotNull{row->referenceSearchKey(row)?.takeIf{officialSourceEditionLabel(it.catalog,row.title)}}.toSet()
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey),special)
-        if(input==lastProofInput||input.first.map{it.catalog}.distinct().size<2)return
+        if(input==lastProofInput||(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()))return
         lastProofInput=input
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
