@@ -86,6 +86,23 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
         .flatMap{r->listOf(r.title,r.work).distinct().filter{w->q in setOf("$w ${r.credit}","${r.credit} $w")}.map{w->r.credit to w}}
         .distinct()
     val compound=compounds.singleOrNull()
+    // A credited work may be searched by a real title prefix. Resolve the
+    // artist portion against a unique CURRENT verified identity, then only
+    // rank confirmed works actually credited to that group. Never expand
+    // arbitrary name/text matches into public results.
+    val verifiedCompound=rows.filter{it.item.type==AriaSearchType.ARTIST&&it.item.verifiedArtist&&it.item.canonicalIdentity!=null}
+        .mapNotNull{artist->
+            val term=when{
+                q.startsWith(artist.title+" ")->q.removePrefix(artist.title+" ")
+                q.endsWith(" "+artist.title)->q.removeSuffix(" "+artist.title)
+                else->return@mapNotNull null
+            }
+            val identity=artist.item.canonicalIdentity!!
+            if(term.isBlank()||rows.none{work->work.item.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)&&
+                work.item.official&&identity in work.item.artistIdentities&&
+                (work.title==term||work.work==term||tokenPrefix(work.title,term)||tokenPrefix(work.work,term))})null
+            else identity to term
+        }.distinct().singleOrNull()
     val exactLexical=rows.any{sameWork(it.title,q)||sameWork(it.work,q)}
     fun rank(r:Text):AriaSearchRanked?{
         val x=r.item;val title=r.title;val credit=r.credit;val work=r.work
@@ -102,6 +119,15 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
             if(sameWork(normalizedArtist(title),normalizedArtist(q)))return hit(0,"exact_artist_name")
             if(tokenPrefix(title,q)||phrase(title,q)&&q.length>=5)return hit(3,"artist_phrase")
             if(!exactLexical&&oneEdit(title,q))return hit(6,"bounded_typo")
+            return null
+        }
+        if(verifiedCompound!=null&&x.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)){
+            val (artist,term)=verifiedCompound
+            if(x.official&&artist in x.artistIdentities){
+                if(title==term||work==term)return hit(0,"verified_exact_work_and_artist")
+                if(tokenPrefix(title,term)||tokenPrefix(work,term))return hit(1,"verified_work_prefix_and_artist")
+            }
+            if(title==q)return hit(4,"literal_title_alternative")
             return null
         }
         if(compound!=null&&x.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)){

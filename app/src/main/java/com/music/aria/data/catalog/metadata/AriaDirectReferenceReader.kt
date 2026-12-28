@@ -392,7 +392,7 @@ internal class AriaDirectReferenceReader(
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
                 .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys}.take(8).toSet()
-            val observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
+            var observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
                 source.mapNotNull{anchor->
                     val reads=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
                         .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
@@ -434,6 +434,30 @@ internal class AriaDirectReferenceReader(
                         (listOfNotNull(anchor.artistRow)+reads.flatMap{it.rows}).map{anchor to it}else null
                 }
             }}.awaitAll().flatten()}
+            // Exact edition layouts can differ by storefront and reissue.
+            // Only when the current candidate group is still unproven,
+            // read a bounded set of actual source-owned album-work
+            // contexts; these extra contexts do not themselves merge works.
+            if(matchDirectReferenceArtists(observed.map{it.first}).isEmpty()){
+                val byKey=observed.associateBy{it.first.catalog to it.first.nativeId}
+                val contextNames=anchors.flatMap{a->a.refs.map{referenceArtistAlbumContextTitle(it.title) to a.seed.catalog}}
+                    .groupBy({it.first},{it.second}).filter{(name,sources)->name.isNotBlank()&&sources.distinct().size>=2}
+                    .entries.sortedWith(compareByDescending<Map.Entry<String,List<AriaReferenceCatalog>>>{
+                        AriaReferenceCatalog.AMS in it.value&&AriaReferenceCatalog.SPOTIFY in it.value
+                    }.thenByDescending{it.value.distinct().size}).map{it.key}.take(8).toSet()
+                observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
+                    source.mapNotNull{anchor->
+                        val prior=byKey[anchor.seed.catalog to anchor.seed.nativeId]?:return@mapNotNull null
+                        val known=prior.first.editions.map{it.nativeId}.toSet()
+                        val refs=anchor.refs.filter{it.id !in known&&referenceArtistAlbumContextTitle(it.title) in contextNames}
+                            .distinctBy{referenceArtistAlbumContextTitle(it.title)}.take(4)
+                        val reads=refs.map{edition(anchor,it)}
+                        if(!anchor.current())return@mapNotNull null
+                        prior.first.copy(editions=(prior.first.editions+reads.mapNotNull{it.edition}).distinctBy{it.nativeId}) to
+                            (prior.second+reads.flatMap{it.rows}.map{anchor to it})
+                    }
+                }}.awaitAll().flatten()}
+            }
             evidence+=observed.map{it.first};display+=observed.flatMap{it.second}
         }
         return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display)

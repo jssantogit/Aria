@@ -145,6 +145,32 @@ class AriaVerifiedReferenceGraphTest{
         val fake2=row(BuiltInProviderKeys.SPOTIFY,CatalogSearchKind.ARTIST,"literal-s","Artist")
         assertTrue(verifiedReferenceSearchRows("Artist",listOf(fake,fake2,good.copy(title="Artist Tribute")),tribute).isEmpty())
     }
+    @Test fun confirmedCompoundArtistAndActualTitlePrefixOnly(){
+        val a=artist(AriaReferenceCatalog.AMS,"a");val s=artist(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val rows=listOf(row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist"),
+            row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"a-t0-1","Song 0 1","a"),
+            row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"a-t1-2","Song 1 2","a"))
+        assertEquals(listOf("Song 0 1"),verifiedReferenceSearchRows("Artist Song 0",rows,graph).map{it.row.title})
+        assertEquals(listOf("Song 0 1"),verifiedReferenceSearchRows("Song 0 Artist",rows,graph).map{it.row.title})
+        assertTrue(verifiedReferenceSearchRows("Artist unknown",rows,graph).isEmpty())
+    }
+    @Test fun differentDiscographyLayoutsCanCorroborateArtistOnly(){
+        fun source(c:AriaReferenceCatalog,id:String,year:Int,qualifier:String)=DirectReferenceArtist(c,id,"Artist",
+            listOf("Blue","Red").mapIndexed{n,name->
+                DirectReferenceEdition(c,id+n,id,"$name ($qualifier)",year,true,setOf(id),
+                    (1..4).map{pos->DirectReferenceTrack(id+n+"-"+pos,"Work $n $pos",180000+pos.toLong(),pos,setOf(id))})
+            })
+        val a=source(AriaReferenceCatalog.AMS,"a",1969,"2019 Mix")
+        val s=source(AriaReferenceCatalog.SPOTIFY,"s",2009,"Remastered 2009")
+        val proof=matchDirectReferenceArtists(listOf(a,s)).single()
+        assertEquals(2,proof.artistContexts.size)
+        assertTrue(proof.editions.isEmpty()&&proof.codeRecordings.isEmpty()&&proof.partialAnchors.isEmpty())
+        assertEquals(listOf(AriaSearchType.ARTIST),buildVerifiedReferenceGraph(listOf(proof)).groups.map{it.type})
+        assertTrue(matchDirectReferenceArtists(listOf(a,s.copy(editions=s.editions.take(1)))).isEmpty())
+        val wrong=s.copy(editions=s.editions.map{e->e.copy(tracks=e.tracks.map{it.copy(durationMs=it.durationMs+5000)})})
+        assertTrue(matchDirectReferenceArtists(listOf(a,wrong)).isEmpty())
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")
