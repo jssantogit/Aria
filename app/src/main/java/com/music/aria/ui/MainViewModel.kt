@@ -6082,7 +6082,7 @@ data class MusicBrainzGenreDiscoverySession(
                         catalogMusicBrainzQuery = null
                         if (searchSubmitted && _searchSource.value == SearchSource.CANONICAL &&
                             _query.value.isNotBlank()
-                        ) runCanonicalCatalogSearch(_query.value.trim())
+                        ) runVerifiedCatalogSearch(_query.value.trim())
                     }
                 }
             }
@@ -6375,7 +6375,7 @@ data class MusicBrainzGenreDiscoverySession(
             }
             SearchSource.CANONICAL -> {
                 SearchHistory.recordCanonicalQuery(term)
-                runCanonicalCatalogSearch(term.trim())
+                runVerifiedCatalogSearch(term.trim())
             }
             SearchSource.ADDONS -> runAddonSearch(term.trim())
             SearchSource.LIBRARY -> loadLibrarySongs()
@@ -6450,7 +6450,7 @@ data class MusicBrainzGenreDiscoverySession(
             resetCanonicalSearchPagination()
             _canonicalResults.value = null
             clearCanonicalCatalogNavigation()
-            showCachedCanonicalTypeahead(newValue.trim())
+            // Public typeahead is text/taxonomy only until verified after submit.
         }
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); YouTube's completions have nothing to add to it.
@@ -6479,7 +6479,7 @@ data class MusicBrainzGenreDiscoverySession(
         }
         if (_searchSource.value == SearchSource.CANONICAL) {
             SearchHistory.recordCanonicalQuery(q)
-            runCanonicalCatalogSearch(q)
+            runVerifiedCatalogSearch(q)
             return
         }
         runSearch(anonymous = false)
@@ -7801,6 +7801,37 @@ data class MusicBrainzGenreDiscoverySession(
      * MBID into Song.videoId (that would route it through YouTube playback).
      * A provider-owned MediaAsset lookup must be wired before enabling play.
      */
+    private fun verifiedCatalogKinds(filter:SearchFilter):Set<CatalogSearchKind> = when(filter){
+        SearchFilter.ALL->CatalogSearchKind.entries.toSet()
+        SearchFilter.ARTISTS->setOf(CatalogSearchKind.ARTIST)
+        SearchFilter.ALBUMS->setOf(CatalogSearchKind.ALBUM)
+        SearchFilter.SONGS->setOf(CatalogSearchKind.TRACK)
+        else->emptySet()
+    }
+
+    /** The committed public query has one owner. Cancel the old primary
+     * provider cascade rather than presenting its raw candidates alongside
+     * the independently confirmed source projection. */
+    private fun runVerifiedCatalogSearch(query:String){
+        canonicalSearchJob?.cancel();canonicalTypeaheadJob?.cancel()
+        appleEditorialSearchJob?.cancel();appleArtistSearchJob?.cancel();appleTrackSearchJob?.cancel()
+        appleMusicWebSearchUi.clear();appleMusicWebDetailNavigation.clear()
+        clearLegacyPublicSearchNavigation()
+        _searchScrollReset.value+=1
+        ariaContributionUi.clear()
+        ariaContributionUi.start(query,verifiedCatalogKinds(_filter.value))
+    }
+    private fun diskCancelLegacySearchNavigation(){
+        resetCanonicalSearchPagination();resetApplePublicSearchPaging()
+        catalogMusicBrainzQuery=null;catalogAppleQuery=null;catalogDiscogsQuery=null
+        discogsNativeCatalog.clearSearch();discogsNativeCatalog.backAll()
+        backAppleEditorialAlbum();backAppleEditorialArtist();clearCanonicalCatalogNavigation()
+        _detailStack.update{pages->pages.filterNot{it.browseId.startsWith("catalog:")}}
+        _canonicalResults.value=null;_appleEditorialResults.value=null
+        _appleEditorialArtists.value=null;_appleEditorialTracks.value=null
+        _catalogSearchMusicBrainzVisible.value=false;_catalogDiscogsSearchVisible.value=false
+    }
+
     private fun runCanonicalCatalogSearch(query: String) {
         appleMusicWebDetailNavigation.clear()
         appleMusicWebSearchUi.clear()
@@ -8789,7 +8820,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (source == SearchSource.CANONICAL) {
             _searchScrollReset.value += 1
             if (searchSubmitted && _query.value.isNotBlank()) {
-                routeCatalogFilterFromExistingSearch(_query.value.trim())
+                ariaContributionUi.start(_query.value.trim(),verifiedCatalogKinds(value))
             }
             return
         }

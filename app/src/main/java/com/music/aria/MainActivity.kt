@@ -6359,12 +6359,7 @@ private fun AriaApp(
                                 detailActiveShelf = null
                                 viewModel.discogsNativeCatalog.openReleaseFromSearch(row)
                             },
-                            canonicalPublicPlaylists = com.music.aria.ui.rememberCanonicalPublicPlaylistSearchUi(
-                                viewModel = viewModel,
-                                query = query,
-                                active = searchSource == SearchSource.CANONICAL &&
-                                    filter == SearchFilter.PLAYLISTS,
-                            ),
+                            canonicalPublicPlaylists = null, // raw external playlists are not independently admitted
                             onCanonicalPlaylistOpen = openPublicSearchPlaylist,
                             onCanonicalPlaylistLongPress = { row ->
                                 heldServerSearchRow = null
