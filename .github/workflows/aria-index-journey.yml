@@ -2,7 +2,7 @@ name: Aria Index — search through album tracks
 on:
   push:
     branches: [feat/aria-composed-engine-20261227]
-    paths: ['scripts/aria_engine_pages.py','.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
+    paths: ['scripts/aria_engine_pages.py','.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaReferenceArtistIdentity.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
   workflow_dispatch:
 permissions:
   actions: read

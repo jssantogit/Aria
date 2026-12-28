@@ -16,8 +16,9 @@ WIDTH={"url":5,"link_type":16,"link":11,"link_attribute":3,"link_attribute_type"
  "l_artist_url":9,"l_release_url":9,"l_recording_url":9,"artist":19,"release":14,"recording":9,"release_status":6}
 KINDS=("artist","release","recording")
 PROVIDERS=("ams","spotify","youtube_music")
+APPLE_ARTIST_STREAMING="63cc5d1f-f096-4c94-a43f-ecb32ea94161"
 STREAM_TYPES={
- "artist":{"769085a1-c2f7-4c24-a532-2375a77693bd","63cc5d1f-f096-4c94-a43f-ecb32ea94161"},
+ "artist":{"769085a1-c2f7-4c24-a532-2375a77693bd",APPLE_ARTIST_STREAMING},
  "release":{"08445ccf-7b99-4438-9f9a-fb9ac18099ee","320adf26-96fa-4183-9045-1f5f32f833cb"},
  "recording":{"7e41ef12-a124-4324-afdb-fdbae687a89c","b5f3058a-666c-406f-aafb-f9249fc7b122"},
 }
@@ -68,7 +69,7 @@ def exact_native(raw):
     except (ValueError,UnicodeError):return None
 def relation_allowed(kind,provider,type_gid):
     if kind=="artist":
-        if provider=="ams":return type_gid==APPLE_ARTIST
+        if provider=="ams":return type_gid in (APPLE_ARTIST,APPLE_ARTIST_STREAMING)
         if provider=="youtube_music":return type_gid==YT_ARTIST
     return type_gid in STREAM_TYPES.get(kind,set())
 def init(db):

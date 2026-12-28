@@ -16,6 +16,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AriaContributionUiSessionTest {
+    @Test fun appleStreamingArtistRequiresExactUnambiguousForwardLink() {
+        val id="02020202-0202-4202-a202-020202020202"
+        val stream="63cc5d1f-f096-4c94-a43f-ecb32ea94161"
+        val specific="64785d6c-2eeb-4f86-9418-b6c2d6c53c13"
+        fun row(path:String,type:String=stream) =
+            """{"type-id":"$type","target-type":"url","direction":"forward","ended":false,"attributes":[],"url":{"resource":"https://music.apple.com/$path"}}"""
+        fun ids(rows:String,subject:String=id)=referenceArtistLinks(id,
+            """{"id":"$subject","relations":[$rows]}""").filter { it.catalog==AriaReferenceCatalog.AMS }.map { it.nativeId }
+        val good=row("br/artist/beyonc%C3%A9/123?uo=4")
+        assertEquals(listOf("123"),ids(good))
+        assertEquals(listOf("123"),ids(good+","+row("artist/id123",specific)))
+        assertTrue(ids(good+","+row("artist/456",specific)).isEmpty())
+        assertTrue(ids(good,id.reversed()).isEmpty())
+        for(bad in listOf(good.replace("forward","backward"),good.replace("false","true"),
+            good.replace("[]","[\"video\"]"),good.replace("apple.com","apple.com.evil"),
+            good.replace(stream,"769085a1-c2f7-4c24-a532-2375a77693bd"),row("artist/123?i=1"),
+            row("artist/a%2fb/123"),row("us/album/123"),row("artist/0123"))) {
+            assertTrue(bad,ids(bad).isEmpty())
+        }
+    }
     private val y=BuiltInProviderKeys.YOUTUBE_MUSIC
     private val s=BuiltInProviderKeys.SPOTIFY
     private fun policy(enabled:Set<ProviderKey>)=ProviderCapabilityPolicy(

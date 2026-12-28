@@ -86,12 +86,27 @@ jobs:
               counts["+".join(sorted(ids)) or "none"]+=1
               counts["before_multi"]+=int(len(row["providers"])>=2)
               counts["after_multi"]+=int(len(ids)>=2)
+              counts["after_ams"]+=int("ams" in ids)
+          assert counts["before_multi"]==131
+          if (root/"reference-links/snapshot.txt").read_text().strip()=="20261226-002605":
+              assert (counts["after_multi"],counts["after_ams"])==(614,631),counts
           print("SAME_SAMPLE",dict(counts))
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: aria-reference-link-candidate-inventory
           path: ${{ runner.temp }}/reference-links/candidate/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build and verify unsigned reciprocal lookup
+        run: |
+          root="$RUNNER_TEMP/reference-links"
+          python3 -u scripts/aria_reference_candidate_lookup.py --database "$root/candidate/reference-links-candidate.sqlite" --summary "$root/candidate/summary.json" --output "$root/lookup" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reference-candidate-lookup
+          path: ${{ runner.temp }}/reference-links/lookup/
           if-no-files-found: error
           retention-days: 14
       - name: Remove scratch

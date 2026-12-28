@@ -10,21 +10,45 @@ import kotlinx.serialization.json.*
 /** An asserted link is a candidate, not public-search proof. */
 internal data class ReferenceArtistLink(val catalog:AriaReferenceCatalog,val nativeId:String)
 internal data class ReferenceArtistDetail(val catalog:AriaReferenceCatalog,val nativeId:String,val title:String)
+private const val APPLE_ARTIST_REL="64785d6c-2eeb-4f86-9418-b6c2d6c53c13"
+private const val ARTIST_STREAM_REL="63cc5d1f-f096-4c94-a43f-ecb32ea94161"
+private val appleArtistPath=Regex("/(?:[a-z]{2}/)?artist/(?:([^/]+)/)?(?:id)?([1-9][0-9]{0,17})/?")
+private val unsafeAppleSlug=Regex("%(?:2f|5c|00|25|2e)",RegexOption.IGNORE_CASE)
+private val appleTrackingKeys=setOf("uo","at","ct","app","itsct","itscg")
+
+private fun appleArtistId(resource:String):String? {
+    val uri=runCatching { java.net.URI(resource) }.getOrNull() ?: return null
+    if(uri.scheme !in setOf("http","https") ||
+        uri.rawAuthority?.lowercase() !in setOf("music.apple.com","itunes.apple.com") ||
+        uri.rawFragment!=null) return null
+    val path=appleArtistPath.matchEntire(uri.rawPath ?: return null) ?: return null
+    val slug=path.groupValues[1]
+    if(slug=="." || slug==".." || unsafeAppleSlug.containsMatchIn(slug)) return null
+    val keys=uri.rawQuery?.split('&')?.map { it.substringBefore('=') }.orEmpty()
+    if(keys.distinct().size!=keys.size || !appleTrackingKeys.containsAll(keys)) return null
+    return path.groupValues[2]
+}
+
 internal fun referenceArtistLinks(mbid:String,raw:String):List<ReferenceArtistLink>{
     if(raw.length>2_000_000)return emptyList()
     val root=runCatching{Json.parseToJsonElement(raw) as? JsonObject}.getOrNull()?:return emptyList()
     val rows=root["relations"] as? JsonArray?:return emptyList()
     if(rows.size>250)return emptyList()
     fun JsonObject.string(k:String)=(get(k) as? JsonPrimitive)?.contentOrNull
-    // The Apple portrait parser also checks URL shape, exact MBID and source
-    // relation type. Tighten its input here to settled forward audio links.
+    if(root.string("id")!=mbid || !Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}").matches(mbid))return emptyList()
     val settled=rows.mapNotNull{it as? JsonObject}.filter{
         it.string("direction")=="forward"&&it.string("ended")!="true"&&
         (it["attributes"] as? JsonArray).orEmpty().none{a->(a as? JsonPrimitive)?.contentOrNull.equals("video",true)}&&
         (it["attribute-ids"] as? JsonObject).orEmpty().values.none{a->(a as? JsonPrimitive)?.contentOrNull=="112054d5-e706-4dd8-99ea-09aabee36cd6"}
     }
     val filtered=JsonObject(root+("relations" to JsonArray(settled))).toString()
-    val a=parseMusicBrainzArtistApplePortrait(mbid,filtered)?.link?.browseId?.substringAfterLast(':')
+    // Both MB relation types can identify the same artist. Never pick a winner on conflict.
+    val a=settled.mapNotNull { rel ->
+        if(rel.string("type-id") !in setOf(APPLE_ARTIST_REL,ARTIST_STREAM_REL)) return@mapNotNull null
+        if(rel.string("target-type")?.let { it!="url" }==true) return@mapNotNull null
+        val url=rel["url"] as? JsonObject ?: return@mapNotNull null
+        url.string("resource")?.let(::appleArtistId)
+    }.distinct().singleOrNull()
     val links=parseNativeArtLinks(NativeArtEntity.ARTIST,mbid,filtered).orEmpty().mapNotNull{
         val catalog=when(it.provider){
             BuiltInProviderKeys.SPOTIFY->AriaReferenceCatalog.SPOTIFY
