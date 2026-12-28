@@ -2,7 +2,7 @@ name: Aria Index — search through album tracks
 on:
   push:
     branches: [feat/aria-composed-engine-20261227]
-    paths: ['.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
+    paths: ['scripts/aria_engine_pages.py','.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
   workflow_dispatch:
 permissions:
   actions: read
@@ -46,6 +46,17 @@ jobs:
           done
           test "$state" = success
           gh run download "$PROJECTION_RUN" -n aria-engine-projection -D journey
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52254456742
+          name: aria-reference-candidate-lookup
+          path: ${{ runner.temp }}/reference
+      - name: Read targeted signed discography pages
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 -u scripts/aria_engine_pages.py
       - name: Test verified search, discographies, album detail and menu
         run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaIndexEngineLiveTest
       - name: Report observed paths and latency
