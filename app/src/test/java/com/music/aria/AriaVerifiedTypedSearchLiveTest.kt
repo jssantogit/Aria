@@ -55,6 +55,23 @@ class AriaVerifiedTypedSearchLiveTest{
                 target.flatMap{r->session.visibleProof(r)?.claims.orEmpty().map{it.proof.name}}.distinct().joinToString(","),
                 session.diagnosticAlbumLabels().joinToString(" | "){safe(it)}).joinToString("\t")
         }
+        // Typed artist queries are actual discography views: exact current
+        // artist group, no same-name credit noise, AMS when proof has it.
+        for((artist,kind) in listOf("NewJeans" to CatalogSearchKind.ALBUM,
+                "ILLIT" to CatalogSearchKind.TRACK,"Metallica" to CatalogSearchKind.ALBUM)){
+            val start=System.currentTimeMillis()
+            session.start(artist,setOf(kind))
+            val settled=withTimeoutOrNull(180_000L){session.search.first{it.query==artist&&!it.loading}}!=null
+            val group=session.exactVerifiedArtist(artist)
+            val rows=session.visibleVerifiedRows().take(20)
+            val claims=rows.mapNotNull{session.visibleProof(it)}
+            val duplicate=claims.size-claims.map{it.identity}.distinct().size
+            val owned=claims.count{group?.identity in it.artists}
+            val ams=rows.count{it.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB}
+            if(!settled||group==null||rows.isEmpty()||claims.size!=rows.size||owned!=rows.size||
+                duplicate!=0||rows.any{it.identity.kind!=kind})errors++
+            lines+="discography:$artist\t$kind\t$settled\t${rows.size}\t$owned\t${rows.count{!it.artworkUrl.isNullOrBlank()}}\t$duplicate\t${System.currentTimeMillis()-start}\tams=$ams\t\t"
+        }
         session.start("NewJeans",CatalogSearchKind.entries.toSet())
         val initial=withTimeoutOrNull(180_000L){session.search.first{it.query=="NewJeans"&&!it.loading}}!=null
         val before=session.visibleVerifiedRows().take(20).map{it.identity.kind to ariaSearchFold(it.title)}

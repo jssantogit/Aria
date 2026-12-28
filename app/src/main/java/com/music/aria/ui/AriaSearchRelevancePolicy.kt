@@ -82,6 +82,7 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
         it.item.canonicalIdentity!=null&&sameWork(normalizedArtist(it.title),normalizedArtist(q))}
         .mapNotNull{it.item.canonicalIdentity}.distinct()
     val anchor=anchors.singleOrNull()?.takeIf{topResults}
+    val typedArtist=anchors.singleOrNull()?.takeUnless{topResults}
     val compounds=rows.filter{it.item.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)&&it.credit.isNotBlank()}
         .flatMap{r->listOf(r.title,r.work).distinct().filter{w->q in setOf("$w ${r.credit}","${r.credit} $w")}.map{w->r.credit to w}}
         .distinct()
@@ -121,6 +122,14 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
             if(sameWork(normalizedArtist(title),normalizedArtist(q)))return hit(0,"exact_artist_name")
             if(tokenPrefix(title,q)||phrase(title,q)&&q.length>=5)return hit(3,"artist_phrase")
             if(!exactLexical&&oneEdit(title,q))return hit(6,"bounded_typo")
+            return null
+        }
+        if(typedArtist!=null&&x.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)){
+            // In a typed work tab, the literal work title is still a real
+            // alternate intent. Otherwise a same-name credit is insufficient:
+            // the work must be linked to the confirmed artist identity.
+            if(sameWork(title,q)||sameWork(work,q))return hit(0,"exact_title")
+            if(x.official&&typedArtist in x.artistIdentities)return hit(1,"official_work_of_verified_typed_artist")
             return null
         }
         if(verifiedCompound!=null&&x.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)){

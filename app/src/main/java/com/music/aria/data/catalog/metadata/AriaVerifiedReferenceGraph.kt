@@ -11,6 +11,7 @@ internal data class VerifiedReferenceGroup(
     val titles:Map<ReferenceNativeKey,String> = emptyMap(),val singleOfficial:Boolean=false,
     val isrcKeys:Set<ReferenceNativeKey> = emptySet(),
     val albumAudioKeys:Set<ReferenceNativeKey> = emptySet(),
+    val recordingCode:String?=null,val recordingDuration:LongRange?=null,
 ) {
     val identity:String get()="reference:${type.name}:"+keys.sortedWith(compareBy({it.catalog.ordinal},{it.id}))
         .joinToString("|"){"${it.catalog.name}:${it.id}"}
@@ -31,7 +32,8 @@ internal class AriaVerifiedReferenceGraph internal constructor(
     fun find(key:ReferenceNativeKey):VerifiedReferenceGroup?=byKey[key]
 }
 private data class ReferenceEdge(val x:ReferenceNativeKey,val y:ReferenceNativeKey,val xTitle:String,val yTitle:String,val artist:String?=null,
-    val xCode:String?=null,val yCode:String?=null,val albumAudio:Boolean=false)
+    val xCode:String?=null,val yCode:String?=null,val albumAudio:Boolean=false,
+    val xDuration:Long?=null,val yDuration:Long?=null)
 private fun proofTitle(type:AriaSearchType,title:String)=if(type==AriaSearchType.ALBUM)directReferenceEditionTitle(title)else ariaSearchFold(title)
 private fun components(edges:List<ReferenceEdge>):List<VerifiedReferenceGroup>{
     val adj=linkedMapOf<ReferenceNativeKey,MutableSet<ReferenceNativeKey>>()
@@ -61,7 +63,12 @@ private fun components(edges:List<ReferenceEdge>):List<VerifiedReferenceGroup>{
             .flatMap{listOf(it.x,it.y)}.toSet()
         val audioKeys=related.filter{it.albumAudio}.flatMap{listOf(it.x,it.y)}.toSet()
         val artists=related.mapNotNull{it.artist}.toSet()
-        out+=VerifiedReferenceGroup(start.type,group,artists,names.mapValues{it.value.first()},isrcKeys=codeKeys,albumAudioKeys=audioKeys)
+        val durations=related.flatMap{listOfNotNull(it.xDuration,it.yDuration)}
+        val range=if(start.type==AriaSearchType.TRACK&&durations.size==related.size*2&&
+            durations.all{it in 15_000L..7_200_000L}&&durations.maxOrNull()!!-durations.minOrNull()!!<=2_000L)
+            durations.minOrNull()!!..durations.maxOrNull()!! else null
+        out+=VerifiedReferenceGroup(start.type,group,artists,names.mapValues{it.value.first()},isrcKeys=codeKeys,albumAudioKeys=audioKeys,
+            recordingCode=codes.singleOrNull()?.takeIf{codeKeys.map{it.catalog}.distinct().size>=2},recordingDuration=range)
     }
     return out
 }
@@ -95,13 +102,15 @@ internal fun buildVerifiedReferenceGraph(provenPairs:List<DirectReferenceArtistP
             for(match in partial.tracks){
                 val a=match.left;val b=match.right
                 trackEdges+=ReferenceEdge(ReferenceNativeKey(AriaSearchType.TRACK,partial.left.catalog,a.nativeId),
-                    ReferenceNativeKey(AriaSearchType.TRACK,partial.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc)
+                    ReferenceNativeKey(AriaSearchType.TRACK,partial.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc,
+                    xDuration=a.durationMs,yDuration=b.durationMs)
             }
         }
         for(match in pair.codeRecordings){
             val a=match.left;val b=match.right
             trackEdges+=ReferenceEdge(ReferenceNativeKey(AriaSearchType.TRACK,pair.left.catalog,a.nativeId),
-                ReferenceNativeKey(AriaSearchType.TRACK,pair.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc)
+                ReferenceNativeKey(AriaSearchType.TRACK,pair.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc,
+                    xDuration=a.durationMs,yDuration=b.durationMs)
         }
         for(edition in pair.editions){
             val editionGroup=byAlbum[album(edition.left)]?:continue
@@ -109,7 +118,8 @@ internal fun buildVerifiedReferenceGraph(provenPairs:List<DirectReferenceArtistP
             for((a,b) in edition.left.tracks.zip(edition.right.tracks)){
                 if(a.position!=b.position)continue
                 trackEdges+=ReferenceEdge(ReferenceNativeKey(AriaSearchType.TRACK,edition.left.catalog,a.nativeId),
-                    ReferenceNativeKey(AriaSearchType.TRACK,edition.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc)
+                    ReferenceNativeKey(AriaSearchType.TRACK,edition.right.catalog,b.nativeId),a.title,b.title,group.identity,a.recordingIsrc,b.recordingIsrc,
+                    xDuration=a.durationMs,yDuration=b.durationMs)
             }
         }
     }
@@ -186,5 +196,32 @@ internal fun verifiedReferenceSearchRows(
     val byKey=relevant.associate{it.first.key to it.second}
     val ranking=rankAriaSearch(query,relevant.map{it.first},topResults=topResults,
         committedPrefix=committedPrefix,requireCatalogConsensus=true)
-    return ranking.ranked.mapNotNull{byKey[it.item.key]}
+    return collapseVerifiedRecordingOccurrences(ranking.ranked.mapNotNull{byKey[it.item.key]})
+}
+
+/** The same recording may occur in several independently verified albums.
+ * Collapse only its search presentation, not the edition/track graph:
+ * proof-derived equal ISRC in >=2 reference catalogs PER occurrence,
+ * same title/version, exact artist group and compatible actual durations.
+ * Keep distinct masters, unknown codes and conflicting metadata separate. */
+internal fun collapseVerifiedRecordingOccurrences(rows:List<VerifiedReferenceSearchRow>):List<VerifiedReferenceSearchRow>{
+    data class Recording(val code:String,val title:String,val artists:Set<String>)
+    fun key(r:VerifiedReferenceSearchRow):Recording?{
+        val p=r.proof
+        val code=p.recordingCode?:return null
+        if(p.type!=AriaSearchType.TRACK||p.singleOfficial||p.artists.isEmpty()||p.recordingDuration==null||
+            p.isrcKeys.map{it.catalog}.distinct().size<2)return null
+        val title=p.titles.values.map(::ariaSearchFold).distinct().singleOrNull()?.takeIf{it.isNotBlank()}?:return null
+        return Recording(code,title,p.artists)
+    }
+    val groups=rows.mapNotNull{r->key(r)?.let{it to r}}.groupBy({it.first},{it.second})
+        .filterValues{group->group.size>1&&
+            group.maxOf{it.proof.recordingDuration!!.last}-group.minOf{it.proof.recordingDuration!!.first}<=2_000L}
+    val emitted=mutableSetOf<Recording>()
+    return rows.mapNotNull{r->
+        val k=key(r)?:return@mapNotNull r
+        val group=groups[k]?:return@mapNotNull r
+        if(!emitted.add(k))return@mapNotNull null
+        group.firstOrNull{it.row.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB}?:group.first()
+    }
 }

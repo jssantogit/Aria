@@ -105,6 +105,47 @@ class AriaVerifiedReferenceGraphTest{
         val weak=a.copy(editions=a.editions.takeLast(1))
         assertNull(buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(weak,s))).find(key))
     }
+    @Test fun recordingPresentationDeduplicatesOnlyIndependentEqualCodesNotAlbumOccurrences(){
+        val code="USABC2400001"
+        fun source(c:AriaReferenceCatalog,id:String,different:Boolean=false,missing:Boolean=false):DirectReferenceArtist{
+            val base=artist(c,id)
+            return base.copy(editions=base.editions.mapIndexed{index,e->
+                e.copy(tracks=e.tracks.mapIndexed{n,t->
+                    if(n==0)t.copy(title="Repeated recording",durationMs=180000,
+                        recordingIsrc=if(missing)null else if(different&&index==1)"USABC2400002" else code)
+                    else t
+                })
+            })
+        }
+        val a=source(AriaReferenceCatalog.AMS,"a")
+        val s=source(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val rows=listOf(row(BuiltInProviderKeys.SPOTIFY,CatalogSearchKind.TRACK,"s-t1-1","Repeated recording","s"),
+            row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"a-t0-1","Repeated recording","a"),
+            row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"a-t1-1","Repeated recording","a"))
+        assertEquals(2,graph.groups.count{it.type==AriaSearchType.TRACK&&it.recordingCode==code})
+        val visible=verifiedReferenceSearchRows("Repeated recording",rows,graph)
+        assertEquals(1,visible.size)
+        assertEquals(BuiltInProviderKeys.APPLE_MUSIC_WEB,visible.single().row.identity.provider)
+        assertEquals(2,graph.groups.count{it.type==AriaSearchType.ALBUM})
+        val unprovenCode=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,source(AriaReferenceCatalog.SPOTIFY,"s",missing=true))))
+        assertEquals(2,verifiedReferenceSearchRows("Repeated recording",rows,unprovenCode).size)
+        val separate=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(
+            source(AriaReferenceCatalog.AMS,"a",different=true),source(AriaReferenceCatalog.SPOTIFY,"s",different=true))))
+        assertEquals(2,verifiedReferenceSearchRows("Repeated recording",rows,separate).size)
+    }
+    @Test fun typedArtistWorksRequireActualConfirmedCreditButRetainLiteralWorkTitle(){
+        val a=artist(AriaReferenceCatalog.AMS,"a");val s=artist(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val artist=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        val owned=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ALBUM,"a-e0","First","a")
+        // Text credit alone is neither necessary nor sufficient in a typed
+        // artist query; current exact artist membership is authoritative.
+        assertTrue(owned.copy(subtitle="Display alias") in verifiedReferenceSearchRows("Artist",
+            listOf(artist,owned.copy(subtitle="Display alias")),graph,topResults=false).map{it.row})
+        assertFalse(owned.copy(artistNativeId="different") in verifiedReferenceSearchRows("Artist",
+            listOf(artist,owned.copy(artistNativeId="different")),graph,topResults=false).map{it.row})
+    }
     @Test fun distinctOfficialCodeContextsCanProveArtistDespiteDifferentEditionLayouts(){
         fun source(c:AriaReferenceCatalog,id:String,title:String,editionNames:List<String>):DirectReferenceArtist{
             val editions=editionNames.mapIndexed{n,name->
