@@ -94,21 +94,24 @@ internal object CanonicalBatchQueuePolicy {
  * full canonical selections remain in Playback memory, never Bundle/URL.
  * Bounded lifetime count prevents stale Activity actions from growing memory.
  */
+internal data class CanonicalBatchSubmission(val plan:CanonicalCollectionIntentPlan,val station:AriaStationBatchGuard?)
+
 internal object CanonicalBatchQueueRequests {
     private const val MAX_PENDING = 64
-    private val pending = LinkedHashMap<String, CanonicalCollectionIntentPlan>()
+    private val pending = LinkedHashMap<String, CanonicalBatchSubmission>()
 
-    @Synchronized fun submit(plan: CanonicalCollectionIntentPlan): String {
+    @Synchronized fun submit(plan: CanonicalCollectionIntentPlan, station:AriaStationBatchGuard?=null): String {
         while (pending.size >= MAX_PENDING) {
             val oldest = pending.keys.firstOrNull() ?: break
             pending.remove(oldest)
         }
         val token = UUID.randomUUID().toString()
-        pending[token] = plan
+        pending[token] = CanonicalBatchSubmission(plan,station)
         return token
     }
 
-    @Synchronized fun take(token: String): CanonicalCollectionIntentPlan? = pending.remove(token)
+    @Synchronized fun takeSubmission(token: String): CanonicalBatchSubmission? = pending.remove(token)
+    @Synchronized fun take(token: String): CanonicalCollectionIntentPlan? = pending.remove(token)?.plan
 }
 
 internal const val ACTION_EXECUTE_CANONICAL_BATCH =
