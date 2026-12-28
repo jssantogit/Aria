@@ -2,13 +2,13 @@ name: Aria Index — integrated Android search
 on:
   push:
     branches: [feat/aria-composed-engine-20261227]
-    paths: ['.github/workflows/aria-index-engine.yml','scripts/aria_engine_index.py','app/src/**/AriaIndexEngine*.kt']
+    paths: ['.github/workflows/aria-index-engine.yml','scripts/aria_engine_index.py','scripts/aria_engine_cases.tsv']
   workflow_dispatch:
 permissions:
   actions: read
   contents: read
 concurrency:
-  group: aria-index-engine-${{ github.ref }}
+  group: aria-index-projection-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   projection:
@@ -22,7 +22,7 @@ jobs:
         run: |
           git ls-files | grep -E '(Index|Reference|NativeDetail|Canonical.*Menu|Search.*Menu|Authorial|StaticCatalog).*kt$' | grep -v '/test/' | sed 's@.*com/music/aria/@@'
           git ls-files .github/workflows | grep -E 'combined|composed|authorial|index'
-          df -h / 
+          df -h /
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -39,3 +39,11 @@ jobs:
         run: |
           find "$RUNNER_TEMP/reference" "$RUNNER_TEMP/catalog" -name catalog-root-v2.json -exec sha256sum {} +
           df -h /
+      - name: Resolve exact artist pointers and reciprocal references
+        run: python3 -u scripts/aria_engine_index.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-engine-projection
+          path: projection/index.json
+          retention-days: 7
+          if-no-files-found: error
