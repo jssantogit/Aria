@@ -191,6 +191,20 @@ class AriaVerifiedReferenceGraphTest{
         val live=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982,false,"Target release (Live)")
         assertTrue(matchDirectReferenceArtists(listOf(a,live)).single().layoutOccurrences.isEmpty())
     }
+    @Test fun completeLayoutContextDoesNotGrantUncreditedOtherSlots(){
+        fun target(a:DirectReferenceArtist,year:Int,credited:Set<Int>)=a.copy(editions=a.editions+DirectReferenceEdition(
+            a.catalog,a.nativeId+"mix",a.nativeId,"Target mix edition",year,true,setOf(a.nativeId),
+            (1..8).map{p->DirectReferenceTrack(a.nativeId+"mix"+p,"Track $p",180000L+p,p,
+                if(p in credited)setOf(a.nativeId)else emptySet())}))
+        val a=target(artist(AriaReferenceCatalog.AMS,"a"),1971,setOf(2,3))
+        val s=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982,setOf(2,4))
+        val pair=matchDirectReferenceArtists(listOf(a,s)).single()
+        assertEquals(listOf("amix2"),pair.layoutOccurrences.single().tracks.map{it.left.nativeId})
+        val graph=buildVerifiedReferenceGraph(listOf(pair))
+        assertNotNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"amix2")))
+        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"amix3")))
+        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.ALBUM,AriaReferenceCatalog.AMS,"amix")))
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

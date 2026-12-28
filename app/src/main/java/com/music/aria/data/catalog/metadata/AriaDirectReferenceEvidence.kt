@@ -207,16 +207,26 @@ private fun matchArtistContexts(a:DirectReferenceArtist,b:DirectReferenceArtist)
  */
 private fun matchCompleteLayoutOccurrences(a:DirectReferenceArtist,b:DirectReferenceArtist,
     exact:List<DirectReferenceEditionPair>):List<DirectReferencePartialEditionPair>{
-    val candidates=a.editions.filter{acceptedEdition(it,a)}.flatMap{x->
-        b.editions.filter{y->acceptedEdition(y,b)&&directReferenceEditionTitle(x.title)==directReferenceEditionTitle(y.title)&&
+    // A missing or collaborative credit on a different slot cannot
+    // establish that recording's identity, but it need not erase actual
+    // corroborated title/duration/position evidence for the album layout.
+    // The exact artist-album context and COMPLETE audio ordinal remain
+    // mandatory. Only positively credited matching slots are admitted.
+    fun layout(e:DirectReferenceEdition,artist:DirectReferenceArtist)=partialContext(e,artist)&&e.completeOfficialAudio&&
+        e.tracks.map{it.position}==(1..e.tracks.size).toList()&&e.tracks.map{it.nativeId}.distinct().size==e.tracks.size&&
+        e.tracks.all{it.explicitAudio&&it.nativeId.isNotBlank()&&it.durationMs in 15_000L..7_200_000L&&ariaSearchFold(it.title).isNotBlank()}
+    val candidates=a.editions.filter{layout(it,a)}.flatMap{x->
+        b.editions.filter{y->layout(y,b)&&directReferenceEditionTitle(x.title)==directReferenceEditionTitle(y.title)&&
             exact.none{it.left.nativeId==x.nativeId||it.right.nativeId==y.nativeId}}.mapNotNull{y->
-            val pairs=x.tracks.zip(y.tracks).mapNotNull{(l,r)->
+            val aligned=x.tracks.zip(y.tracks).mapNotNull{(l,r)->
                 if(l.position==r.position&&ariaSearchFold(l.title)==ariaSearchFold(r.title)&&
-                    abs(l.durationMs-r.durationMs)<=2_000L&&codesCompatible(l,r)&&(!l.contextualCredit||!r.contextualCredit))
+                    abs(l.durationMs-r.durationMs)<=2_000L&&codesCompatible(l,r))
                     DirectReferenceTrackPair(l,r)else null
             }
-            if(pairs.size<3||pairs.size*5<maxOf(x.tracks.size,y.tracks.size)*4||
-                x.year!=y.year&&(x.tracks.size!=y.tracks.size||pairs.size<6))null
+            val pairs=aligned.filter{(l,r)->a.nativeId in l.artistNativeIds&&b.nativeId in r.artistNativeIds&&
+                (!l.contextualCredit||!r.contextualCredit)}
+            if(pairs.isEmpty()||aligned.size<3||aligned.size*5<maxOf(x.tracks.size,y.tracks.size)*4||
+                x.year!=y.year&&(x.tracks.size!=y.tracks.size||aligned.size<6))null
             else DirectReferencePartialEditionPair(x,y,pairs)
         }
     }

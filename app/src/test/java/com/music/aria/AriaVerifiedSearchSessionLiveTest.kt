@@ -1,6 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.providers.*
+import com.music.aria.data.catalog.metadata.*
 import com.music.aria.ui.*
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -23,7 +24,7 @@ class AriaVerifiedSearchSessionLiveTest{
             choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
         val session=AriaContributionUiSession(this,{gate})
         val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
-        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks")
+        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks\tverified_official_labels")
         var exactArtistCases=0;var exactTrackCases=0;var officialVariant=false
         for((i,q) in corpus.withIndex()){
             val start=System.currentTimeMillis()
@@ -42,8 +43,12 @@ class AriaVerifiedSearchSessionLiveTest{
             }else 0
             if(i<4&&targetArtist==1)exactArtistCases++
             if(i>=4&&targetTrack>0)exactTrackCases++
-            if(i==5)officialVariant=all.any{ariaSearchFold(it.title).contains("omg apple music version")&&
-                session.visibleProof(it)?.let{p->ariaCatalogConfidence(p.identity,p.claims)!=AriaCatalogConfidence.UNVERIFIED}==true}
+            if(i==5)officialVariant=all.any{row->
+                val key=referenceSearchKey(row)
+                "omg" in ariaSearchFold(row.title).split(' ')&&key?.catalog==AriaReferenceCatalog.AMS&&
+                    officialSourceEditionLabel(key.catalog,row.title)&&
+                    session.visibleProof(row)?.let{p->ariaCatalogConfidence(p.identity,p.claims)!=AriaCatalogConfidence.UNVERIFIED}==true
+            }
             val counts=proof.map{ariaCatalogConfidence(it.identity,it.claims)}
             val duplicate=proof.map{it.identity}.size-proof.map{it.identity}.distinct().size
             val diagnostics=session.proofDiagnostics()
@@ -52,7 +57,9 @@ class AriaVerifiedSearchSessionLiveTest{
                 all.count{it.identity.provider==BuiltInProviderKeys.SPOTIFY},
                 all.count{it.identity.provider==BuiltInProviderKeys.YOUTUBE_MUSIC},
                 counts.count{it==AriaCatalogConfidence.CONSENSUS},counts.count{it==AriaCatalogConfidence.VERIFIED_SINGLE},
-                duplicate,System.currentTimeMillis()-start,diagnostics.rawRows,diagnostics.seeds,diagnostics.compoundHints,diagnostics.supplemental,diagnostics.graphArtists,diagnostics.graphTracks,all.count{!it.artworkUrl.isNullOrBlank()},diagnostics.graphTargetTracks,diagnostics.candidateTargetTracks).joinToString("\t")
+                duplicate,System.currentTimeMillis()-start,diagnostics.rawRows,diagnostics.seeds,diagnostics.compoundHints,diagnostics.supplemental,diagnostics.graphArtists,diagnostics.graphTracks,all.count{!it.artworkUrl.isNullOrBlank()},diagnostics.graphTargetTracks,diagnostics.candidateTargetTracks,
+                all.filter{r->referenceSearchKey(r)?.let{officialSourceEditionLabel(it.catalog,r.title)}==true}
+                    .joinToString(" | "){it.title.replace(Regex("[\\t\\r\\n]")," ")}).joinToString("\t")
             report+=line
             assertEquals("Every displayed row retains current evidence",all.size,proof.size)
             assertTrue(counts.none{it==AriaCatalogConfidence.UNVERIFIED})
@@ -64,6 +71,6 @@ class AriaVerifiedSearchSessionLiveTest{
         File(dir,"verified-search-session.tsv").writeText(report.joinToString("\n")+"\n")
         assertEquals("All four known artist intents must appear exactly once",4,exactArtistCases)
         assertEquals("Both targeted official recording intents require actual confirmed results",2,exactTrackCases)
-        assertTrue("Previously observed official Apple Music version must remain visible with evidence",officialVariant)
+        assertTrue("Previously observed official OMG Apple Music edition must remain visible with evidence",officialVariant)
     }
 }
