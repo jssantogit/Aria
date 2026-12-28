@@ -5106,11 +5106,29 @@ private fun AriaApp(
                         )
                     } else if(key.startsWith("aria-authorial:")){
                         authorialDetail?.takeIf{"aria-authorial:"+it.playlist.id==key}?.let { handle ->
-                            com.music.aria.ui.screens.AriaAuthorialPlaylistHost(handle,pageDetailListState,listPadding){ row ->
-                                fun admitted()=handle.contains(row)&&authorialOpened?.second===handle&&
-                                    selectedTab==authorialOpened?.first&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
-                                if(admitted()&&!tryMusicBrainzShelfPlayback(row,::admitted))communityMetadataRecording=row
-                            }
+                            fun authorialCurrent()=handle.current()&&authorialOpened?.second===handle&&
+                                selectedTab==authorialOpened?.first&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()&&
+                                !showSettings&&!CastController.state.value.casting&&!ListenTogether.state.value.inParty
+                            com.music.aria.ui.screens.AriaAuthorialPlaylistHost(handle,pageDetailListState,listPadding,
+                                onCollection={ selection->
+                                    if(authorialCurrent()&&selection.rows.all(handle::contains)){
+                                        val references=selection.rows.map{row->
+                                            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                                "musicbrainz",row.musicBrainzId,row.recordingTitle?:row.title,row.subtitle.orEmpty(),row.durationMs)
+                                        }
+                                        val generation=++playRequestGeneration
+                                        executeCatalogLibraryCollection(references,selection.selectedIndex,selection.shuffle,
+                                            {generation==playRequestGeneration&&authorialCurrent()&&selection.rows.all(handle::contains)}){
+                                            if(authorialCurrent()){
+                                                val selected=selection.selectedIndex?.let{selection.rows.getOrNull(it)}
+                                                if(selected!=null&&handle.contains(selected))communityMetadataRecording=selected
+                                                else Toast.makeText(context,"Nenhuma faixa da playlist está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                },onMembershipUnavailable={
+                                    if(authorialCurrent())Toast.makeText(context,"Não foi possível carregar a playlist completa.",Toast.LENGTH_SHORT).show()
+                                })
                         }
                     } else if(key.startsWith("aria-native-detail:")){
                         ariaContribution.detail?.takeIf{"aria-native-detail:"+it.key==key}?.let{

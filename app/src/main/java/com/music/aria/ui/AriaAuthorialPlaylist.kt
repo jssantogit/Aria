@@ -53,7 +53,33 @@ internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlayli
     val signed:AriaSignedPlaylistPresentation?=null,val authorized:()->Boolean) {
     fun current()=authorized()&&signed?.current()!=false
     fun contains(row:CanonicalCatalogSearchRow)=current()&&row in (signed?.rows?:playlist.members)
+    /** Whole-play and clicked-row suffix use complete current membership,
+     * never the 20-card UI preview. The local playback gate resolves assets. */
+    fun playback(clicked:CanonicalCatalogSearchRow?,shuffle:Boolean):AriaAuthorialPlaybackSelection? {
+        if(!current()||clicked!=null&&!contains(clicked)||clicked!=null&&shuffle)return null
+        val expected=signed?.descriptor?.memberCount?:playlist.members.size
+        if(expected !in 1..com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE)return null
+        val source=signed
+        if(source!=null){
+            synchronized(source){
+                var remaining=expected+1
+                while(current()&&source.rows.size<expected&&remaining-- > 0){
+                    val before=source.rows.size
+                    if(!source.load()||source.rows.size<=before)return null
+                }
+            }
+        }
+        val rows=(source?.rows?:playlist.members).toList()
+        if(!current()||rows.size!=expected||rows.map{it.musicBrainzId}.distinct().size!=rows.size||
+            rows.any{it.kind!=CanonicalSearchKind.RECORDING||
+                runCatching{UUID.fromString(it.musicBrainzId).toString()==it.musicBrainzId}.getOrDefault(false)==false})return null
+        val index=clicked?.let{rows.indexOf(it).takeIf{n->n>=0}?:return null}
+        return AriaAuthorialPlaybackSelection(rows,index,shuffle)
+    }
 }
+internal data class AriaAuthorialPlaybackSelection(
+    val rows:List<CanonicalCatalogSearchRow>,val selectedIndex:Int?,val shuffle:Boolean,
+)
 internal fun ariaSignedPlaylistCard(d:AriaSignedPlaylistDescriptor)=ShelfItem(
     d.title,"Playlist do Aria",null,null,ARIA_AUTHORIAL_PLAYLIST_PREFIX+d.id)
 

@@ -74,6 +74,34 @@ class AriaSignedAuthorialCatalogTest{
         allowed=false
         assertFalse(handle.contains(ui.rows.first()));assertFalse(ui.load())
     }
+    @Test fun authorialPlaybackLoadsWholeSignedMembershipNotJustVisibleWindow(){
+        var allowed=true
+        val source=session(allowed={allowed})
+        val d=source.playlists(segment)!!.rows.single()
+        val ui=AriaSignedPlaylistPresentation(source,d)
+        val handle=ui.handle{allowed}!!
+        assertTrue(ui.load())
+        val clicked=ui.rows[21]
+        val selection=handle.playback(clicked,false)!!
+        assertEquals(53,selection.rows.size)
+        assertEquals(21,selection.selectedIndex)
+        assertEquals(clicked,selection.rows[21])
+        assertFalse(selection.shuffle)
+        assertNull(handle.playback(clicked,true))
+        val shuffled=handle.playback(null,true)!!
+        assertNull(shuffled.selectedIndex)
+        assertTrue(shuffled.shuffle)
+        assertEquals(selection.rows,shuffled.rows)
+        assertNull(handle.playback(clicked.copy(title="Injected"),false))
+        allowed=false
+        assertNull(handle.playback(null,false))
+    }
+    @Test fun incompleteSignedMembershipNeverSilentlyPlaysVisiblePrefix(){
+        val source=session(rows=(0..49).map(::member))
+        val d=source.playlists(segment)!!.rows.single()
+        val handle=AriaSignedPlaylistPresentation(source,d).handle{true}!!
+        assertNull(handle.playback(null,false))
+    }
     @Test fun stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows(){
         var allowed=true
         val sid=ariaSignedCollectionId("aria_station_recipe","genre",scope)

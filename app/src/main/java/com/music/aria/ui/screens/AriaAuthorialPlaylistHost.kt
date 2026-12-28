@@ -7,6 +7,7 @@ import com.music.aria.ui.AriaAuthorialPlaylistHandle
 import com.music.aria.ui.CanonicalGenreGranularPagingEffect
 import com.music.aria.ui.components.MessageState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Original playlist metadata from a signed catalog snapshot, on the same
@@ -15,7 +16,8 @@ import kotlinx.coroutines.withContext
     handle:AriaAuthorialPlaylistHandle,
     listState:LazyListState,
     padding:PaddingValues,
-    onRecording:(CanonicalCatalogSearchRow)->Unit,
+    onCollection:(com.music.aria.ui.AriaAuthorialPlaybackSelection)->Unit,
+    onMembershipUnavailable:()->Unit,
 ){
     if(!handle.current()){
         MessageState("Esta playlist não está disponível.")
@@ -27,6 +29,21 @@ import kotlinx.coroutines.withContext
     var limit by remember(handle){mutableIntStateOf(20)}
     var loading by remember(handle){mutableStateOf(false)}
     var requested by remember(handle){mutableIntStateOf(0)}
+    var preparingPlayback by remember(handle){mutableStateOf(false)}
+    val playbackScope=rememberCoroutineScope()
+    fun requestPlayback(clicked:CanonicalCatalogSearchRow?,shuffle:Boolean){
+        if(preparingPlayback||!handle.current()||clicked!=null&&!handle.contains(clicked))return
+        preparingPlayback=true
+        playbackScope.launch {
+            try{
+                val selection=withContext(Dispatchers.IO){handle.playback(clicked,shuffle)}
+                if(!handle.current())return@launch
+                if(signed!=null)rows=signed.rows
+                if(selection==null)onMembershipUnavailable()
+                else onCollection(selection)
+            }finally{preparingPlayback=false}
+        }
+    }
     LaunchedEffect(handle,requested){
         if(signed!=null&&handle.current()&&rows.size<limit&&signed.hasMore()){
             loading=true
@@ -43,5 +60,6 @@ import kotlinx.coroutines.withContext
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
         onSectionItemClick={},onArtistClick={_,_->},onAddSuggested={},contentPadding=padding,
         listState=listState,canonicalTracks=rows.take(limit),
-        onCanonicalTrackPlay={row->if(handle.contains(row))onRecording(row)})
+        onCanonicalTrackPlay={row->requestPlayback(row,false)},
+        onCanonicalCollectionPlay={_,_,shuffle->requestPlayback(null,shuffle)})
 }
