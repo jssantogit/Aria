@@ -1,0 +1,29 @@
+name: Aria — materialized full authorial index composition
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_materialized_authorial_composition.py','scripts/test_aria_materialized_authorial_composition.py','.github/workflows/aria-materialized-authorial-composition.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify composition, reader equivalence and duplicate rejection
+        run: PYTHONPATH=scripts python3 -u scripts/test_aria_materialized_authorial_composition.py
+      - name: Compose exact artist members with prior authenticated index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 -u scripts/aria_materialized_authorial_composition.py --output "$RUNNER_TEMP/aria-materialized-authorial"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-materialized-authorial-unsigned
+          path: ${{ runner.temp }}/aria-materialized-authorial/
+          if-no-files-found: error
+          retention-days: 14
