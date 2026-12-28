@@ -123,6 +123,7 @@ internal data class VerifiedReferenceSearchRow(
  * fallback to unverified source results. Exact group claims guide ranking. */
 internal fun verifiedReferenceSearchRows(
     query:String,rows:List<CatalogSearchItem>,graph:AriaVerifiedReferenceGraph,topResults:Boolean=true,
+    committedPrefix:List<String> = emptyList(),
 ):List<VerifiedReferenceSearchRow>{
     val admitted=rows.mapIndexedNotNull{index,row->
         val key=referenceSearchKey(row)?:return@mapIndexedNotNull null
@@ -138,7 +139,17 @@ internal fun verifiedReferenceSearchRows(
             sourceRank=index,precisionAnchor=key.type==AriaSearchType.ARTIST,catalogClaims=proof.claims)
         item to VerifiedReferenceSearchRow(row,proof)
     }
-    val byKey=admitted.associate{it.first.key to it.second}
-    val ranking=rankAriaSearch(query,admitted.map{it.first},topResults=topResults,requireCatalogConsensus=true)
+    // João's priority is AMS for already-confirmed conflicting discography
+    // metadata, not permission to validate an uncertain identity. Choose
+    // its exact admitted native row when available; other catalogs keep
+    // confirmed independent works not represented in AMS.
+    val representatives=admitted.groupBy{it.second.proof.identity}.values.map{rowsForIdentity->
+        val chosen=rowsForIdentity.firstOrNull{it.second.row.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB}
+            ?:rowsForIdentity.minBy{it.first.sourceRank}
+        chosen.first.copy(sourceRank=rowsForIdentity.minOf{it.first.sourceRank}) to chosen.second
+    }
+    val byKey=representatives.associate{it.first.key to it.second}
+    val ranking=rankAriaSearch(query,representatives.map{it.first},topResults=topResults,
+        committedPrefix=committedPrefix,requireCatalogConsensus=true)
     return ranking.ranked.mapNotNull{byKey[it.item.key]}
 }

@@ -348,6 +348,8 @@ fun SearchScreen(
     onCategoryOpen: (ShelfItem) -> Unit = {},
     indexedCatalogSupplement: IndexedCatalogSearchSupplement? = null,
     nativeCatalogSupplement: NativeCatalogSearchSupplement? = null,
+    /** Android unified search admits only independently confirmed rows. */
+    verifiedPublicCatalog: Boolean = false,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -385,7 +387,7 @@ fun SearchScreen(
     // before spending a separate source-specific paging request.
     var appleGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(20) } }
     var discogsGeneralVisibleRows by key(query) { rememberSaveable { mutableIntStateOf(20) } }
-    val pinnedMixedMore = searchingCanonical && searchCommitted &&
+    val pinnedMixedMore = !verifiedPublicCatalog && searchingCanonical && searchCommitted &&
         filter == SearchFilter.ALL && canonicalDetail == null && query.isNotBlank()
     val discogsMixedMore = pinnedMixedMore && !catalogSearchMusicBrainzVisible &&
         (discogsArtistResults != null || discogsReleaseResults != null)
@@ -427,6 +429,7 @@ fun SearchScreen(
     val indexNext:(()->Unit)?=indexedCatalogSupplement?.takeIf{it.hasMore&&!it.loading}?.onLoadMore
     val baseNext:(()->Unit)?=when{
         !searchingCanonical||!searchCommitted||query.isBlank()->null
+        verifiedPublicCatalog&&canonicalDetail==null->null
         canonicalDetail!=null->if(canonicalDetail is UiState.Success&&canonicalDetail.data.nextOffset!=null&&!canonicalLoadingMore)onCanonicalLoadMore else null
         filter==SearchFilter.PLAYLISTS->null
         catalogSearchMusicBrainzVisible->if(canonicalSearchHasMore&&!canonicalSearchLoadingMore)onCanonicalSearchLoadMore else null
@@ -500,7 +503,7 @@ fun SearchScreen(
                 !searchingLibrary && !searchingAddons &&
                 (!searchingCanonical || canonicalDetail == null) &&
                 (results != null || (searchingCanonical &&
-                    (categorySearchResults.isNotEmpty() || canonicalResults != null || appleResults != null ||
+                    (verifiedPublicCatalog || categorySearchResults.isNotEmpty() || canonicalResults != null || appleResults != null ||
                         appleArtistResults != null || appleTrackResults != null ||
                         discogsArtistResults != null ||
                         discogsReleaseResults != null)))
@@ -597,7 +600,7 @@ fun SearchScreen(
                         // The ViewModel already resolves cached MusicBrainz
                         // artists/recordings while typing. Reuse those real
                         // identities without any new network requests.
-                        val cachedMatches = (canonicalResults as? UiState.Success)
+                        val cachedMatches = if(verifiedPublicCatalog)emptyList() else (canonicalResults as? UiState.Success)
                             ?.data.orEmpty()
                         itemsIndexed(
                             canonicalRowsForQuery(
@@ -643,6 +646,16 @@ fun SearchScreen(
                         }
                     } else if (canonicalSearchEditing(query, searchCommitted, canonicalDetail != null)) {
                         // Native pre-submit suggestions above own the editing state.
+                    } else if (verifiedPublicCatalog && canonicalDetail == null) {
+                        // The single verified projection below owns all
+                        // public results. Never fall back to raw legacy or
+                        // index candidates when evidence is absent.
+                        if(nativeCatalogSupplement?.rows?.isNotEmpty()!=true){
+                            if(nativeCatalogSupplement?.loading==true)
+                                songListSkeleton(keyPrefix="reference:verified",circular=filter==SearchFilter.ARTISTS)
+                            else if(categorySearchResults.isEmpty()||filter!=SearchFilter.ALL)
+                                item { MessageState(stringResource(Res.string.canonical_empty_search)) }
+                        }
                     } else if (filter == SearchFilter.PLAYLISTS && canonicalDetail == null) {
                         canonicalPublicPlaylistSearchResults(
                             canonicalPublicPlaylists, onCanonicalPlaylistOpen,
@@ -962,7 +975,7 @@ fun SearchScreen(
                     }
                 }
             }
-            if(searchingCanonical&&searchCommitted&&!catalogSearchMusicBrainzVisible&&canonicalDetail==null&&query.isNotBlank()&&
+            if(!verifiedPublicCatalog&&searchingCanonical&&searchCommitted&&!catalogSearchMusicBrainzVisible&&canonicalDetail==null&&query.isNotBlank()&&
                 filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.SONGS)){
                 indexedCatalogSupplement?.let { index ->
                     canonicalMusicBrainzResults(query,UiState.Success(index.rows),null,filter,

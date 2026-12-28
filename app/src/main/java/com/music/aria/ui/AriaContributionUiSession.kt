@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.catalog.provider.spotify.*
+import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.catalog.provider.youtubemusic.*
 import com.music.aria.data.model.*
 import com.music.aria.data.providers.*
@@ -17,6 +18,8 @@ internal class AriaContributionUiSession(
     private val gate:()->ProviderPolicyGate?,
     private val adapterFactory:(ProviderPolicyGate)->List<CatalogSearchAdapter> = { nativeCatalogContributionAdapters(it) },
     private val detailFactory:((ProviderPolicyGate)->List<AriaNativeDetailSource>)?=null,
+    private val evidenceFactory:(ProviderPolicyGate)->AriaReferenceSearchEvidence={g->DirectAriaReferenceSearchEvidence(g,gate)},
+    private val openVerifiedAms:((CatalogSearchItem,()->Boolean)->Boolean)?=null,
 ) {
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
@@ -33,7 +36,7 @@ internal class AriaContributionUiSession(
     )
     private data class Frame(
         val key:String,val title:String,val lease:ProviderReadLease,
-        val reader:AriaNativeDetailReader?,val view:DetailView,
+        val reader:AriaNativeDetailReader?,val view:DetailView,val proofCurrent:(()->Boolean)?=null,
     )
 
     private val _search=MutableStateFlow(SearchView())
@@ -45,6 +48,13 @@ internal class AriaContributionUiSession(
     private var cacheOwner:ProviderPolicyGate?=null
     private var cacheKeys=emptySet<ProviderKey>()
     private var cacheAuth:SpotifyLibrary.Auth?=null
+    private var evidenceReader:AriaReferenceSearchEvidence?=null
+    private val proofs=mutableListOf<AriaReferenceSearchProof>()
+    private var proofJob:Job?=null
+    private var proofPending=false
+    private var proofEpoch=0L
+    private var cacheEditorialKeys=emptySet<ProviderKey>()
+    private var lastProofInput:Pair<List<AriaDirectReferenceReader.Seed>,Set<Pair<AriaReferenceCatalog,String>>>?=null
     private var cachedAdapters=emptyList<CatalogSearchAdapter>()
     private var kinds=emptySet<CatalogSearchKind>()
     private var generation=0L
@@ -63,6 +73,10 @@ internal class AriaContributionUiSession(
         val i=item.identity
         val kind=when(i.kind){CatalogSearchKind.ARTIST->"artist";CatalogSearchKind.ALBUM->"album";CatalogSearchKind.TRACK->"song"}
         return when(i.provider){
+            BuiltInProviderKeys.APPLE_MUSIC_WEB->i.storefront?.let{m->
+                val key="apple_music_web:$m:$kind:${i.nativeId}"
+                key.takeIf{if(i.kind==CatalogSearchKind.TRACK)amsSongStorefront(it)==m else AppleMusicWebNativeRoute.parse(it)!=null}
+            }
             BuiltInProviderKeys.YOUTUBE_MUSIC->i.storefront?.let{m->
                 "youtube_music:$m:$kind:${i.nativeId}".takeIf{YouTubeMusicScopedId.parse(it)!=null}}
             BuiltInProviderKeys.SPOTIFY->runCatching{
@@ -73,22 +87,69 @@ internal class AriaContributionUiSession(
     }
 
     fun cardKey(item:CatalogSearchItem):String?=sourceKey(item)
-    private fun publish(){
-        val rows=items.filter{admitted(it.first)&&sourceKey(it.second)!=null}
+    private fun rawRows():List<CatalogSearchItem>{
+        val order=owner?.ordered(ProviderCapability.CATALOG_SEARCH).orEmpty().map{it.key}
+        return items.filter{admitted(it.first)&&sourceKey(it.second)!=null}
+            .sortedBy{order.indexOf(it.first.provider).let{n->if(n<0)Int.MAX_VALUE else n}}
             .map{it.second}.distinctBy{it.identity}
+    }
+    private fun graph():AriaVerifiedReferenceGraph{
+        val current=owner?.takeIf{gate()===it}?:return AriaVerifiedReferenceGraph(emptyList())
+        fun allowed(c:AriaReferenceCatalog):Boolean {
+            val key=when(c){AriaReferenceCatalog.AMS->BuiltInProviderKeys.APPLE_MUSIC_WEB
+                AriaReferenceCatalog.SPOTIFY->BuiltInProviderKeys.SPOTIFY
+                AriaReferenceCatalog.YOUTUBE_MUSIC->BuiltInProviderKeys.YOUTUBE_MUSIC}
+            return current.open(ProviderCapability.CATALOG_SEARCH,key)!=null&&
+                current.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key)!=null
+        }
+        return mergeSearchProofs(proofs.map{proof->AriaReferenceSearchProof{
+            proof.currentPairs().filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
+        }})
+    }
+    fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
+    private fun verifiedRows():List<CatalogSearchItem>{
+        val current=graph()
+        val prefix=_search.value.rows.take(_search.value.visibleLimit).mapNotNull{row->
+            referenceSearchKey(row)?.let(current::find)?.let{"${it.type.name}|${it.identity}"}
+        }
+        return verifiedReferenceSearchRows(searchKey,rawRows(),current,topResults=kinds.size>1,
+            committedPrefix=prefix).map{it.row}.filter{it.identity.kind in kinds}
+    }
+    private fun publish(){
+        val rows=verifiedRows()
         _search.value=_search.value.copy(rows=rows,
-            hasMore=rows.size>_search.value.visibleLimit||lanes.any{(l,p)->admitted(l)&&!p.exhausted},
-            loading=lanes.any{(l,p)->admitted(l)&&p.loading})
+            hasMore=rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
+            loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
+    }
+    private fun scheduleProof(){
+        if(proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})return
+        val current=owner?.takeIf{gate()===it}?:return
+        val source=evidenceReader?:return
+        val raw=rawRows()
+        val input=referenceArtistSeeds(raw,searchKey) to preferredReferenceEditions(raw,searchKey)
+        if(input==lastProofInput||input.first.map{it.catalog}.distinct().size<2)return
+        lastProofInput=input
+        val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
+        val job=scope.launch(start=CoroutineStart.LAZY){
+            val proof=try{source.verify(query,raw)}catch(c:CancellationException){throw c}catch(_:Exception){null}
+            if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
+            if(proof!=null){proofs+=proof;if(proofs.size>5)proofs.removeAt(0)}
+            proofPending=false;scheduleProof();publish()
+        }
+        proofJob=job;job.start()
+    }
+    private fun resetProof(){
+        proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
-        generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear()
+        generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear();resetProof()
         owner=null;reader=null;kinds=emptySet();laneTurn=0;_search.value=SearchView()
         closeAllDetails()
     }
     fun leaveSearch(editorialSurface:String?){
         val root=stack.firstOrNull()
         if(editorialSurface==null||root?.view?.origin!=editorialSurface){clear();return}
-        generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear()
+        generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear();resetProof()
         reader=null;kinds=emptySet();laneTurn=0;_search.value=SearchView()
         purgeDetails()
     }
@@ -110,7 +171,7 @@ internal class AriaContributionUiSession(
         return true
     }
     private fun purgeDetails(){
-        val revoked=stack.indexOfFirst{!it.lease.isCurrent()||owner!==gate()}
+        val revoked=stack.indexOfFirst{!it.lease.isCurrent()||owner!==gate()||it.proofCurrent?.invoke()==false}
         if(revoked>=0){detailJob?.cancel();while(stack.size>revoked)stack.removeAt(stack.lastIndex).reader?.clear()}
         _detail.value=stack.lastOrNull()?.view
     }
@@ -118,26 +179,34 @@ internal class AriaContributionUiSession(
         val current=gate()
         val text=query.trim()
         if(text.isBlank()||requested.isEmpty()||current==null){if(searchKey.isNotEmpty())clear();return}
-        if(current!==owner||text!=searchKey||requested!=kinds){
+        if(current!==owner||text!=searchKey){
             clear();owner=current;kinds=requested
             _search.value=SearchView(query=text)
+        }else if(requested!=kinds){
+            kinds=requested;_search.value=_search.value.copy(rows=emptyList(),visibleLimit=20)
         }
         purgeDetails()
         val keys=current.ordered(ProviderCapability.CATALOG_SEARCH).map{it.key}.toSet()
-            .intersect(setOf(BuiltInProviderKeys.YOUTUBE_MUSIC,BuiltInProviderKeys.SPOTIFY))
+            .intersect(setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.YOUTUBE_MUSIC,BuiltInProviderKeys.SPOTIFY))
+        val editorialKeys=current.ordered(ProviderCapability.EDITORIAL_DISCOGRAPHY).map{it.key}.toSet().intersect(keys)
         val auth=SpotifyLibrary.auth
-        if(cacheOwner!==current||cacheKeys!=keys||cacheAuth!==auth){
+        if(cacheOwner!==current){evidenceReader=evidenceFactory(current)}
+        if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
-            cacheOwner=current;cacheKeys=keys;cacheAuth=auth
+            cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
+            proofEpoch++;proofJob?.cancel();proofPending=false;lastProofInput=null
         }
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
         reader=nextReader
-        val eligible=requested.flatMap{kind->nextReader.eligible(kind).map{Lane(it,kind)}}.toSet()
+        // The hidden artist lane supplies identity evidence for title-only
+        // tracks/albums. It is never shown in the wrong type filter.
+        val needed=(requested+CatalogSearchKind.ARTIST).flatMap{kind->nextReader.eligible(kind).map{Lane(it,kind)}}.toSet()
+        val eligible=CatalogSearchKind.entries.flatMap{kind->nextReader.eligible(kind).map{Lane(it,kind)}}.toSet()
         for(lane in lanes.keys.toList())if(lane !in eligible){
             jobs.remove(lane)?.cancel();lanes.remove(lane);items.removeAll{it.first==lane}
         }
-        for(lane in eligible)if(lane !in lanes){lanes[lane]=LanePage();load(lane)}
-        publish()
+        for(lane in needed)if(lane !in lanes){lanes[lane]=LanePage();load(lane)}
+        scheduleProof();publish()
     }
     private fun load(lane:Lane){
         val old=lanes[lane]?:return
@@ -157,7 +226,7 @@ internal class AriaContributionUiSession(
                 }
                 else->lanes[lane]=old.copy(loading=false)
             }
-            publish()
+            scheduleProof();publish()
         }
         jobs[lane]=job
         job.start()
@@ -166,14 +235,14 @@ internal class AriaContributionUiSession(
         val s=_search.value
         if(s.loading)return
         if(s.rows.size>s.visibleLimit){_search.value=s.copy(visibleLimit=s.visibleLimit+20);publish();return}
-        val pending=lanes.filter{(l,p)->admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
+        val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
         if(pending.isEmpty())return
         _search.value=s.copy(visibleLimit=s.visibleLimit+20)
         val lane=pending[laneTurn%pending.size];laneTurn++
         load(lane)
     }
     private fun exactItem(key:String):CatalogSearchItem? =
-        _search.value.rows.take(_search.value.visibleLimit).singleOrNull{sourceKey(it)==key&&
+        verifiedRows().take(_search.value.visibleLimit).singleOrNull{sourceKey(it)==key&&
             owner?.open(ProviderCapability.CATALOG_SEARCH,it.identity.provider)!=null&&gate()===owner}
     fun open(key:String){
         val item=exactItem(key)?:return
@@ -181,23 +250,28 @@ internal class AriaContributionUiSession(
         val cap=ProviderCapability.CATALOG_SEARCH
         val searchLease=ProviderReadLease.acquire(g,listOf(cap to item.identity.provider))?:return
         closeAllDetails()
+        if(item.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB&&openVerifiedAms?.invoke(item){exactItem(key)==item}==true)return
         val route=AriaNativeDetailRoute.parse(key)
         val detailLease=route?.let{ProviderReadLease.acquire(g,listOf(cap to item.identity.provider,
             ProviderCapability.EDITORIAL_DISCOGRAPHY to item.identity.provider))}
-        if(route==null||detailLease==null){
-            // A source with only search permission remains a metadata-only
-            // result. No detail API call and no audio/web video launch.
-            val type=when(item.identity.kind){CatalogSearchKind.ARTIST->BrowseType.ARTIST;CatalogSearchKind.ALBUM->BrowseType.ALBUM;CatalogSearchKind.TRACK->BrowseType.OTHER}
-            val exact=route?:AriaNativeDetailRoute(item.identity.provider,type,item.identity.nativeId,item.identity.storefront,key)
-            val page=DetailPage(browseId=key,title=item.title,subtitle=item.subtitle.orEmpty(),thumbnailUrl=item.artworkUrl,songs=UiState.Success(emptyList()),type=type)
-            val tracks=if(type==BrowseType.OTHER)listOf(NativeMetadataTrack(key,item.title,item.subtitle,null,null,durationMs=item.durationMs))else emptyList()
-            val snap=AriaNativeDetailSnapshot(exact,page,tracks)
-            stack+=Frame(key,item.title,searchLease,null,DetailView(key,item.title,snap,false))
-            purgeDetails()
-            return
-        }
+        if(route==null||detailLease==null){openVerifiedMetadataOnly(key);return}
         val card=ShelfItem(item.title,item.subtitle.orEmpty(),item.artworkUrl,null,key)
         begin(card,detailLease){it==card&&exactItem(key)==item}
+    }
+    /** Metadata fallback for a currently verified native song when its
+     * exact collection cannot be opened. Never invent playback. */
+    fun openVerifiedMetadataOnly(key:String){
+        val item=exactItem(key)?:return
+        val g=owner?:return
+        val searchLease=ProviderReadLease.acquire(g,listOf(ProviderCapability.CATALOG_SEARCH to item.identity.provider))?:return
+        closeAllDetails()
+        val type=when(item.identity.kind){CatalogSearchKind.ARTIST->BrowseType.ARTIST;CatalogSearchKind.ALBUM->BrowseType.ALBUM;CatalogSearchKind.TRACK->BrowseType.OTHER}
+        val exact=AriaNativeDetailRoute.parse(key)?:AriaNativeDetailRoute(item.identity.provider,type,item.identity.nativeId,item.identity.storefront,key)
+        val page=DetailPage(browseId=key,title=item.title,subtitle=item.subtitle.orEmpty(),thumbnailUrl=item.artworkUrl,songs=UiState.Success(emptyList()),type=type)
+        val tracks=if(type==BrowseType.OTHER)listOf(NativeMetadataTrack(key,item.title,item.subtitle,null,null,durationMs=item.durationMs))else emptyList()
+        val snap=AriaNativeDetailSnapshot(exact,page,tracks)
+        stack+=Frame(key,item.title,searchLease,null,DetailView(key,item.title,snap,false),{exactItem(key)==item})
+        purgeDetails()
     }
     private fun sources(g:ProviderPolicyGate):List<AriaNativeDetailSource>{
         detailFactory?.let{return it(g)}
@@ -217,7 +291,8 @@ internal class AriaContributionUiSession(
         if(!lease.isCurrent()||!accept(card))return
         val reader=AriaNativeDetailReader({gate()},sources(g))
         detailJob?.cancel()
-        val frame=Frame(route.key,card.title,lease,reader,DetailView(route.key,card.title,origin=origin))
+        val rootProof=if(origin==null)stack.firstOrNull()?.proofCurrent?:({accept(card)})else null
+        val frame=Frame(route.key,card.title,lease,reader,DetailView(route.key,card.title,origin=origin),rootProof)
         stack+=frame;_detail.value=frame.view
         detailJob=scope.launch {
             val result=reader.open(card,accept)

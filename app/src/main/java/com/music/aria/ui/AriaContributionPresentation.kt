@@ -46,13 +46,15 @@ internal data class AriaContributionPresentation(
             session.start(query,kinds)
         }else session.leaveSearch(editorialSurface)
     }
-    val supplement=if(active&&committed&&state.query==query.trim()&&state.rows.isNotEmpty()){
+    val supplement=if(active&&committed&&query.isNotBlank()&&filter!=SearchFilter.PLAYLISTS){
+        val matching=state.query==query.trim()
+        val visible=if(matching)session.visibleVerifiedRows()else emptyList()
         NativeCatalogSearchSupplement(
-            rows=state.rows.take(state.visibleLimit).mapNotNull{r->
+            rows=visible.take(state.visibleLimit).mapNotNull{r->
                 session.cardKey(r)?.let{key->NativeCatalogSearchUiRow(key,r.title,
                     if(r.identity.kind==CatalogSearchKind.ARTIST)"Artista" else r.subtitle.orEmpty(),
                     r.artworkUrl,r.identity.kind==CatalogSearchKind.ARTIST)}
-            },hasMore=state.hasMore,loading=state.loading,onOpen=session::open,onLoadMore=session::more,
+            },hasMore=matching&&state.hasMore,loading=!matching||state.loading,onOpen=session::open,onLoadMore=session::more,
         )
     }else null
     return AriaContributionPresentation(supplement,detail?.takeIf{d->

@@ -1,5 +1,6 @@
 package com.music.aria.data.providers
 
+import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.catalog.provider.spotify.Discovery
 import com.music.aria.data.catalog.provider.spotify.SpotifyCatalogSearchAdapter
 import com.music.aria.data.catalog.provider.spotify.SpotifyAnonymousCatalogHttp
@@ -15,6 +16,11 @@ internal fun nativeCatalogContributionAdapters(
     other:Collection<CatalogSearchAdapter> = emptyList(),
 ): List<CatalogSearchAdapter> {
     val result=other.toMutableList()
+    if(gate.open(ProviderCapability.CATALOG_SEARCH,BuiltInProviderKeys.APPLE_MUSIC_WEB)!=null&&
+        result.none{it.key==BuiltInProviderKeys.APPLE_MUSIC_WEB}) {
+        val catalog=AppleMusicWebCatalog(AppleMusicWebPolicyTransport(admission=RateLimitedProviderTransport{gate}))
+        result+=AppleMusicWebSearchAdapter(AppleMusicWebEditorialGateway(catalog,gate))
+    }
     if(gate.open(ProviderCapability.CATALOG_SEARCH,BuiltInProviderKeys.YOUTUBE_MUSIC)!=null&&
         result.none{it.key==BuiltInProviderKeys.YOUTUBE_MUSIC}) {
         result+=YouTubeMusicSearchAdapter(YouTubeMusicCatalogGateway(

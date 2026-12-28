@@ -242,7 +242,7 @@ internal class AriaDirectReferenceReader(
     /** Only committed, bounded candidate seeds enter this work. Read at most
      * two plausible artist-name groups, three native candidates per catalog
      * and eight common edition names; never fetch a whole artist catalog. */
-    suspend fun resolve(seeds:List<Seed>,query:String):Resolution{
+    suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet()):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{ariaSearchFold(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
@@ -252,8 +252,10 @@ internal class AriaDirectReferenceReader(
         for(group in groups){
             val anchors=group.groupBy{it.catalog}.values.flatMap{it.take(3)}.mapNotNull{artist(it)}
             allAnchors+=anchors
+            val preferredTitles=anchors.flatMap{a->a.refs.filter{(a.seed.catalog to it.id) in preferred}.map{directReferenceEditionTitle(it.title)}}.toSet()
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
-                .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}.take(8).toSet()
+                .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
+                .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)}.take(8).toSet()
             if(shared.size<2)continue
             for(anchor in anchors){
                 val editions=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}.take(8)

@@ -8,6 +8,8 @@ import com.music.aria.auth.SignedIn
 import com.music.aria.data.AppUpdateChecker
 import com.music.aria.data.canvas.AppleArtistArtRepository
 import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.CatalogSearchItem
+import com.music.aria.data.providers.CatalogSearchKind
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderCallResult
 import com.music.aria.data.providers.ProviderKey
@@ -955,7 +957,32 @@ data class MusicBrainzGenreDiscoverySession(
         if (isCanonicalDiscoverySelected()) appleMusicWebEditorialUi.loadGenre(tag, force)
     }
     internal val ariaContributionUi by lazy {
-        AriaContributionUiSession(viewModelScope,{ProviderRuntime.gateOrNull()})
+        AriaContributionUiSession(viewModelScope,{ProviderRuntime.gateOrNull()},openVerifiedAms=::openVerifiedAmsSearchItem)
+    }
+    /** A verified consolidated search row uses the same exact AMS
+     * native detail navigation (including its existing art and motion).
+     * Its authorization comes from the current two-source proof, not
+     * from an unrelated legacy/raw Apple search snapshot. */
+    private fun openVerifiedAmsSearchItem(item:CatalogSearchItem,admitted:()->Boolean):Boolean{
+        if(_searchSource.value!=SearchSource.CANONICAL||!admitted()||
+            item.identity.provider!=BuiltInProviderKeys.APPLE_MUSIC_WEB)return false
+        val market=item.identity.storefront?:return false
+        val kind=when(item.identity.kind){
+            CatalogSearchKind.ARTIST->"artist";CatalogSearchKind.ALBUM->"album";CatalogSearchKind.TRACK->"song"
+        }
+        val key="apple_music_web:$market:$kind:${item.identity.nativeId}"
+        if(item.identity.kind==CatalogSearchKind.TRACK){
+            if(amsSongStorefront(key)!=market)return false
+            viewModelScope.launch{
+                val route=appleMusicWebNativeCatalog.songAlbumRoute(key)
+                if(_searchSource.value!=SearchSource.CANONICAL||!admitted())return@launch
+                if(route!=null)openAppleMusicWebDetail(ShelfItem("Álbum",item.subtitle.orEmpty(),item.artworkUrl,null,route))
+                else ariaContributionUi.openVerifiedMetadataOnly(key)
+            }
+            return true
+        }
+        if(AppleMusicWebNativeRoute.parse(key)==null)return false
+        return openAppleMusicWebDetail(ShelfItem(item.title,item.subtitle.orEmpty(),item.artworkUrl,null,key))
     }
     internal val appleMusicWebSearchUi by lazy {
         AppleMusicWebSearchUiSession(viewModelScope,{ ProviderRuntime.gateOrNull() },
