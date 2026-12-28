@@ -110,7 +110,7 @@ internal class AriaDirectReferenceReader(
                     .map{EditionRef(it.key.id,it.title,it.date?.take(4)?.toIntOrNull())}
             }
         }
-        if(!current()||ariaSearchFold(info.first)!=ariaSearchFold(seed.title))return null
+        if(!current()||directReferenceArtistTitle(info.first)!=directReferenceArtistTitle(seed.title))return null
         val refs=info.second.groupBy{it.id}.values.mapNotNull{rows->
             val first=rows.first();val years=rows.mapNotNull{it.year}.distinct()
             val types=rows.mapNotNull{it.youtubeType?.takeUnless{t->t==YouTubeMusicReleaseType.UNKNOWN}}.distinct()
@@ -353,10 +353,10 @@ internal class AriaDirectReferenceReader(
         candidateRows:List<CatalogSearchItem> = emptyList(),
         compoundHints:List<ReferenceCompoundHint> = emptyList()):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
-            .distinct().groupBy{ariaSearchFold(it.title)}.values
+            .distinct().groupBy{directReferenceArtistTitle(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
-            .sortedWith(compareByDescending<List<Seed>>{rows->ariaSearchFold(rows.first().title)==ariaSearchFold(query)||
-                    compoundHints.any{ariaSearchFold(it.artist)==ariaSearchFold(rows.first().title)}}
+            .sortedWith(compareByDescending<List<Seed>>{rows->directReferenceArtistTitle(rows.first().title)==directReferenceArtistTitle(query)||
+                    compoundHints.any{directReferenceArtistTitle(it.artist)==directReferenceArtistTitle(rows.first().title)}}
                 .thenByDescending{it.map{seed->seed.catalog}.distinct().size}).take(2)
         val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
         val display=mutableListOf<Pair<Anchor,CatalogSearchItem>>()

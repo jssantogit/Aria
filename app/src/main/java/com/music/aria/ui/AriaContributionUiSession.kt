@@ -128,10 +128,10 @@ internal class AriaContributionUiSession(
             proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
     fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
-        val key=ariaSearchFold(title)
+        val key=directReferenceArtistTitle(title)
         if(key.isBlank())return null
         return publishedArtists.filter{snapshot->gate()===snapshot.owner&&snapshot.lease.isCurrent()&&
-            snapshot.group.titles.values.all{title->ariaSearchFold(title)==key}}.singleOrNull()?.group
+            snapshot.group.titles.values.all{title->directReferenceArtistTitle(title)==key}}.singleOrNull()?.group
     }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=

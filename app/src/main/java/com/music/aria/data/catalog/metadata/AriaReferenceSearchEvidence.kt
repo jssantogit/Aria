@@ -19,7 +19,7 @@ internal fun referenceArtistSeeds(rows:List<CatalogSearchItem>,query:String):Lis
     return rows.sortedBy{row->
         val title=ariaSearchFold(row.title);val credit=ariaSearchFold(row.subtitle.orEmpty())
         when{
-            row.identity.kind==CatalogSearchKind.ARTIST&&title==folded->0
+            row.identity.kind==CatalogSearchKind.ARTIST&&directReferenceArtistTitle(row.title)==directReferenceArtistTitle(query)->0
             title==folded||"$title $credit"==folded||"$credit $title"==folded->1
             credit==folded->2
             row.identity.kind==CatalogSearchKind.ARTIST->3
@@ -52,7 +52,7 @@ private fun workBase(title:String)=ariaSearchFold(title.replace(Regex("""\s*\([^
 internal fun referenceCompoundHints(query:String,rows:List<CatalogSearchItem>):List<ReferenceCompoundHint>{
     val q=ariaSearchFold(query)
     if(q.isBlank())return emptyList()
-    val exactArtistSources=rows.filter{it.identity.kind==CatalogSearchKind.ARTIST&&ariaSearchFold(it.title)==q}
+    val exactArtistSources=rows.filter{it.identity.kind==CatalogSearchKind.ARTIST&&directReferenceArtistTitle(it.title)==directReferenceArtistTitle(query)}
         .map{it.identity.provider}.distinct()
     if(exactArtistSources.size>=2)return emptyList()
     val explicit=rows.filter{it.identity.kind!=CatalogSearchKind.ARTIST}.mapNotNull{row->
@@ -108,7 +108,7 @@ internal class DirectAriaReferenceSearchEvidence(
         }
         for(hint in referenceCompoundHints(query,rows)){
             val artistKey=ariaSearchFold(hint.artist);val workKey=ariaSearchFold(hint.work)
-            val artists=read(CatalogSearchKind.ARTIST,hint.artist).filter{ariaSearchFold(it.second.title)==artistKey}
+            val artists=read(CatalogSearchKind.ARTIST,hint.artist).filter{directReferenceArtistTitle(it.second.title)==directReferenceArtistTitle(hint.artist)}
             if(artists.map{it.second.identity.provider}.distinct().size<2)continue
             val byProvider=artists.groupBy{it.second.identity.provider}.mapValues{(_,values)->values.map{it.second.identity.nativeId}.toSet()}
             extra+=artists

@@ -44,14 +44,14 @@ internal fun referenceArtistClaims(
     mbid:String,title:String,links:Map<String,List<ReferenceArtistLink>>,
     details:List<ReferenceArtistDetail>,
 ):List<AriaReferenceClaim>{
-    val folded=ariaSearchFold(title)
+    val folded=directReferenceArtistTitle(title)
     if(folded.isEmpty())return emptyList()
     val own=links[mbid].orEmpty()
     return own.filter{link->
         own.count{it.catalog==link.catalog}==1&&
         links.count{(_,refs)->link in refs}==1&&
         details.filter{it.catalog==link.catalog&&it.nativeId==link.nativeId}
-            .let{matches->matches.isNotEmpty()&&matches.all{ariaSearchFold(it.title)==folded}}
+            .let{matches->matches.isNotEmpty()&&matches.all{directReferenceArtistTitle(it.title)==folded}}
     }.map{AriaReferenceClaim(it.catalog,it.nativeId,mbid,AriaIdentityProof.EXACT_NATIVE_LINK)}
 }
 
@@ -63,12 +63,12 @@ internal fun verifiedReferenceArtistMbid(group:VerifiedReferenceGroup,title:Stri
     if(group.type!=com.music.aria.ui.AriaSearchType.ARTIST||group.singleOfficial||group.keys.size<2||
         group.keys.any{it.type!=com.music.aria.ui.AriaSearchType.ARTIST}||
         group.keys.map{it.catalog}.distinct().size!=group.keys.size||
-        group.titles.values.any{ariaSearchFold(it)!=ariaSearchFold(title)}||
+        group.titles.values.any{directReferenceArtistTitle(it)!=directReferenceArtistTitle(title)}||
         candidates.isEmpty()||candidates.keys!=links.keys||candidates.size>8)return null
     val details=group.keys.mapNotNull{k->group.titles[k]?.let{ReferenceArtistDetail(k.catalog,k.id,it)}}
     return candidates.filter{(id,name)->
         runCatching{java.util.UUID.fromString(id).toString()==id}.getOrDefault(false)&&
-            ariaSearchFold(name)==ariaSearchFold(title)&&
+            directReferenceArtistTitle(name)==directReferenceArtistTitle(title)&&
             com.music.aria.ui.ariaCatalogConfidence(id,referenceArtistClaims(id,name,links,details))==
                 com.music.aria.ui.AriaCatalogConfidence.CONSENSUS
     }.keys.singleOrNull()

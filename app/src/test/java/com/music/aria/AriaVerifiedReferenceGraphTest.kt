@@ -103,6 +103,26 @@ class AriaVerifiedReferenceGraphTest{
         val weak=a.copy(editions=a.editions.takeLast(1))
         assertNull(buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(weak,s))).find(key))
     }
+    @Test fun distinctOfficialCodeContextsCanProveArtistDespiteDifferentEditionLayouts(){
+        fun source(c:AriaReferenceCatalog,id:String,title:String,editionNames:List<String>):DirectReferenceArtist{
+            val editions=editionNames.mapIndexed{n,name->
+                val tracks=(if(n==0)listOf(1,2)else listOf(3)).mapIndexed{pos,num->
+                    DirectReferenceTrack(id+num,"Work $num",180000,pos+1,setOf(id),recordingIsrc="USABC240000"+num)
+                }
+                DirectReferenceEdition(c,id+"e"+n,id,name,2024,true,setOf(id),tracks)
+            }
+            return DirectReferenceArtist(c,id,title,editions)
+        }
+        val a=source(AriaReferenceCatalog.AMS,"a","The Artist",listOf("Original one","Original two"))
+        val s=source(AriaReferenceCatalog.SPOTIFY,"s","Artist",listOf("Different one","Different two"))
+        val pair=matchDirectReferenceArtists(listOf(a,s)).single()
+        assertTrue(pair.editions.isEmpty())
+        assertEquals(3,pair.codeRecordings.size)
+        assertEquals(1,buildVerifiedReferenceGraph(listOf(pair)).groups.count{it.type==AriaSearchType.ARTIST})
+        assertTrue(matchDirectReferenceArtists(listOf(a,s.copy(editions=s.editions.take(1)))).isEmpty())
+        val bad=s.copy(editions=s.editions.map{ed->ed.copy(tracks=ed.tracks.map{it.copy(recordingIsrc=null)})})
+        assertTrue(matchDirectReferenceArtists(listOf(a,bad)).isEmpty())
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

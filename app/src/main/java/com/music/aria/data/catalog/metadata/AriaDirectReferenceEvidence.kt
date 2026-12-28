@@ -40,6 +40,10 @@ internal data class DirectReferenceArtistPair(
 }
 /** Format-only suffixes are not version names. Never remove live, remix,
  * remaster, acoustic or exclusive edition qualifiers. */
+/** Candidate label normalization only. The actual artist identity still
+ * requires independent official recordings; spacing or 'The' alone never
+ * creates a match or merges namesakes. */
+internal fun directReferenceArtistTitle(s:String)=ariaSearchFold(s).removePrefix("the ").replace(" ","")
 internal fun directReferenceEditionTitle(s:String)=ariaSearchFold(s.replace(
     Regex("""(?i)\s+-\s+(single|ep)$"""),""))
 private fun acceptedEdition(e:DirectReferenceEdition,a:DirectReferenceArtist):Boolean{
@@ -101,7 +105,7 @@ private fun matchCodeRecordings(a:DirectReferenceArtist,b:DirectReferenceArtist)
     fun candidates(artist:DirectReferenceArtist):Map<String,DirectReferenceTrack>{
         return artist.editions.filter{partialContext(it,artist)}.flatMap{it.tracks}
             .filter{it.explicitAudio&&it.nativeId.isNotBlank()&&artist.nativeId in it.artistNativeIds&&
-                it.durationMs in 15_000L..7_200_000L&&ariaSearchFold(it.title).isNotBlank()&&directReferenceIsrc(it.recordingIsrc)!=null}
+                it.position in 1..100&&it.durationMs in 15_000L..7_200_000L&&ariaSearchFold(it.title).isNotBlank()&&directReferenceIsrc(it.recordingIsrc)!=null}
             .groupBy{directReferenceIsrc(it.recordingIsrc)!!}.mapNotNull{(code,rows)->
                 val ids=rows.map{it.nativeId}.distinct()
                 val titles=rows.map{ariaSearchFold(it.title)}.distinct()
@@ -116,12 +120,32 @@ private fun matchCodeRecordings(a:DirectReferenceArtist,b:DirectReferenceArtist)
     }?.let{DirectReferenceTrackPair(x,it)}}
 }
 
+/** Artist agreement across different official album layouts is possible
+ * with three independent exact recording codes and real distinct album
+ * contexts on BOTH sides. Reissued copies of the same code set are not
+ * two contexts. Never rely on title, artist name or MBID alone. */
+private fun codeArtistProof(a:DirectReferenceArtist,b:DirectReferenceArtist,tracks:List<DirectReferenceTrackPair>):Boolean{
+    val codes=tracks.mapNotNull{directReferenceIsrc(it.left.recordingIsrc)}.toSet()
+    if(codes.size<3)return false
+    fun distinctContexts(artist:DirectReferenceArtist):Boolean{
+        val contexts=artist.editions.filter{partialContext(it,artist)}.map{edition->
+            directReferenceEditionTitle(edition.title) to edition.tracks.filter{t->
+                t.explicitAudio&&artist.nativeId in t.artistNativeIds&&t.position in 1..100
+            }.mapNotNull{directReferenceIsrc(it.recordingIsrc)}.filter{it in codes}.toSet()
+        }.filter{it.second.isNotEmpty()}
+        return contexts.indices.any{i->contexts.drop(i+1).any{other->
+            contexts[i].first!=other.first&&
+                (contexts[i].second-other.second).isNotEmpty()&&(other.second-contexts[i].second).isNotEmpty()
+        }}
+    }
+    return distinctContexts(a)&&distinctContexts(b)
+}
 internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):List<DirectReferenceArtistPair>{
     val candidates=artists.distinct().groupBy{it.catalog to it.nativeId}.values.mapNotNull{it.singleOrNull()}.sortedWith(compareBy({it.catalog.ordinal},{it.nativeId}))
     val matches=mutableListOf<DirectReferenceArtistPair>()
     for((index,a) in candidates.withIndex())for(b in candidates.drop(index+1)){
         if(a.catalog==b.catalog||a.nativeId.isBlank()||b.nativeId.isBlank()||
-            ariaSearchFold(a.title).isBlank()||ariaSearchFold(a.title)!=ariaSearchFold(b.title))continue
+            directReferenceArtistTitle(a.title).isBlank()||directReferenceArtistTitle(a.title)!=directReferenceArtistTitle(b.title))continue
         val left=a.editions.filter{acceptedEdition(it,a)}
         val right=b.editions.filter{acceptedEdition(it,b)}
         val edges=left.flatMap{x->right.filter{editionMatches(x,it)}.map{DirectReferenceEditionPair(x,it)}}
@@ -146,7 +170,8 @@ internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):Li
         // Two distinct official album contexts and >2 independently
         // concordant audio recordings corroborate artist identity. Only
         // full exact editions can be advertised as complete albums.
-        if(exact.size+partial.size>=2&&songs.size>=3)matches+=DirectReferenceArtistPair(a,b,exact,partial,matchCodeRecordings(a,b))
+        val codes=matchCodeRecordings(a,b)
+        if(exact.size+partial.size>=2&&songs.size>=3||codeArtistProof(a,b,codes))matches+=DirectReferenceArtistPair(a,b,exact,partial,codes)
     }
     // Do not pick arbitrary homonyms or merge several native profiles from
     // the same catalog. Independent third-catalog pairs may coexist.
