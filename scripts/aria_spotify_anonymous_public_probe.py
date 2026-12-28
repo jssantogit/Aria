@@ -73,7 +73,11 @@ class PublicMetadataTransport:
                 length+=len(chunk)
                 if length>_MAX_BODY:raise StopProbe("response_limit")
                 chunks.append(chunk)
-            return httpx.Response(res.status_code,headers=res.headers,content=b"".join(chunks),request=res.request)
+            # iter_bytes yields already-decoded content. Do not apply the
+            # origin compression headers to the reconstructed model again.
+            decoded_headers={k:v for k,v in res.headers.items()
+                             if k.lower() not in {"content-encoding","content-length","transfer-encoding"}}
+            return httpx.Response(res.status_code,headers=decoded_headers,content=b"".join(chunks),request=res.request)
 
     def close(self):self.client.close()
 
