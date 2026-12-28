@@ -16,7 +16,7 @@ class AriaNativeArtworkIdentityTest {
     private val release="08445ccf-7b99-4438-9f9a-fb9ac18099ee"
     private val recording="7e41ef12-a124-4324-afdb-fdbae687a89c"
     private fun row(type:String,url:String,ended:Boolean=false,video:Boolean=false)=buildJsonObject{
-        put("target-type","url");put("type-id",type);put("ended",ended)
+        put("target-type","url");put("direction","forward");put("type-id",type);put("ended",ended)
         putJsonObject("url"){put("resource",url)}
         putJsonArray("attributes"){if(video)add("video")}
     }

@@ -70,9 +70,10 @@ internal fun parseNativeArtLinks(kind:NativeArtEntity,mbid:String,raw:String,gro
     if(root.str("id")!=mbid)return null
     if(group!=null&&(root["release-group"] as? JsonObject)?.str("id")!=group)return null
     val rows=root["relations"] as? JsonArray?:return null
+    if(rows.size>250)return null
     val refs=rows.mapNotNull{element->
         val r=element as? JsonObject?:return@mapNotNull null
-        if(r.str("target-type")!="url"||(r["ended"] as? JsonPrimitive)?.booleanOrNull==true)return@mapNotNull null
+        if(r.str("target-type")!="url"||r.str("direction")!="forward"||(r["ended"] as? JsonPrimitive)?.booleanOrNull==true)return@mapNotNull null
         val attrs=(r["attributes"] as? JsonArray).orEmpty()
         val ids=(r["attribute-ids"] as? JsonObject)
         if(attrs.any{(it as? JsonPrimitive)?.contentOrNull?.equals("video",true)==true}||
@@ -82,7 +83,10 @@ internal fun parseNativeArtLinks(kind:NativeArtEntity,mbid:String,raw:String,gro
         link(kind,type,url)
     }.distinct()
     // Multiple different IDs for one provider are unresolved, not a choice.
+    val spotifyKind=when(kind){NativeArtEntity.ARTIST->Kind.ARTIST;NativeArtEntity.RELEASE->Kind.ALBUM;NativeArtEntity.RECORDING->Kind.TRACK;else->null}
+    val spotifyProof=spotifyKind?.let{parseSpotifyMbLink(SpotifyMbSubject(kind.path,mbid,it),raw)?.key}
     return refs.groupBy{it.provider}.values.mapNotNull{it.singleOrNull()}
+        .filter{it.provider!=BuiltInProviderKeys.SPOTIFY||spotifyProof?.id==it.nativeId}
 }
 
 internal data class ResolvedNativeArtwork(val link:NativeArtLink,val url:String)

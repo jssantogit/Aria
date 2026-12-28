@@ -80,6 +80,8 @@ class YouTubeMusicCatalogProviderTest {
                 ProviderCapability.CATALOG_SEARCH,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY,
                 ProviderCapability.CHART_MOST_PLAYED,
+                ProviderCapability.RELEASE_ARTWORK,
+                ProviderCapability.ARTIST_ARTWORK,
             ),
             ytmEntries.map { it.capability }.toSet(),
         )
