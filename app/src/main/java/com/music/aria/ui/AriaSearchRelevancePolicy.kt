@@ -114,6 +114,13 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
             return null
         }
         if(sameWork(title,q)||sameWork(work,q))return hit(0,"exact_title")
+        // A confirmed official edition with a parenthetical version label
+        // remains relevant to even a short literal work title. Preserve its
+        // own identity; do not strip that qualifier for deduplication.
+        val baseTitle=ariaSearchFold(x.title.replace(Regex("\\s*\\([^()]{1,80}\\)\\s*$"),""))
+        if(x.official&&baseTitle==q&&baseTitle!=title&&
+            ariaCatalogConfidence(x.canonicalIdentity,x.catalogClaims)!=AriaCatalogConfidence.UNVERIFIED)
+            return hit(1,"verified_official_version")
         if(credit==q&&x.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM))return hit(2,"exact_credit_query")
         if(tokenPrefix(title,q)||phrase(title,q)&&q.length>=5)return hit(3,"title_phrase")
         if(!exactLexical&&oneEdit(title,q))return hit(6,"bounded_typo")
