@@ -30,7 +30,7 @@ internal fun AriaIndexEngine.prefetch(scope:CoroutineScope,query:String,g:Provid
                 val urls=referenceArtistLinks(uid,raw)
                 if(urls.size<2||urls.distinctBy{it.catalog}.size!=urls.size)return@withTimeoutOrNull
                 ensureActive()
-                install(query,AriaIndexArtist(uid,name,urls.associate{it.catalog to it.nativeId})){
+                install(query,AriaIndexArtist(uid,name,urls.associate{it.catalog to it.nativeId}),session){
                     allowed()&&session.isCurrent()
                 }
             }

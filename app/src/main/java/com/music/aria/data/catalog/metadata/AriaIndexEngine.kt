@@ -3,6 +3,9 @@ package com.music.aria.data.catalog.metadata
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
 import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import com.music.aria.data.spotify.SpotifyLibrary
 
 /** Reciprocal lookup candidates, scoped to one immutable catalog revision.
  * The caller supplies a bounded page, never a name-to-identity assertion. */
@@ -14,19 +17,29 @@ internal class AriaIndexEngine(
     private val now:()->Long = {System.currentTimeMillis()},
 ){
     private data class Entry(val owner:ProviderPolicyGate,val at:Long,val proof:AriaReferenceSearchProof,
-        val identity:String,val tickets:List<ProviderRequestTicket?>)
+        val identity:String,val tickets:List<ProviderRequestTicket?>,val auth:java.lang.ref.WeakReference<SpotifyLibrary.Auth>?)
     private val entries=LinkedHashMap<String,Entry>(32,.75f,true)
     private fun tickets(g:ProviderPolicyGate)=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,
         BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC).flatMap{p->
         listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
             ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK).map{g.open(it,p)}
     }
-    private data class Loaded(val artist:AriaIndexArtist,val valid:()->Boolean)
+    private data class Loaded(val artist:AriaIndexArtist,val session:AriaStaticMetadataSession,val valid:()->Boolean)
     private val loaded=LinkedHashMap<String,Loaded>()
-    @Synchronized fun install(query:String,artist:AriaIndexArtist,valid:()->Boolean){
+    @Synchronized fun install(query:String,artist:AriaIndexArtist,session:AriaStaticMetadataSession,valid:()->Boolean){
         if(!valid())return
-        loaded[sourceNameKey(query)]=Loaded(artist,valid)
+        loaded[sourceNameKey(query)]=Loaded(artist,session,valid)
         while(loaded.size>32)loaded.remove(loaded.keys.first())
+    }
+    /** Only follow children present on the parent page. Root-bound cursors
+     * prevent cross-artist pagination. Preserve native track occurrences. */
+    suspend fun discography(query:String,g:ProviderPolicyGate):AriaIndexDiscography?{
+        val uid=confirmedMbid(query,g)?:return null
+        val page=synchronized(this){loaded[sourceNameKey(query)]}?:return null
+        if(uid!=page.artist.mbid)return null
+        return AriaIndexDiscography(page.session,uid){
+            page.valid()&&confirmedMbid(query,g)==uid
+        }
     }
     @Synchronized private fun candidate(query:String):AriaIndexArtist?{
         if(!current())return null
@@ -54,12 +67,12 @@ internal class AriaIndexEngine(
         entries.remove(key)
         if(!current()||proof==null||key.isBlank())return
         val group=exact(query,proof)?:return
-        entries[key]=Entry(g,now(),proof,group.identity,tickets(g))
+        entries[key]=Entry(g,now(),proof,group.identity,tickets(g),SpotifyLibrary.auth?.let{java.lang.ref.WeakReference(it)})
         while(entries.size>32)entries.remove(entries.keys.first())
     }
     @Synchronized fun forget(query:String){entries.remove(sourceNameKey(query))}
     @Synchronized private fun valid(key:String,e:Entry,g:ProviderPolicyGate)=
-        entries[key]===e&&current()&&e.owner===g&&now()-e.at in 0..300_000L&&
+        entries[key]===e&&(if(e.auth==null)SpotifyLibrary.auth==null else e.auth.get()?.let{it===SpotifyLibrary.auth}==true)&&current()&&e.owner===g&&now()-e.at in 0..300_000L&&
             e.tickets==tickets(g)&&e.tickets.all{it==null||g.accept(it)}
     @Synchronized fun read(query:String,g:ProviderPolicyGate):AriaReferenceSearchProof?{
         val key=sourceNameKey(query)
@@ -79,4 +92,35 @@ internal class AriaIndexEngine(
             verifiedReferenceArtistMbid(group,query,mapOf(a.mbid to a.name),
                 mapOf(a.mbid to a.ids.map{ReferenceArtistLink(it.key,it.value)}))
         }
+}
+
+internal class AriaIndexDiscography(
+    private val session:AriaStaticMetadataSession,private val artist:String,private val valid:()->Boolean,
+){
+    internal class Page internal constructor(internal val owner:AriaIndexDiscography,
+        internal val ns:String,internal val id:String,internal val section:String,
+        private val data:AriaPagedCatalogPage){
+        fun rows()=if(owner.current())data.rows else emptyList()
+        fun total()=if(owner.current())data.total else 0
+        suspend fun more()=data.next?.let{owner.load(ns,id,section,it)}
+        suspend fun open(row:JsonObject):Page?{
+            if(row !in rows())return null
+            val child=when(section){
+                "artist_release_groups"->"musicbrainz_release_group" to "group_editions"
+                "group_editions"->"musicbrainz_release" to "edition_tracks"
+                else->return null
+            }
+            val identity=row["identity"] as? JsonObject?:return null
+            if((identity["namespace"] as? JsonPrimitive)?.content!=child.first)return null
+            return owner.load(child.first,(identity["id"] as? JsonPrimitive)?.content?:return null,child.second)
+        }
+    }
+    private fun current()=session.isCurrent()&&valid()
+    suspend fun first():Page?=load("musicbrainz_artist",artist,"artist_release_groups")
+    private suspend fun load(ns:String,id:String,section:String,cursor:AriaPagedCursor?=null):Page?=withContext(Dispatchers.IO){
+        if(!current())return@withContext null
+        val data=session.entity(ns,id,section,cursor)?:return@withContext null
+        if(!current())return@withContext null
+        Page(this@AriaIndexDiscography,ns,id,section,data)
+    }
 }

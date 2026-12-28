@@ -195,6 +195,12 @@ internal class AriaContributionUiSession(
         return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
             activeProofs().sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
+    suspend fun indexDiscography(title:String):AriaIndexDiscography.Page?{
+        val g=owner?:return null
+        val uid=verifiedIndexArtistId(title)?:return null
+        val result=index.discography(title,g)?.first()
+        return result?.takeIf{verifiedIndexArtistId(title)==uid}
+    }
     fun verifiedIndexArtistId(title:String):String?{
         val g=owner?:return null
         if(gate()!==g||sourceNameKey(title)!=sourceNameKey(searchKey)||exactVerifiedArtist(title)==null)return null

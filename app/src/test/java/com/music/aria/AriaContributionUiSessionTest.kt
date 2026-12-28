@@ -51,6 +51,41 @@ class AriaContributionUiSessionTest {
             AriaReferenceSearchProof{pairs}
         }
     }
+    @Test fun indexPagesFollowParentIdentitiesAndExpireTogether()=kotlinx.coroutines.runBlocking{
+        var valid=true
+        val artist="01010101-0101-4101-a101-010101010101"
+        val group=artist.replaceFirst("01","02")
+        val release=artist.replaceFirst("01","03")
+        fun row(ns:String,id:String)=kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"identity":{"namespace":"$ns","id":"$id"}}""") as kotlinx.serialization.json.JsonObject
+        val a=row("musicbrainz_release_group",group)
+        val b=row("musicbrainz_release",release)
+        val access=object:AriaStaticPageAccess{
+            override val binding="root"
+            override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?=null
+            override fun page(route:String,cursor:AriaPagedCursor?):AriaPagedCatalogPage?=when(route){
+                "entity/musicbrainz_artist/$artist/artist_release_groups"->AriaPagedCatalogPage(listOf(a),1,null)
+                "entity/musicbrainz_release_group/$group/group_editions"->AriaPagedCatalogPage(listOf(b),1,null)
+                "entity/musicbrainz_release/$release/edition_tracks"->AriaPagedCatalogPage(
+                    listOf(row("musicbrainz_edition_track_occurrence",if(cursor==null)"1" else "2")),2,
+                    if(cursor==null)AriaPagedCursor(binding,route,1)else null)
+                else->null
+            }
+        }
+        val s=AriaStaticMetadataSession("g",access,access,access){valid}
+        val first=checkNotNull(AriaIndexDiscography(s,artist){valid}.first())
+        assertNull(first.open(row("musicbrainz_release_group",release)))
+        val albums=checkNotNull(first.open(a))
+        val tracks=checkNotNull(albums.open(b))
+        assertEquals(2,tracks.total())
+        val next=checkNotNull(tracks.more())
+        assertNotEquals(next.rows(),tracks.rows())
+        assertNull(next.more())
+        valid=false
+        assertTrue(next.rows().isEmpty())
+        assertNull(tracks.more())
+        assertNull(first.open(a))
+    }
     @Test fun onlyReciprocalConfirmedLinksMayBindAnIndexArtist()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val id="01010101-0101-4101-a101-010101010101"
