@@ -131,6 +131,20 @@ class AriaVerifiedReferenceGraphTest{
         assertEquals(setOf(AriaReferenceCatalog.AMS to "new"),referencePageEditionCandidates(listOf(artist,old),listOf(new,wrong),"Artist"))
         assertTrue(referencePageEditionCandidates(listOf(artist,old),listOf(new),"Different").isEmpty())
     }
+    @Test fun literalUnconfirmedArtistDoesNotPromoteVerifiedTributeAndExactDetailCanRepairRow(){
+        val a=artist(AriaReferenceCatalog.AMS,"a");val s=artist(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val bad=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Incorrect")
+        val good=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        val exact=good.copy(artworkUrl="https://is1-ssl.mzstatic.com/image/exact")
+        assertEquals(exact,verifiedReferenceSearchRows("Artist",listOf(bad,good,exact),graph).single().row)
+        val tributeA=a.copy(title="Artist Tribute")
+        val tributeS=s.copy(title="Artist Tribute")
+        val tribute=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(tributeA,tributeS)))
+        val fake=good.copy(identity=good.identity.copy(nativeId="literal-a"))
+        val fake2=row(BuiltInProviderKeys.SPOTIFY,CatalogSearchKind.ARTIST,"literal-s","Artist")
+        assertTrue(verifiedReferenceSearchRows("Artist",listOf(fake,fake2,good.copy(title="Artist Tribute")),tribute).isEmpty())
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

@@ -29,6 +29,7 @@ internal class AriaDirectReferenceReader(
     internal data class Anchor internal constructor(
         val seed:Seed,val title:String,val refs:List<EditionRef>,internal val current:()->Boolean,
         val topSongs:List<CatalogSearchItem> = emptyList(),
+        val artistRow:CatalogSearchItem?=null,
     )
     internal enum class Failure { UNAVAILABLE, MISSING_HEADER, MISSING_TRACKLIST, STALE }
     internal data class EditionRead(val edition:DirectReferenceEdition?=null,val failure:Failure?=null,
@@ -73,6 +74,7 @@ internal class AriaDirectReferenceReader(
         if(!current()||seed.title.isBlank()||seed.nativeId.isBlank())return null
         remembered(artistCache,seed)?.takeIf{it.current()}?.let{return it}
         var topSongs:List<CatalogSearchItem> = emptyList()
+        var artistArt:String?=null
         fun candidate(id:String,title:String,credit:String?,art:String?,artistId:String?,album:String?,duration:Long?,isrc:String?=null)=
             CatalogSearchItem(CatalogNativeIdentity(provider(seed.catalog),CatalogSearchKind.TRACK,id,
                 if(seed.catalog==AriaReferenceCatalog.SPOTIFY)null else "br"),title,credit,artworkUrl=art,
@@ -81,6 +83,7 @@ internal class AriaDirectReferenceReader(
             AriaReferenceCatalog.AMS->{
                 val r=appleValue(bounded{apple.artist(seed.nativeId,"br")})?:return null
                 if(r.identity.id!=seed.nativeId||r.identity.storefront!="br"||r.identity.kind!=AppleMusicWebKind.ARTIST)return null
+                artistArt=r.identity.artworkUrl
                 topSongs=r.topSongs.filter{it.kind==AppleMusicWebKind.SONG&&
                     (it.artistId?.let{id->id==seed.nativeId}?: (ariaSearchFold(it.artistName.orEmpty())==ariaSearchFold(seed.title)))}
                     .map{candidate(it.id,it.title,it.artistName,it.artworkUrl,it.artistId,it.albumId,it.durationMillis,it.isrc)}
@@ -89,6 +92,7 @@ internal class AriaDirectReferenceReader(
             AriaReferenceCatalog.YOUTUBE_MUSIC->{
                 val r=ytValue(bounded{youtube.artist(seed.nativeId)})?:return null
                 if(r.id!=seed.nativeId||r.market!="br")return null
+                artistArt=r.artworkUrl
                 topSongs=r.topSongs.filter{it.kind==YouTubeMusicKind.SONG&&YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)&&
                     (it.artists.any{a->a.browseId==seed.nativeId}||it.artists.all{a->a.browseId==null&&ariaSearchFold(a.name)==ariaSearchFold(seed.title)}&&it.artists.isNotEmpty())}
                     .map{candidate(it.id,it.title,it.artists.joinToString(", "){a->a.name},it.artworkUrl,
@@ -100,6 +104,7 @@ internal class AriaDirectReferenceReader(
                 val r=(bounded{spotify.load(Query.forKey(key))} as? Outcome.Ready)?.page?:return null
                 val subject=r.subject?.takeIf{it.key==key}?:return null
                 val disc=(bounded{spotify.load(Query(Operation.ARTIST_DISCOGRAPHY,seed.nativeId,limit=20))} as? Outcome.Ready)?.page
+                artistArt=subject.image
                 topSongs=(r.groups[Section.TOP].orEmpty()+r.groups[Section.TRACKS].orEmpty()+r.groups[Section.POPULAR].orEmpty())
                     .filter{it.key.kind==Kind.TRACK&&(it.artistNativeId?.let{id->id==seed.nativeId}?:
                         (it.credit.isNullOrBlank()||ariaSearchFold(it.credit)==ariaSearchFold(seed.title)))}
@@ -117,7 +122,9 @@ internal class AriaDirectReferenceReader(
             if(rows.map{directReferenceEditionTitle(it.title)}.distinct().size!=1||years.size>1||types.size>1)null
             else first.copy(year=years.singleOrNull(),youtubeType=types.singleOrNull())
         }
-        return Anchor(seed,info.first,refs,::current,topSongs.distinctBy{it.identity}).also{remember(artistCache,seed,it,96)}
+        val row=CatalogSearchItem(CatalogNativeIdentity(provider(seed.catalog),CatalogSearchKind.ARTIST,seed.nativeId,
+            if(seed.catalog==AriaReferenceCatalog.SPOTIFY)null else "br"),info.first,artworkUrl=artistArt)
+        return Anchor(seed,info.first,refs,::current,topSongs.distinctBy{it.identity},row).also{remember(artistCache,seed,it,96)}
     }
 
     suspend fun edition(anchor:Anchor,ref:EditionRef):EditionRead{
@@ -423,7 +430,7 @@ internal class AriaDirectReferenceReader(
                         }
                     }
                     if(anchor.current())DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions) to
-                        reads.flatMap{it.rows}.map{anchor to it}else null
+                        (listOfNotNull(anchor.artistRow)+reads.flatMap{it.rows}).map{anchor to it}else null
                 }
             }}.awaitAll().flatten()}
             evidence+=observed.map{it.first};display+=observed.flatMap{it.second}

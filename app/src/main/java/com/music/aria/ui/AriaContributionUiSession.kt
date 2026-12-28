@@ -145,7 +145,7 @@ internal class AriaContributionUiSession(
         }
         val rows=(rawRows()+proofs.flatMap{it.currentRows()}.filter{row->
             owner?.open(ProviderCapability.CATALOG_SEARCH,row.identity.provider)!=null&&sourceKey(row)!=null
-        }).distinctBy{it.identity}
+        })
         return verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
             committedPrefix=prefix,allowAlternateArtwork={row->
                 val capability=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK

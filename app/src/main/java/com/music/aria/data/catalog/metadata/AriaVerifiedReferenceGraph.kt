@@ -161,7 +161,9 @@ internal fun verifiedReferenceSearchRows(
         val primary=chosen.second
         // Reuse only an admitted row in the same proof group, never a
         // similar name/image search. Alternate imagery needs its own lease.
-        val art=if(primary.row.artworkUrl.isNullOrBlank())rowsForIdentity.asSequence()
+        val sameNativeArt=rowsForIdentity.asSequence().map{it.second.row}
+            .filter{it.identity==primary.row.identity}.mapNotNull{it.artworkUrl?.takeIf{url->url.startsWith("https://")}}.firstOrNull()
+        val art=if(primary.row.artworkUrl.isNullOrBlank())sameNativeArt?:rowsForIdentity.asSequence()
             .map{it.second.row}
             .filter{it.identity.provider!=primary.row.identity.provider&&allowAlternateArtwork(it)}
             .mapNotNull{it.artworkUrl?.takeIf{url->url.startsWith("https://")}}
@@ -169,8 +171,17 @@ internal fun verifiedReferenceSearchRows(
         val representative=if(art==null)primary else primary.copy(row=primary.row.copy(artworkUrl=art))
         chosen.first.copy(sourceRank=rowsForIdentity.minOf{it.first.sourceRank}) to representative
     }
-    val byKey=representatives.associate{it.first.key to it.second}
-    val ranking=rankAriaSearch(query,representatives.map{it.first},topResults=topResults,
+    // Seeing the literal artist name independently can restrict search
+    // relevance, never grant identity. If its proof is absent, a confirmed
+    // tribute/lookalike must not become the substitute artist.
+    val artistIntent=directReferenceArtistTitle(query)
+    val literal=artistIntent.isNotBlank()&&rows.filter{it.identity.kind==CatalogSearchKind.ARTIST&&
+        directReferenceArtistTitle(it.title)==artistIntent}.mapNotNull(::referenceSearchKey).map{it.catalog}.distinct().size>=2
+    val hasLiteral=representatives.any{it.first.type==AriaSearchType.ARTIST&&directReferenceArtistTitle(it.first.title)==artistIntent}
+    val relevant=if(literal&&!hasLiteral)representatives.filter{it.first.type!=AriaSearchType.ARTIST&&
+        ariaSearchFold(it.first.title)==ariaSearchFold(query)}else representatives
+    val byKey=relevant.associate{it.first.key to it.second}
+    val ranking=rankAriaSearch(query,relevant.map{it.first},topResults=topResults,
         committedPrefix=committedPrefix,requireCatalogConsensus=true)
     return ranking.ranked.mapNotNull{byKey[it.item.key]}
 }

@@ -164,7 +164,13 @@ internal class DirectAriaReferenceSearchEvidence(
         return object:AriaReferenceSearchProof{
             override fun currentPairs()=resolution.currentPairs()
             override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
-            override fun currentRows()=(extra.filter{it.first.isCurrent()&&currentGate()===gate}.map{it.second}+resolution.currentRows()).distinctBy{it.identity}
+            override fun currentRows():List<CatalogSearchItem>{
+                val observed=resolution.currentRows().map{row->
+                    val cap=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK
+                    if(gate.open(cap,row.identity.provider)==null)row.copy(artworkUrl=null)else row
+                }
+                return observed+extra.filter{it.first.isCurrent()&&currentGate()===gate}.map{it.second}
+            }
         }
     }
 }
