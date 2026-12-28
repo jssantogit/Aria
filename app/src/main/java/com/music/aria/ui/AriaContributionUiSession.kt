@@ -310,11 +310,12 @@ internal class AriaContributionUiSession(
         if(!lease.isCurrent()||!accept(card))return
         val reader=AriaNativeDetailReader({gate()},sources(g))
         detailJob?.cancel()
+        val verifiedSearchRoot=origin==null&&stack.isEmpty()
         val rootProof=if(origin==null)stack.firstOrNull()?.proofCurrent?:({accept(card)})else null
         val frame=Frame(route.key,card.title,lease,reader,DetailView(route.key,card.title,origin=origin),rootProof)
         stack+=frame;_detail.value=frame.view
         detailJob=scope.launch {
-            val result=reader.open(card,accept)
+            val result=reader.open(card,allowVerifiedCardArtwork=verifiedSearchRoot,admitted=accept)
             if(stack.lastOrNull()!==frame||!lease.isCurrent()||gate()!==g)return@launch
             val view=when(result){
                 is ProviderCallResult.Success->frame.view.copy(snapshot=result.value,loading=false)

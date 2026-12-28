@@ -122,7 +122,7 @@ internal class AriaNativeDetailReader(
             ProviderCallResult.Stale->ProviderCallResult.Stale
         }
     }
-    suspend fun open(card:ShelfItem,admitted:(ShelfItem)->Boolean):ProviderCallResult<AriaNativeDetailSnapshot> {
+    suspend fun open(card:ShelfItem,allowVerifiedCardArtwork:Boolean=false,admitted:(ShelfItem)->Boolean):ProviderCallResult<AriaNativeDetailSnapshot> {
         if(!admitted(card)||card.videoId!=null)return ProviderCallResult.Denied
         val route=AriaNativeDetailRoute.parse(card.browseId)?:return ProviderCallResult.Denied
         clear()
@@ -134,7 +134,11 @@ internal class AriaNativeDetailReader(
         return when(result){
             is ProviderCallResult.Success->if(result.value.route==route&&result.value.page.browseId==route.key&&
                 result.value.page.type==route.kind){
-                    current=result.value;lease=ticket;result
+                    val native=result.value
+                    val fallback=card.thumbnailUrl?.takeIf{allowVerifiedCardArtwork&&native.page.thumbnailUrl.isNullOrBlank()&&
+                        route.kind in setOf(BrowseType.ARTIST,BrowseType.ALBUM)&&it.startsWith("https://")}
+                    val accepted=if(fallback==null)native else native.copy(page=native.page.copy(thumbnailUrl=fallback))
+                    current=accepted;lease=ticket;ProviderCallResult.Success(accepted)
                 }else ProviderCallResult.Failed(IllegalStateException("Wrong catalog detail"))
             else->result
         }

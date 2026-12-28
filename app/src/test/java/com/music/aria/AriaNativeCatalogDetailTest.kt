@@ -41,6 +41,29 @@ class AriaNativeCatalogDetailTest {
         assertNull(AriaNativeDetailRoute.parse("spotify:episode:"+"e".repeat(22)))
     }
 
+    @Test fun verifiedRootArtworkFillsOnlyMissingNativeDetail()=runBlocking{
+        val key=Key(Kind.ARTIST,"a".repeat(22))
+        val gate=ProviderPolicyGate(policy(BuiltInProviderKeys.SPOTIFY,true))
+        var nativeArt:String?=null
+        val route=AriaNativeDetailRoute.parse(key.uri)!!
+        val source=object:AriaNativeDetailSource{
+            override val provider=BuiltInProviderKeys.SPOTIFY
+            override suspend fun first(route:AriaNativeDetailRoute)=ProviderCallResult.Success(
+                AriaNativeDetailSnapshot(route,DetailPage(browseId=route.key,title="Artist",subtitle="",
+                    thumbnailUrl=nativeArt,songs=UiState.Success(emptyList()),type=BrowseType.ARTIST),emptyList()))
+            override suspend fun next(cursor:AriaNativeDetailCursor):ProviderCallResult<AriaNativeDetailChunk> = ProviderCallResult.Denied
+        }
+        val reader=AriaNativeDetailReader({gate},listOf(source))
+        val card=ShelfItem("Artist","","https://i.scdn.co/image/confirmed",null,route.key)
+        assertNull((reader.open(card){true} as ProviderCallResult.Success).value.page.thumbnailUrl)
+        val verified=(reader.open(card,allowVerifiedCardArtwork=true){true} as ProviderCallResult.Success).value
+        assertEquals(card.thumbnailUrl,verified.page.thumbnailUrl)
+        assertSame(verified,reader.visible())
+        nativeArt="https://i.scdn.co/image/native"
+        assertEquals(nativeArt,(reader.open(card,allowVerifiedCardArtwork=true){true} as ProviderCallResult.Success).value.page.thumbnailUrl)
+        assertEquals(ProviderCallResult.Denied,reader.open(card,allowVerifiedCardArtwork=true){false})
+    }
+
     private fun ytmRow(id:String,type:String)=
         """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"$id"},
            "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":
