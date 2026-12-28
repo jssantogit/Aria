@@ -79,7 +79,7 @@ internal class DirectAriaReferenceSearchEvidence(
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
-        suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>>=coroutineScope{
+        suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
             native.eligible(kind).map{provider->async{
                 if(currentGate()!==gate)return@async emptyList()
                 val lease=ProviderReadLease.acquire(gate,listOf(ProviderCapability.CATALOG_SEARCH to provider))?:return@async emptyList()
