@@ -1,0 +1,146 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.catalog.provider.applemusicweb.*
+import com.music.aria.data.providers.*
+import com.music.aria.data.model.*
+import com.music.aria.ui.*
+import com.music.aria.ui.screens.appleMusicWebAsSharedDetail
+import com.music.aria.ui.components.catalogTrackMenuEntries
+import com.music.aria.ui.components.TrackMenuEntry
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class AriaIndexEngineLiveTest{
+    private fun JsonObject.field(k:String)=getValue(k).jsonPrimitive.content
+    private fun <T> value(result:ProviderCallResult<AppleMusicWebEditorialResult<T>>):T?=
+        when(val o=(result as? ProviderCallResult.Success)?.value?.outcome){
+            is AppleMusicWebOutcome.Complete->o.value
+            is AppleMusicWebOutcome.Partial->o.value
+            else->null
+        }
+    @Test fun integratedSearchAndDetails()=runBlocking{
+        assumeTrue(System.getenv("ARIA_INDEX_JOURNEY")=="1")
+        val folder=File(System.getenv("ARIA_JOURNEY_DIR")!!)
+        val cases=Json.parseToJsonElement(File(folder,"index.json").readText()).jsonObject.getValue("cases").jsonArray
+        val data=cases.associate{element->
+            val c=element.jsonObject
+            sourceNameKey(c.field("query")) to c.getValue("artists").jsonArray.map{
+                val a=it.jsonObject
+                AriaIndexArtist(a.field("mbid"),a.field("name"),a.getValue("refs").jsonObject.entries.associate{(k,v)->
+                    AriaReferenceCatalog.valueOf(k.uppercase()) to v.jsonPrimitive.content
+                })
+            }
+        }
+        val index=AriaIndexEngine(lookup={data[sourceNameKey(it)].orEmpty()})
+        val providers=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)
+        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)
+        val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors=providers.map{ProviderDescriptor(it,caps,ProviderReadiness.READY)},
+            choices=caps.associateWith{providers.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
+        val apple=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+            admission=RateLimitedProviderTransport{gate})),gate)
+        val report=File(folder,"journey.tsv")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\n")
+        var paths=0;var bound=0;var paged=0;var restored=0
+        for(element in cases){
+            val c=element.jsonObject;val q=c.field("query")
+            var selected:CatalogSearchItem?=null
+            val ui=AriaContributionUiSession(this,{gate},openVerifiedAms={row,current->
+                if(current()){selected=row;true}else false
+            })
+            ui.attachIndex(index)
+            val all=CatalogSearchKind.entries.toSet()
+            val start=System.nanoTime()
+            fun elapsed()=(System.nanoTime()-start)/1_000_000
+            ui.start(q,all)
+            val first=withTimeout(180000){ui.search.first{it.rows.isNotEmpty()||!it.loading}}
+            val firstMs=if(first.rows.isEmpty())-1L else elapsed()
+            withTimeout(180000){ui.search.first{!it.loading}}
+            val settled=elapsed()
+            val rows=ui.visibleVerifiedRows().take(20)
+            val group=ui.exactVerifiedArtist(q)
+            val ids=rows.map{checkNotNull(ui.visibleProof(it)).identity}
+            val prefix=rows.map{it.identity.kind to ariaSearchFold(it.title)}
+            assertEquals(ids.distinct().size,ids.size)
+            val mb=ui.verifiedIndexArtistId(q)
+            if(mb!=null){assertTrue(data.getValue(sourceNameKey(q)).any{it.mbid==mb});bound++}
+            val artist=rows.singleOrNull{it.identity.kind==CatalogSearchKind.ARTIST&&ui.visibleProof(it)?.identity==group?.identity}
+            val fresh=AriaContributionUiSession(this,{gate})
+            fresh.attachIndex(index)
+            val begin=System.nanoTime()
+            fresh.start(q,setOf(CatalogSearchKind.ARTIST))
+            val reused=fresh.visibleVerifiedRows().singleOrNull()
+            val reusedMs=if(reused!=null)(System.nanoTime()-begin)/1_000_000 else -1L
+            if(reused!=null){assertNotNull(group);assertEquals(group?.identity,fresh.visibleProof(reused)?.identity);restored++}
+            fresh.clear()
+            var second=0
+            if(rows.size==20&&ui.search.value.hasMore&&paged<3){
+                ui.more()
+                withTimeout(180000){ui.search.first{!it.loading}}
+                val expanded=ui.visibleVerifiedRows().take(40).map{checkNotNull(ui.visibleProof(it)).identity}
+                assertEquals(prefix,ui.visibleVerifiedRows().take(ids.size).map{it.identity.kind to ariaSearchFold(it.title)})
+                assertEquals(expanded.distinct().size,expanded.size)
+                second=expanded.size-ids.size
+                if(second>0)paged++
+            }
+            var albums=0;var tracks=0;var menu=false;var artistArt=false;var albumArt=false
+            if(artist!=null){
+                val route=checkNotNull(ui.cardKey(artist))
+                ui.open(route)
+                val keys=if(selected==artist){
+                    val a=value(apple.artist(artist.identity.nativeId,"br"))
+                    val detail=a?.let{appleMusicWebAsSharedDetail(route,AppleMusicWebNativeDetail.Artist(it))}
+                    artistArt=!detail?.page?.thumbnailUrl.isNullOrBlank()
+                    detail?.page?.sections.orEmpty().flatMap{it.items}.mapNotNull{it.browseId}
+                        .filter{it.startsWith("apple_music_web:br:album:")}.distinct()
+                }else{
+                    val snap=withTimeoutOrNull(60000){ui.detail.first{it!=null&&!it.loading}}?.snapshot
+                    artistArt=!snap?.page?.thumbnailUrl.isNullOrBlank()
+                    snap?.page?.sections.orEmpty().flatMap{it.items}.mapNotNull{it.browseId}
+                        .filter{AriaNativeDetailRoute.parse(it)?.kind==BrowseType.ALBUM}.distinct()
+                }
+                albums=keys.size
+                val album=keys.firstOrNull()
+                if(album!=null){
+                    val trackKeys=if(selected==artist){
+                        val record=value(apple.album(album.substringAfterLast(':'),"br"))
+                        val detail=record?.let{appleMusicWebAsSharedDetail(album,AppleMusicWebNativeDetail.Album(it))}
+                        albumArt=!detail?.page?.thumbnailUrl.isNullOrBlank()
+                        detail?.metadataTracks.orEmpty().map{it.key}
+                    }else{
+                        val card=ui.detail.value!!.snapshot!!.page.sections.flatMap{it.items}.first{it.browseId==album}
+                        ui.openRelated(card)
+                        val snap=withTimeoutOrNull(60000){ui.detail.first{it?.key==album&&!it.loading}}?.snapshot
+                        albumArt=!snap?.page?.thumbnailUrl.isNullOrBlank()
+                        snap?.tracks.orEmpty().map{it.key}
+                    }
+                    tracks=trackKeys.size
+                    if(tracks>0){
+                        assertTrue(trackKeys.all{it.isNotBlank()})
+                        var opened:String?=null
+                        val action=catalogTrackMenuEntries(onOpen={opened=album},openAlbum=true).single() as TrackMenuEntry.Action
+                        action.execute()
+                        menu=opened==album&&action.id.toString()=="OPEN_ALBUM"
+                        assertTrue(menu)
+                        if(artistArt&&albumArt&&mb!=null)paths++
+                    }
+                }
+            }
+            report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
+                mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
+                second,albums,tracks,menu,artistArt,albumArt).joinToString("\t")+"\n")
+            ui.clear()
+        }
+        assertTrue("No confirmed reciprocal identity",bound>0)
+        assertTrue("No independently restored query",restored>0)
+        assertTrue("No stable page advance",paged>0)
+        assertTrue("No complete path with images and track menu",paths>0)
+    }
+}

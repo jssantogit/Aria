@@ -1,0 +1,71 @@
+name: Aria Index — search through album tracks
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: aria-index-journey-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARIA_INDEX_JOURNEY: '1'
+      ARIA_JOURNEY_DIR: ${{ github.workspace }}/journey
+      PROJECTION_RUN: '52300471407'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile Android unit tests
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:compileDevDebugUnitTestKotlin
+      - name: Get exact projection from pinned successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..80}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PROJECTION_RUN" --jq '.conclusion // .status')
+            case "$state" in
+              success) break ;;
+              queued|in_progress|waiting) sleep 20 ;;
+              *) echo "Projection $state"; exit 1 ;;
+            esac
+          done
+          test "$state" = success
+          gh run download "$PROJECTION_RUN" -n aria-engine-projection -D journey
+      - name: Test verified search, discographies, album detail and menu
+        run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaIndexEngineLiveTest
+      - name: Report observed paths and latency
+        if: always()
+        run: |
+          if test -f journey/journey.tsv; then
+            cat journey/journey.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, statistics, math
+          rows=list(csv.DictReader(open("journey/journey.tsv"),delimiter="\t"))
+          print("cases",len(rows),"bound",sum(r["bound"]=="true" for r in rows),"with_tracks",sum(int(r["tracks"])>0 for r in rows))
+          for field in ["index_ms","first_ms","settled_ms","new_session_ms"]:
+              t=sorted(int(r[field]) for r in rows if int(r[field])>=0)
+              if t: print(field,"samples",len(t),"p50",statistics.median(t),"p95",t[math.ceil(.95*len(t))-1])
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-index-journey
+          path: journey/journey.tsv
+          if-no-files-found: warn
+          retention-days: 7
