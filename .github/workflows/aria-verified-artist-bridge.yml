@@ -1,0 +1,42 @@
+name: Aria — live exact artist bridge observation
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/test/java/com/music/aria/AriaVerifiedArtistBridgeLiveTest.kt','.github/workflows/aria-verified-artist-bridge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_ARTIST_BRIDGE_LIVE: '1'
+      ARIA_ARTIST_BRIDGE_REPORT: ${{ github.workspace }}/artist-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe exact native artist and MB link matches
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaVerifiedArtistBridgeLiveTest'
+      - name: Report observed bridge coverage
+        if: always()
+        run: |
+          if test -f artist-bridge/artist-bridge.tsv; then
+            cat artist-bridge/artist-bridge.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-exact-artist-bridge-observation
+          path: artist-bridge/
+          if-no-files-found: error
+          retention-days: 7
