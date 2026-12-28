@@ -52,6 +52,13 @@ internal class AriaContributionUiSession(
     private var cacheAuth:SpotifyLibrary.Auth?=null
     private var evidenceReader:AriaReferenceSearchEvidence?=null
     private val proofs=mutableListOf<AriaReferenceSearchProof>()
+    private data class GraphMemo(val owner:ProviderPolicyGate,val pairs:List<DirectReferenceArtistPair>,
+        val official:List<AriaVerifiedOfficialSourceEdition>,val graph:AriaVerifiedReferenceGraph)
+    private var graphMemo:GraphMemo?=null
+    private data class ProjectionMemo(val owner:ProviderPolicyGate?,val graph:AriaVerifiedReferenceGraph,val query:String,
+        val kinds:Set<CatalogSearchKind>,val prefix:List<String>,val candidates:List<CatalogSearchItem>,
+        val artwork:List<ProviderRequestTicket?>,val rows:List<CatalogSearchItem>)
+    private var projectionMemo:ProjectionMemo?=null
     private var proofJob:Job?=null
     private var proofPending=false
     private var proofEpoch=0L
@@ -105,10 +112,15 @@ internal class AriaContributionUiSession(
             return current.open(ProviderCapability.CATALOG_SEARCH,key)!=null&&
                 current.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key)!=null
         }
-        return mergeSearchProofs(proofs.map{proof->object:AriaReferenceSearchProof{
-            override fun currentPairs()=proof.currentPairs().filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
-            override fun currentOfficialEditions()=proof.currentOfficialEditions().filter{allowed(it.candidate.catalog)}
-        }})
+        val pairs=proofs.flatMap{it.currentPairs()}.filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
+        val official=proofs.flatMap{it.currentOfficialEditions()}.filter{allowed(it.candidate.catalog)}
+        graphMemo?.takeIf{it.owner===current&&it.pairs==pairs&&it.official==official}?.let{return it.graph}
+        val compiled=mergeSearchProofs(listOf(object:AriaReferenceSearchProof{
+            override fun currentPairs()=pairs
+            override fun currentOfficialEditions()=official
+        }))
+        graphMemo=GraphMemo(current,pairs,official,compiled)
+        return compiled
     }
     internal data class SearchProofDiagnostics(val rawRows:Int,val seeds:Int,val compoundHints:Int,val supplemental:Int,val graphArtists:Int,val graphTracks:Int,
         val graphTargetTracks:Int,val candidateTargetTracks:Int)
@@ -146,7 +158,13 @@ internal class AriaContributionUiSession(
         val rows=(rawRows()+proofs.flatMap{it.currentRows()}.filter{row->
             owner?.open(ProviderCapability.CATALOG_SEARCH,row.identity.provider)!=null&&sourceKey(row)!=null
         })
-        return verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
+        val gateOwner=owner?.takeIf{gate()===it}
+        val artTickets=rows.map{r->
+            (if(r.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK) to r.identity.provider
+        }.distinct().flatMap{(cap,key)->listOf(gateOwner?.open(cap,key),gateOwner?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key))}
+        projectionMemo?.takeIf{it.owner===gateOwner&&it.graph===current&&it.query==searchKey&&it.kinds==kinds&&
+            it.prefix==prefix&&it.candidates==rows&&it.artwork==artTickets}?.let{return it.rows}
+        val visible=verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
             committedPrefix=prefix,allowAlternateArtwork={row->
                 val capability=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK
                     else ProviderCapability.RELEASE_ARTWORK
@@ -154,6 +172,8 @@ internal class AriaContributionUiSession(
                 g!=null&&gate()===g&&g.open(capability,row.identity.provider)!=null&&
                     g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,row.identity.provider)!=null
             }).map{it.row}.filter{it.identity.kind in kinds}
+        projectionMemo=ProjectionMemo(gateOwner,current,searchKey,kinds.toSet(),prefix,rows,artTickets,visible)
+        return visible
     }
     private fun publish(){
         val graph=graph()
@@ -193,7 +213,7 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        publishedArtists=emptyList();pagePreferred=emptySet()
+        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){

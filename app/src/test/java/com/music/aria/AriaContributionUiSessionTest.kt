@@ -144,6 +144,24 @@ class AriaContributionUiSessionTest {
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
     }
+    @Test fun memoizedProjectionRevalidatesCurrentProofEvenWithoutPolicyChange()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val calls=mutableMapOf<ProviderKey,Int>()
+        val pairs=matchDirectReferenceArtists(listOf(
+            proofArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,"UCartist",true),
+            proofArtist(AriaReferenceCatalog.SPOTIFY,"z".repeat(22),false)))
+        var admitted=true
+        val ui=AriaContributionUiSession(this,{gate},{listOf(adapter(y,calls),adapter(s,calls))},
+            evidenceFactory={AriaReferenceSearchEvidence{_,_->AriaReferenceSearchProof{if(admitted)pairs else emptyList()}}})
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        admitted=false
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        admitted=true
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        ui.clear()
+    }
     @Test fun identicalRawRowsWithoutProofNeverAppear()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

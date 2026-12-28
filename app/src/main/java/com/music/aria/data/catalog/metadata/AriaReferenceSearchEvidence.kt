@@ -113,16 +113,21 @@ internal class DirectAriaReferenceSearchEvidence(
 ):AriaReferenceSearchEvidence{
     private val reader=AriaDirectReferenceReader(gate,currentGate)
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
+    private val memo=AriaReferenceCandidateMemo()
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof=verify(query,rows,emptySet())
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
         suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
             native.eligible(kind).map{provider->async{
                 if(currentGate()!==gate)return@async emptyList()
+                val key=AriaReferenceCandidateMemo.Key(provider,kind,q,"br")
+                memo.get(key)?.let{cached->return@async cached.rows.map{cached.lease to it}}
                 val lease=ProviderReadLease.acquire(gate,listOf(ProviderCapability.CATALOG_SEARCH to provider))?:return@async emptyList()
                 val response=withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}
                 if(!lease.isCurrent()||currentGate()!==gate)return@async emptyList()
-                (response as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items.orEmpty().map{lease to it}
+                val rows=(response as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items.orEmpty()
+                memo.remember(key,lease,rows)
+                rows.map{lease to it}
             }}.awaitAll().flatten()
         }
         for(hint in referenceCompoundHints(query,rows)){
