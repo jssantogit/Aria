@@ -631,4 +631,22 @@ class YouTubeMusicCatalogProviderTest {
         assertEquals("MPLYt_123", watch.lyricsBrowseId)
         assertEquals("MPTRt_456", watch.relatedBrowseId)
     }
+    @Test fun editorialContributionsUseOnlyExactGenreCategoryAndTypedNativeCards(){
+        val matching=YouTubeMusicMoodCategory("Gêneros","K-pop","exact")
+        val unrelated=YouTubeMusicMoodCategory("Atividades","K-pop","wrong")
+        val broader=YouTubeMusicMoodCategory("Gêneros","Pop","broad")
+        assertEquals(matching,com.music.aria.ui.ariaYtmGenreCategory("k-pop","K-pop",listOf(matching,unrelated,broader)))
+        assertNull(com.music.aria.ui.ariaYtmGenreCategory("k-pop","K-pop",listOf(matching,matching.copy(params="ambiguous"))))
+        assertNull(com.music.aria.ui.ariaYtmGenreCategory("progressive metal","Progressive Metal",listOf(broader,unrelated)))
+        val a=YouTubeMusicItem(YouTubeMusicKind.ALBUM,"MPREb_album1","br","Album")
+        val wrong=a.copy(market="us")
+        val song=YouTubeMusicItem(YouTubeMusicKind.SONG,"songid12345","br","Song")
+        val playlist=YouTubeMusicItem(YouTubeMusicKind.PLAYLIST,"VLPLnative123","br","Playlist")
+        val shelf=YouTubeMusicShelf("Ignored source label",listOf(a,wrong,song,playlist,a))
+        val home=com.music.aria.ui.ariaYtmEditorialCards(true,listOf(shelf))
+        assertEquals(listOf(a.scopedId),home.map{it.browseId})
+        val genre=com.music.aria.ui.ariaYtmEditorialCards(false,listOf(shelf))
+        assertEquals(listOf(playlist.scopedId),genre.map{it.browseId})
+    }
+
 }

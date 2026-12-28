@@ -1244,9 +1244,15 @@ private fun AriaApp(
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     val contributionSearchCommitted by viewModel.searchCommitted.collectAsStateWithLifecycle()
+    val ariaEditorialSurface=when(selectedTab){
+        TAB_HOME->"home"
+        TAB_EXPLORE->activeProviderGenre?.tag?.let{"genre:"+it}
+        else->null
+    }
+    val ariaYtmEditorial=com.music.aria.ui.rememberAriaYtmEditorial(ariaEditorialSurface)
     val ariaContribution = com.music.aria.ui.collectAriaContributionPresentation(
         viewModel.ariaContributionUi,selectedTab==TAB_SEARCH&&searchSource==SearchSource.CANONICAL,
-        query,filter,contributionSearchCommitted,
+        query,filter,contributionSearchCommitted,ariaEditorialSurface,
     )
     val canonicalGroupCardApplePromotions by
         viewModel.canonicalGroupCardApplePromotions.collectAsStateWithLifecycle()
@@ -1646,7 +1652,7 @@ private fun AriaApp(
         if(selectedTab==TAB_HOME&&chartProvider==catalogAms&&canonicalHomeDisplayShelves.isNotEmpty())
             viewModel.loadAppleCountryAlbumChart("br",provider=chartProvider)
     }
-    val homeBaseWithChart=canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf)
+    val homeBaseWithChart=ariaYtmEditorial.home(canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf))
     val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
     val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
@@ -1661,7 +1667,7 @@ private fun AriaApp(
     val homeHistoryBase=homeFocus.stations(homeBaseWithChart)+listOfNotNull(homeAuthorialShelf,homePeriods.shelf(homeDecadesRole),homePeriods.shelf(homeYearsRole),homeFocusShelf,homeLiveShelf)
     val homeHistoryShelf=homeHistory.shelf(homeHistoryBase)
     androidx.compose.runtime.SideEffect{
-        homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf);homeFocus.commitStations(homeHistoryBase)
+        homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf);homeFocus.commitStations(homeHistoryBase);ariaYtmEditorial.commitHome(homeBaseWithChart)
     }
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
         homeHistoryBase+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
@@ -1807,10 +1813,11 @@ private fun AriaApp(
         communityAuthorized = genreCommunityAccess,
         mbIndexResolution = musicBrainzIndexResolution,
     )
-    val canonicalGenreSourceDisplay = com.music.aria.ui.rememberAriaSourceGenreDisplay(
+    val legacyGenreSourceDisplay = com.music.aria.ui.rememberAriaSourceGenreDisplay(
         viewModel.appleMusicWebEditorialUi, activeGenrePagingTag, selectedTab == TAB_EXPLORE,
         catalogEditorialOrder, canonicalGenreBase, catalogRuntime.amsEditorial.sourceGenre,
     )
+    val canonicalGenreSourceDisplay=ariaYtmEditorial.genre(legacyGenreSourceDisplay)
     val pagedGenre = com.music.aria.ui.rememberAriaPagedGenreUiState(activeCanonicalGenre?.tag, selectedTab == TAB_EXPLORE)
     val canonicalGenreDisplay = pagedGenre.derive(canonicalGenreSourceDisplay)
     androidx.compose.runtime.SideEffect { pagedGenre.commitVisible(canonicalGenreDisplay) }
@@ -3125,6 +3132,19 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(item.browseId.orEmpty().startsWith("youtube_music:")){
+            val surface=ariaEditorialSurface
+            fun exact(candidate:ShelfItem)=candidate==item&&ariaYtmEditorial.contains(candidate)&&when(selectedTab){
+                TAB_HOME->(latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{candidate in it.items}
+                TAB_EXPLORE->(latestCatalogGenre.value as? UiState.Success)?.data.orEmpty().any{candidate in it.items}
+                else->false
+            }
+            if(surface!=null&&exact(item)){
+                detailActiveShelf=null
+                viewModel.ariaContributionUi.openEditorial(item,surface,::exact)
+            }
+            return@click
+        }
         if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_STATION_PREFIX)){
             val tag=latestCatalogGenreTag.value
             val tabAtTap=selectedTab
@@ -5805,6 +5825,7 @@ private fun AriaApp(
                                 (if(homeFocus.hasMore(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet())+
                                  (if(homeFocus.hasMore(homeAuthorialRole,emptyList()))setOf(homeAuthorialRole)else emptySet())+
                                 (if(homeFocus.hasMoreStations())setOf(com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS)else emptySet())+
+                                (if(ariaYtmEditorial.homeHasMore())setOf(com.music.aria.data.model.CatalogShelfRole.HOME_RELEASES)else emptySet())+
                                 (if(homePeriods.hasMore(homeYearsRole))setOf(homeYearsRole)else emptySet())+
                                 (if(homePeriods.hasMore(homeDecadesRole))setOf(homeDecadesRole)else emptySet())+
                                 (if((brAlbumSource?.shelf?.items?.size?:0)>homeChartCount)setOf(homeChartRole)else emptySet()),
@@ -5818,6 +5839,11 @@ private fun AriaApp(
                                     else if(role==homeYearsRole||role==homeDecadesRole)homePeriods.next(role)
                                     else if(role==homeChartRole&&chartProvider==catalogAms)
                                         homeChartCount=(homeChartCount+20).coerceAtMost(brAlbumSource?.shelf?.items?.size?:homeChartCount)
+                                    else if(role==com.music.aria.data.model.CatalogShelfRole.HOME_RELEASES){
+                                        if(ariaYtmEditorial.homeHasMore())ariaYtmEditorial.homeNext()
+                                        if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))
+                                            viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
+                                    }
                                     else if(role==com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS){
                                         if(homeFocus.hasMoreStations())homeFocus.nextStations()
                                         if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))

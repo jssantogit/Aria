@@ -28,7 +28,7 @@ internal class AriaContributionUiSession(
     )
     internal data class DetailView(
         val key:String,val title:String,val snapshot:AriaNativeDetailSnapshot?=null,
-        val loading:Boolean=true,val failed:Boolean=false,
+        val loading:Boolean=true,val failed:Boolean=false,val origin:String?=null,
     )
     private data class Frame(
         val key:String,val title:String,val lease:ProviderReadLease,
@@ -83,6 +83,22 @@ internal class AriaContributionUiSession(
         generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear()
         owner=null;reader=null;kinds=emptySet();laneTurn=0;_search.value=SearchView()
         closeAllDetails()
+    }
+    fun leaveSearch(editorialSurface:String?){
+        val root=stack.firstOrNull()
+        if(editorialSurface==null||root?.view?.origin!=editorialSurface){clear();return}
+        generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear()
+        reader=null;kinds=emptySet();laneTurn=0;_search.value=SearchView()
+        purgeDetails()
+    }
+    fun openEditorial(card:ShelfItem,surface:String,accept:(ShelfItem)->Boolean){
+        if(surface!="home"&&!surface.startsWith("genre:"))return
+        val g=gate()?:return
+        val route=AriaNativeDetailRoute.parse(card.browseId)?:return
+        if(card.videoId!=null||!accept(card))return
+        val lease=ProviderReadLease.acquire(g,listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to route.provider))?:return
+        closeAllDetails();owner=g
+        begin(card,lease,surface,accept)
     }
     fun closeAllDetails(){detailJob?.cancel();detailJob=null;stack.forEach{it.reader?.clear()};stack.clear();_detail.value=null}
     fun backDetail():Boolean{
@@ -180,7 +196,7 @@ internal class AriaContributionUiSession(
             return
         }
         val card=ShelfItem(item.title,item.subtitle.orEmpty(),item.artworkUrl,null,key)
-        begin(card,detailLease,{it==card&&exactItem(key)==item})
+        begin(card,detailLease){it==card&&exactItem(key)==item}
     }
     private fun sources(g:ProviderPolicyGate):List<AriaNativeDetailSource>{
         val out=mutableListOf<AriaNativeDetailSource>()
@@ -194,13 +210,13 @@ internal class AriaContributionUiSession(
         }
         return out
     }
-    private fun begin(card:ShelfItem,lease:ProviderReadLease,accept:(ShelfItem)->Boolean){
+    private fun begin(card:ShelfItem,lease:ProviderReadLease,origin:String?=null,accept:(ShelfItem)->Boolean){
         val g=owner?:return
         val route=AriaNativeDetailRoute.parse(card.browseId)?:return
         if(!lease.isCurrent()||!accept(card))return
         val reader=AriaNativeDetailReader({gate()},sources(g))
         detailJob?.cancel()
-        val frame=Frame(route.key,card.title,lease,reader,DetailView(route.key,card.title))
+        val frame=Frame(route.key,card.title,lease,reader,DetailView(route.key,card.title,origin=origin))
         stack+=frame;_detail.value=frame.view
         detailJob=scope.launch {
             val result=reader.open(card,accept)
@@ -220,7 +236,7 @@ internal class AriaContributionUiSession(
         val route=AriaNativeDetailRoute.parse(card.browseId)?:return
         if(route.provider!=snap.route.provider||route.market!=snap.route.market)return
         val lease=ProviderReadLease.acquire(gate(),listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to route.provider))?:return
-        begin(card,lease){candidate->parent.lease.isCurrent()&&parent.reader?.visible()===snap&&candidate in snap.page.sections.flatMap{it.items}}
+        begin(card,lease,parent.view.origin){candidate->parent.lease.isCurrent()&&parent.reader?.visible()===snap&&candidate in snap.page.sections.flatMap{it.items}}
     }
     fun nextDetail(slot:String){
         val frame=stack.lastOrNull()?:return

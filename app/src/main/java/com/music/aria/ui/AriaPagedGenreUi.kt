@@ -319,8 +319,10 @@ private fun combinedGroupCards(g:GenreDisplayGroup,base:List<HomeShelf>,modules:
     val sources=sourceShelves(g,base).flatMap{
         val cards=actionable(it.items)
         val authorial=cards.filter{card->card.browseId.orEmpty().let{route->route.startsWith(ARIA_AUTHORIAL_PLAYLIST_PREFIX)||route.startsWith(ARIA_STATION_PREFIX)}}
+        val ytm=cards.filter{it.browseId.orEmpty().startsWith("youtube_music:")}
         listOf(
-            AriaSectionContribution("native-landing",AriaContributionChannel.LIVE,cards-authorial.toSet()),
+            AriaSectionContribution("native-landing",AriaContributionChannel.LIVE,cards-authorial.toSet()-ytm.toSet()),
+            AriaSectionContribution("ytm-editorial",AriaContributionChannel.LIVE,ytm),
             AriaSectionContribution("aria-editorial",AriaContributionChannel.INDEX,authorial),
         )
     }+groupModules(g,modules).map{

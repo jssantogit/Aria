@@ -20,6 +20,7 @@ internal data class AriaContributionPresentation(
  * existing catalog list. Preserve the user's durable capability choices. */
 @Composable internal fun collectAriaContributionPresentation(
     session:AriaContributionUiSession,active:Boolean,query:String,filter:SearchFilter,committed:Boolean,
+    editorialSurface:String?=null,
 ):AriaContributionPresentation {
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val state by session.search.collectAsStateWithLifecycle()
@@ -33,7 +34,7 @@ internal data class AriaContributionPresentation(
             session.clear();credentialEpoch++
         }
     }
-    LaunchedEffect(active,query,filter,committed,policy,credentialEpoch){
+    LaunchedEffect(active,query,filter,committed,policy,credentialEpoch,editorialSurface){
         if(active&&committed){
             val kinds=when(filter){
                 SearchFilter.ALL->CatalogSearchKind.entries.toSet()
@@ -43,7 +44,7 @@ internal data class AriaContributionPresentation(
                 else->emptySet()
             }
             session.start(query,kinds)
-        }else session.clear()
+        }else session.leaveSearch(editorialSurface)
     }
     val supplement=if(active&&committed&&state.query==query.trim()&&state.rows.isNotEmpty()){
         NativeCatalogSearchSupplement(
@@ -54,5 +55,7 @@ internal data class AriaContributionPresentation(
             },hasMore=state.hasMore,loading=state.loading,onOpen=session::open,onLoadMore=session::more,
         )
     }else null
-    return AriaContributionPresentation(supplement,detail.takeIf{active&&committed})
+    return AriaContributionPresentation(supplement,detail?.takeIf{d->
+        if(d.origin==null)active&&committed else !active&&d.origin==editorialSurface
+    })
 }
