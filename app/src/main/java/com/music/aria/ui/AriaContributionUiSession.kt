@@ -205,10 +205,9 @@ internal class AriaContributionUiSession(
         if(g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.YOUTUBE_MUSIC)!=null)
             out+=YouTubeMusicAriaDetailSource(YouTubeMusicCatalogGateway(
                 YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{g}),g))
-        val auth=SpotifyLibrary.auth
-        if(auth!=null&&g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.SPOTIFY)!=null){
-            val active={gate()===g&&g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.SPOTIFY)!=null&&SpotifyLibrary.auth===auth}
-            out+=SpotifyAriaDetailSource(Discovery(SpotifyMetadataHttp(active,auth),active)::load)
+        if(g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.SPOTIFY)!=null){
+            val active={gate()===g&&g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.SPOTIFY)!=null}
+            out+=SpotifyAriaDetailSource(Discovery(SpotifyAnonymousCatalogHttp({active()}),active)::load)
         }
         return out
     }

@@ -223,8 +223,8 @@ internal object ProviderCapabilityRegistry {
             add(ProviderInventoryEntry(
                 key=BuiltInProviderKeys.SPOTIFY,capability=capability,tab=ProviderSettingsTab.CATALOG,
                 displayName="Spotify",
-                readiness=if(spotifyConfigured)ProviderReadiness.READY else ProviderReadiness.NEEDS_CONFIGURATION,
-                supportsReordering=true,notes="Metadados do catálogo; autorização explícita e sessão existente.",
+                readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Metadados de catálogo público; autorização explícita, sem login pessoal.",
             ))
         }
 
