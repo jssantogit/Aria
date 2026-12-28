@@ -86,6 +86,15 @@ class AriaContributionUiSessionTest {
         assertNull(tracks.more())
         assertNull(first.open(a))
     }
+    @Test fun indexKeysKeepMarksAndSymbolsButNormalizePunctuation(){
+        assertEquals("caligula s horse",indexArtistKey("Caligula’s Horse"))
+        assertEquals(indexArtistKey("Caligula’s Horse"),indexArtistKey("Caligula's Horse"))
+        assertEquals("ac dc",indexArtistKey("ＡＣ/DC"))
+        assertEquals("beyoncé",indexArtistKey("Beyonce\u0301"))
+        assertNotEquals(indexArtistKey("Beyoncé"),indexArtistKey("Beyonce"))
+        assertNotEquals(indexArtistKey("A+B"),indexArtistKey("A B"))
+        assertTrue(indexArtistKey("---").isEmpty())
+    }
     @Test fun onlyReciprocalConfirmedLinksMayBindAnIndexArtist()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val id="01010101-0101-4101-a101-010101010101"

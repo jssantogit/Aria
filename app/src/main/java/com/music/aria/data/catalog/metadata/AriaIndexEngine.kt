@@ -7,6 +7,12 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import com.music.aria.data.spotify.SpotifyLibrary
 
+// Static lookup keys follow title_key in aria_index_recording_aliases.py.
+// Keep marks and symbols. A punctuation match may schedule reads only.
+private val indexSeparators=Regex("""[^\p{L}\p{M}\p{N}\p{S}]+""")
+internal fun indexArtistKey(value:String)=sourceNameKey(value)
+    .replace("ß","ss").replace('ς','σ').replace(indexSeparators," ").trim()
+
 /** Reciprocal lookup candidates, scoped to one immutable catalog revision.
  * The caller supplies a bounded page, never a name-to-identity assertion. */
 internal data class AriaIndexArtist(val mbid:String,val name:String,val ids:Map<AriaReferenceCatalog,String>)
@@ -55,10 +61,11 @@ internal class AriaIndexEngine(
         }}.orEmpty()
     }
     fun seeds(query:String,observed:List<AriaDirectReferenceReader.Seed>):List<AriaDirectReferenceReader.Seed>{
+        if(indexArtistKey(query).isEmpty())return emptyList()
         val page=candidates(query)
         val literal=observed.filter{directReferenceArtistTitle(it.title)==directReferenceArtistTitle(query)}
         val a=page.singleOrNull{row->
-            row.ids.size>=2&&sourceNameKey(row.name)==sourceNameKey(query)&&
+            row.ids.size>=2&&indexArtistKey(row.name)==indexArtistKey(query)&&
                 literal.any{row.ids[it.catalog]==it.nativeId}&&
                 literal.none{it.catalog in row.ids&&row.ids[it.catalog]!=it.nativeId}
         }?:return emptyList()
@@ -99,7 +106,7 @@ internal class AriaIndexEngine(
             val links=page.associate{a->a.mbid to a.ids.map{ReferenceArtistLink(it.key,it.value)}}
             val id=verifiedReferenceArtistMbid(group,query,page.associate{it.mbid to it.name},links)?:return null
             val a=page.single{it.mbid==id}
-            if(sourceNameKey(a.name)!=sourceNameKey(query)||
+            if(indexArtistKey(query).isEmpty()||indexArtistKey(a.name)!=indexArtistKey(query)||
                 group.keys.any{it.catalog in a.ids&&a.ids[it.catalog]!=it.id}||
                 page.any{other->other!==a&&other.ids.any{(c,n)->a.ids[c]==n}})return null
             id

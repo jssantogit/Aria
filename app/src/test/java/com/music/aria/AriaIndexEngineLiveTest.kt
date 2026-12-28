@@ -46,8 +46,14 @@ class AriaIndexEngineLiveTest{
             choices=caps.associateWith{providers.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
         val apple=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
             admission=RateLimitedProviderTransport{gate})),gate)
+        val mbKey=BuiltInProviderKeys.MUSICBRAINZ
+        val identity=ProviderCapability.IDENTITY
+        val mbGate=ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors=listOf(ProviderDescriptor(mbKey,setOf(identity),ProviderReadiness.READY)),
+            choices=mapOf(identity to listOf(ProviderChoice(mbKey,true,0)))))
+        val client=MusicBrainzClient(admission={mbGate})
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         for(element in cases){
             val c=element.jsonObject;val q=c.field("query")
@@ -138,9 +144,28 @@ class AriaIndexEngineLiveTest{
                     }
                 }
             }
+            // Compare live relations for gaps separately from the frozen
+            // projection. Never pool claims across different snapshots.
+            val checkStart=System.nanoTime()
+            val check=when{
+                mb!=null->"already_bound"
+                group==null->"no_verified_artist"
+                candidates.isEmpty()->"no_candidates"
+                else->try{
+                    withTimeoutOrNull(30000L){
+                        val live=candidates.map{a->client.indexArtistRelations(a.mbid,a.name)
+                            ?:return@withTimeoutOrNull "unavailable"}
+                        val proof=index.read(q,gate)?:return@withTimeoutOrNull "expired"
+                        val probe=AriaIndexEngine(lookup={live})
+                        probe.commit(q,gate,proof)
+                        if(probe.confirmedMbid(q,gate)!=null)"confirmed" else "unresolved"
+                    }?:"timeout"
+                }catch(e:CancellationException){throw e}catch(_:Exception){"unavailable"}
+            }
+            val checkMs=(System.nanoTime()-checkStart)/1_000_000
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs).joinToString("\t")+"\n")
             ui.clear()
         }
         assertEquals("Every planned case must be reported",cases.size,report.readLines().size-1)
