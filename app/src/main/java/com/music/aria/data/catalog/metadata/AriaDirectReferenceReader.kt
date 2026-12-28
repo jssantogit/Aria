@@ -124,11 +124,15 @@ internal class AriaDirectReferenceReader(
             !response.possiblyTruncated&&album.isCompilation!=true&&album.trackCount==response.tracks.size&&
             response.tracks.isNotEmpty()&&response.tracks.all{it.kind==AppleMusicWebKind.SONG}
         val tracks=response.tracks.mapIndexed{index,t->
-            val ids=if(t.artistId!=null)setOf(t.artistId) else if(credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title))setOf(id)else emptySet()
-            DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,index+1,ids.filterNotNull().toSet())
+            val contextual=t.artistId==null&&credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title)
+            val ids=t.artistId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
+            val position=if((t.discNumber?:1)!=1)-1 else t.trackNumber?:if(official)index+1 else -1
+            DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,position,ids,contextual,t.kind==AppleMusicWebKind.SONG)
         }
-        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,album.releaseDate?.take(4)?.toIntOrNull(),
-            official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks),
+        val year=album.releaseDate?.take(4)?.toIntOrNull()
+        val exactContext=album.kind==AppleMusicWebKind.ALBUM&&album.isCompilation!=true&&id in credits&&year!=null
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,year,
+            official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks,exactContext),
             explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits)
     }
     private suspend fun ytEdition(anchor:Anchor,ref:EditionRef):EditionRead{
@@ -170,16 +174,27 @@ internal class AriaDirectReferenceReader(
         val official=reasons.isEmpty()
         if(year==null)reasons+="year_missing"
         if(id !in credits)reasons+="album_credit"
+        val exactContext=response.kind==YouTubeMusicKind.ALBUM&&effectiveType!=null&&effectiveType in supported&&
+            !typeConflict&&!yearConflict&&year!=null&&id in credits
         val tracks=response.tracks.map{t->
-            val ids=t.artists.mapNotNull{it.browseId}.toSet().ifEmpty{
-                if(credits==setOf(id)&&t.artists.size==1&&ariaSearchFold(t.artists[0].name)==ariaSearchFold(anchor.title))setOf(id)else emptySet()
-            }
-            DirectReferenceTrack(t.id,t.title,t.durationMs?:-1,t.sourcePosition?:-1,ids)
+            val explicit=t.artists.mapNotNull{it.browseId}.toSet()
+            // In an exact sole-artist album the collection relationship can
+            // provide CONTEXTUAL credit when a row omits the artist. Never
+            // treat that as an explicit native track credit, or override a
+            // contrary artist/album. A second catalog must have direct credit.
+            val noForeignSubtitle=t.subtitle.orEmpty().split('•').map{it.trim()}
+                .filter{it.isNotBlank()&&!it.matches(Regex("""\d+:\d{2}(?::\d{2})?"""))}
+                .all{ariaSearchFold(it)==ariaSearchFold(anchor.title)}
+            val contextual=explicit.isEmpty()&&exactContext&&credits==setOf(id)&&t.album?.browseId==response.id&&
+                t.artists.all{ariaSearchFold(it.name)==ariaSearchFold(anchor.title)}&&noForeignSubtitle
+            val ids=if(contextual)setOf(id)else explicit
+            DirectReferenceTrack(t.id,t.title,t.durationMs?:-1,t.sourcePosition?:-1,ids,contextual,
+                t.kind==YouTubeMusicKind.SONG&&YouTubeMusicVideoFilter.isAllowedAudioTrack(t.musicVideoType))
         }
         if(tracks.any{id !in it.artistNativeIds})reasons+="track_credit"
         if(tracks.any{it.durationMs<=0})reasons+="duration"
         if(tracks.map{it.position}!=(1..tracks.size).toList())reasons+="position"
-        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,response.id,id,response.title,year,official,credits,tracks),
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,response.id,id,response.title,year,official,credits,tracks,exactContext),
             explicitAudioRows=response.tracks.count{YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)},
             durationRows=response.tracks.count{it.durationMs!=null},exactCredit=id in credits,reasons=reasons)
     }
@@ -204,10 +219,18 @@ internal class AriaDirectReferenceReader(
         val complete=!first.partial&&!full.partial&&full.next==null&&total==members.size&&full.raw==members.size&&
             members.isNotEmpty()&&members.size<=60&&!yearConflict&&album.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true
         val id=anchor.seed.nativeId
-        val tracks=members.map{t->DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,
-            t.artistNativeId?.let{setOf(it)}?:if(credits==setOf(id)&&ariaSearchFold(t.credit.orEmpty())==ariaSearchFold(anchor.title))setOf(id)else emptySet())}
-        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.key.id,id,album.title,detailYear?:ref.year,
-            complete&&members.all{it.key.kind==Kind.TRACK},credits,tracks),explicitAudioRows=members.size,
+        val year=detailYear?:ref.year
+        val exactContext=album.key==key&&id in credits&&year!=null&&!yearConflict&&
+            album.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true
+        val tracks=members.map{t->
+            val contextual=t.artistNativeId==null&&exactContext&&credits==setOf(id)&&
+                (t.albumNativeId==null||t.albumNativeId==ref.id)&&
+                (t.credit.isNullOrBlank()||ariaSearchFold(t.credit)==ariaSearchFold(anchor.title))
+            val ids=t.artistNativeId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
+            DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,ids,contextual,t.key.kind==Kind.TRACK)
+        }
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.key.id,id,album.title,year,
+            complete&&members.all{it.key.kind==Kind.TRACK},credits,tracks,exactContext),explicitAudioRows=members.size,
             durationRows=members.count{it.durationMs!=null},exactCredit=id in credits)
     }
     internal data class Resolution(val pairs:List<DirectReferenceArtistPair>,val anchors:List<Anchor>){

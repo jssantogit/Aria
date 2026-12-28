@@ -33,11 +33,37 @@ class AriaDirectReferenceEvidenceTest {
         assertEquals(AriaCatalogConfidence.CONSENSUS,ariaCatalogConfidence(spotifyYtm.identity,spotifyYtm.claims))
         assertEquals(AriaCatalogConfidence.CONSENSUS,ariaCatalogConfidence(match.identity,match.claims))
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.take(1)))).isEmpty())
-        assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(completeOfficialAudio=false)}))).isEmpty())
+        assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(completeOfficialAudio=false,officialArtistAlbumContext=false)}))).isEmpty())
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(creditedArtistIds=setOf("other"))}))).isEmpty())
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(tracks=it.tracks.map{r->r.copy(durationMs=r.durationMs+4000)})}))).isEmpty())
         assertTrue(matchDirectReferenceArtists(listOf(a,b,artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"c"))).isEmpty())
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(title=it.title+" (Live)")}))).isEmpty())
+    }
+
+    @Test fun partialAudioOccurrencesCanCorroborateArtistButNotIncompleteAlbum(){
+        val a=artist(AriaReferenceCatalog.AMS,"a")
+        val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")
+        // One video omitted, with no invented track. Two actual album
+        // contexts and three matched official audio slots remain.
+        val partial=y.copy(editions=listOf(y.editions[0],y.editions[1].copy(
+            completeOfficialAudio=false,officialArtistAlbumContext=true,
+            tracks=y.editions[1].tracks.take(1).map{it.copy(contextualCredit=true)})))
+        val proof=matchDirectReferenceArtists(listOf(a,partial)).single()
+        assertEquals(1,proof.editions.size);assertEquals(1,proof.partialAnchors.size)
+        assertEquals(1,proof.partialAnchors.single().tracks.size)
+        val graph=buildVerifiedReferenceGraph(listOf(proof))
+        assertEquals(1,graph.groups.count{it.type==AriaSearchType.ARTIST})
+        assertEquals(1,graph.groups.count{it.type==AriaSearchType.ALBUM})
+        assertEquals(3,graph.groups.count{it.type==AriaSearchType.TRACK})
+        val contradictory=partial.copy(editions=listOf(partial.editions[0],partial.editions[1].copy(
+            tracks=partial.editions[1].tracks.map{it.copy(title="Different version")})))
+        assertTrue(matchDirectReferenceArtists(listOf(a,contradictory)).isEmpty())
+        val contextualA=a.copy(editions=listOf(a.editions[0],a.editions[1].copy(
+            tracks=a.editions[1].tracks.map{it.copy(contextualCredit=true)})))
+        assertTrue(matchDirectReferenceArtists(listOf(contextualA,partial)).isEmpty())
+        val video=partial.copy(editions=listOf(partial.editions[0],partial.editions[1].copy(
+            tracks=partial.editions[1].tracks.map{it.copy(explicitAudio=false)})))
+        assertTrue(matchDirectReferenceArtists(listOf(a,video)).isEmpty())
     }
 
     private suspend fun <T> bounded(block:suspend ()->T):T?=withTimeoutOrNull(45_000L){
