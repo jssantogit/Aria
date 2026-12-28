@@ -17,13 +17,13 @@ class AriaVerifiedSearchSessionLiveTest{
     @Test fun actualCommittedPublicSearch()=runBlocking{
         assumeTrue(System.getenv("ARIA_VERIFIED_SESSION_LIVE")=="1")
         val keys=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)
-        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)
         val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
             descriptors=keys.map{ProviderDescriptor(it,caps,ProviderReadiness.READY)},
             choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
         val session=AriaContributionUiSession(this,{gate})
         val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
-        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks")
+        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork")
         var exactArtistCases=0;var exactTrackCases=0
         for((i,q) in corpus.withIndex()){
             val start=System.currentTimeMillis()
@@ -50,7 +50,7 @@ class AriaVerifiedSearchSessionLiveTest{
                 all.count{it.identity.provider==BuiltInProviderKeys.SPOTIFY},
                 all.count{it.identity.provider==BuiltInProviderKeys.YOUTUBE_MUSIC},
                 counts.count{it==AriaCatalogConfidence.CONSENSUS},counts.count{it==AriaCatalogConfidence.VERIFIED_SINGLE},
-                duplicate,System.currentTimeMillis()-start,diagnostics.rawRows,diagnostics.seeds,diagnostics.compoundHints,diagnostics.supplemental,diagnostics.graphArtists,diagnostics.graphTracks).joinToString("\t")
+                duplicate,System.currentTimeMillis()-start,diagnostics.rawRows,diagnostics.seeds,diagnostics.compoundHints,diagnostics.supplemental,diagnostics.graphArtists,diagnostics.graphTracks,all.count{!it.artworkUrl.isNullOrBlank()}).joinToString("\t")
             report+=line
             assertEquals("Every displayed row retains current evidence",all.size,proof.size)
             assertTrue(counts.none{it==AriaCatalogConfidence.UNVERIFIED})

@@ -1,8 +1,6 @@
 name: Aria — direct reference discography observation
 on:
-  push:
-    branches: [feat/aria-composed-engine-20261227]
-    paths: ['app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceEvidence.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceReader.kt','app/src/test/java/com/music/aria/AriaDirectReferenceEvidenceTest.kt','.github/workflows/aria-direct-reference-live.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

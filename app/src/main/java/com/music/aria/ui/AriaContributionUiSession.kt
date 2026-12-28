@@ -125,7 +125,13 @@ internal class AriaContributionUiSession(
             owner?.open(ProviderCapability.CATALOG_SEARCH,row.identity.provider)!=null&&sourceKey(row)!=null
         }).distinctBy{it.identity}
         return verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
-            committedPrefix=prefix).map{it.row}.filter{it.identity.kind in kinds}
+            committedPrefix=prefix,allowAlternateArtwork={row->
+                val capability=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK
+                    else ProviderCapability.RELEASE_ARTWORK
+                val g=owner
+                g!=null&&gate()===g&&g.open(capability,row.identity.provider)!=null&&
+                    g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,row.identity.provider)!=null
+            }).map{it.row}.filter{it.identity.kind in kinds}
     }
     private fun publish(){
         val rows=verifiedRows()

@@ -124,6 +124,7 @@ internal data class VerifiedReferenceSearchRow(
 internal fun verifiedReferenceSearchRows(
     query:String,rows:List<CatalogSearchItem>,graph:AriaVerifiedReferenceGraph,topResults:Boolean=true,
     committedPrefix:List<String> = emptyList(),
+    allowAlternateArtwork:(CatalogSearchItem)->Boolean={false},
 ):List<VerifiedReferenceSearchRow>{
     val admitted=rows.mapIndexedNotNull{index,row->
         val key=referenceSearchKey(row)?:return@mapIndexedNotNull null
@@ -146,7 +147,16 @@ internal fun verifiedReferenceSearchRows(
     val representatives=admitted.groupBy{it.second.proof.identity}.values.map{rowsForIdentity->
         val chosen=rowsForIdentity.firstOrNull{it.second.row.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB}
             ?:rowsForIdentity.minBy{it.first.sourceRank}
-        chosen.first.copy(sourceRank=rowsForIdentity.minOf{it.first.sourceRank}) to chosen.second
+        val primary=chosen.second
+        // Reuse only an admitted row in the same proof group, never a
+        // similar name/image search. Alternate imagery needs its own lease.
+        val art=if(primary.row.artworkUrl.isNullOrBlank())rowsForIdentity.asSequence()
+            .map{it.second.row}
+            .filter{it.identity.provider!=primary.row.identity.provider&&allowAlternateArtwork(it)}
+            .mapNotNull{it.artworkUrl?.takeIf{url->url.startsWith("https://")}}
+            .firstOrNull() else null
+        val representative=if(art==null)primary else primary.copy(row=primary.row.copy(artworkUrl=art))
+        chosen.first.copy(sourceRank=rowsForIdentity.minOf{it.first.sourceRank}) to representative
     }
     val byKey=representatives.associate{it.first.key to it.second}
     val ranking=rankAriaSearch(query,representatives.map{it.first},topResults=topResults,

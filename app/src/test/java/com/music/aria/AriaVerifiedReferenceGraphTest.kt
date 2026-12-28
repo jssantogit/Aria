@@ -42,6 +42,24 @@ class AriaVerifiedReferenceGraphTest{
         assertEquals(AriaSearchType.TRACK,ranked.last().proof.type)
         assertEquals("Song 0 1",ranked.last().row.title)
     }
+    @Test fun alternateArtworkOnlyUsesSameConfirmedGroupAndCurrentPermission(){
+        val a=artist(AriaReferenceCatalog.AMS,"a")
+        val s=artist(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val ams=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        val spotify=row(BuiltInProviderKeys.SPOTIFY,CatalogSearchKind.ARTIST,"s","Artist")
+            .copy(artworkUrl="https://i.scdn.co/image/exact")
+        val unrelated=spotify.copy(identity=spotify.identity.copy(nativeId="other"),artworkUrl="https://i.scdn.co/image/wrong")
+        val rows=listOf(unrelated,spotify,ams)
+        assertNull(verifiedReferenceSearchRows("Artist",rows,graph).single().row.artworkUrl)
+        val result=verifiedReferenceSearchRows("Artist",rows,graph,allowAlternateArtwork={true}).single().row
+        assertEquals(ams.identity,result.identity)
+        assertEquals(spotify.artworkUrl,result.artworkUrl)
+        assertEquals("https://is1-ssl.mzstatic.com/image/primary",verifiedReferenceSearchRows("Artist",
+            listOf(spotify,ams.copy(artworkUrl="https://is1-ssl.mzstatic.com/image/primary")),graph,
+            allowAlternateArtwork={true}).single().row.artworkUrl)
+        assertNull(verifiedReferenceSearchRows("Artist",listOf(unrelated,ams),graph,allowAlternateArtwork={true}).single().row.artworkUrl)
+    }
     @Test fun explicitOfficialSourceEditionExceptionNeverMeansAnySingleSourceHit(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")
