@@ -2,6 +2,9 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
 import com.music.aria.ui.*
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.model.CatalogShelfRole
 import java.time.LocalDate
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -26,6 +29,21 @@ class AriaHomeFocusTest{
         assertEquals(setOf(id),m.allowed)
         assertEquals(2,m.typed.total)
         assertEquals(2,m.typed.rows.size)
+    }
+    @Test fun stationsMaintainNativeActionsAndPreviouslyDisplayedPrefixAcrossIndependentPages(){
+        val role=CatalogShelfRole.HOME_STATIONS
+        fun native(id:String)=ShelfItem("Native $id","",null,null,"apple_music_web:br:station:$id")
+        fun own(id:String)=ShelfItem("Aria $id","",null,null,ARIA_STATION_PREFIX+id)
+        val a=native("a");val b=native("b");val c=native("c");val x=own("x");val y=own("y");val z=own("z")
+        val base=listOf(HomeShelf("Estações",listOf(a,b),moreBrowseId="original",catalogRole=role))
+        val first=mergeAriaHomeStations(base,listOf(x,y),emptyList()).single()
+        assertEquals(listOf(a,x,b,y),first.items)
+        assertEquals("original",first.moreBrowseId)
+        val moved=mergeAriaHomeStations(listOf(base.single().copy(items=listOf(a,b,c))),listOf(x,y,z),first.items.map(::ariaHomeStationKey)).single()
+        assertEquals(first.items,moved.items.take(first.items.size))
+        assertEquals(setOf(a,b,c,x,y,z),moved.items.toSet())
+        assertEquals(base,mergeAriaHomeStations(base,emptyList(),first.items.map(::ariaHomeStationKey)))
+        assertEquals(listOf(x),mergeAriaHomeStations(emptyList(),listOf(x),emptyList()).single().items)
     }
     @Test fun liveRequiresRealSecondaryTypeNotTitle(){
         fun album(types:List<String>,proof:String)=buildJsonObject{

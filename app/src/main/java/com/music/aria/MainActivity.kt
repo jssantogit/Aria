@@ -1658,10 +1658,10 @@ private fun AriaApp(
     val homePeriods=com.music.aria.ui.rememberAriaHomePeriods(homeHistory.currentSession(),selectedTab==TAB_HOME)
     val homeYearsRole=com.music.aria.data.model.CatalogShelfRole.HOME_AUTHORIAL_YEARS
     val homeDecadesRole=com.music.aria.data.model.CatalogShelfRole.HOME_AUTHORIAL_DECADES
-    val homeHistoryBase=homeBaseWithChart+listOfNotNull(homeAuthorialShelf,homePeriods.shelf(homeDecadesRole),homePeriods.shelf(homeYearsRole),homeFocusShelf,homeLiveShelf)
+    val homeHistoryBase=homeFocus.stations(homeBaseWithChart)+listOfNotNull(homeAuthorialShelf,homePeriods.shelf(homeDecadesRole),homePeriods.shelf(homeYearsRole),homeFocusShelf,homeLiveShelf)
     val homeHistoryShelf=homeHistory.shelf(homeHistoryBase)
     androidx.compose.runtime.SideEffect{
-        homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf)
+        homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf);homeFocus.commitStations(homeHistoryBase)
     }
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
         homeHistoryBase+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
@@ -3127,13 +3127,19 @@ private fun AriaApp(
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
         if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_STATION_PREFIX)){
             val tag=latestCatalogGenreTag.value
-            val request=tag?.takeIf{selectedTab==TAB_EXPLORE&&
+            val tabAtTap=selectedTab
+            val stationRole=com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS
+            val request=if(tabAtTap==TAB_HOME&&
+                (latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{it.catalogRole==stationRole&&item in it.items}){
+                homeFocus.openStation(item)
+            }else tag?.takeIf{tabAtTap==TAB_EXPLORE&&
                 (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty().any{ shelf->item in shelf.items }}
                 ?.let{pagedGenre.openStation(item,it)}
             if(request!=null&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
                 val generation=++playRequestGeneration
-                executeAriaStation(request,{generation==playRequestGeneration&&selectedTab==TAB_EXPLORE&&
-                    latestCatalogGenreTag.value==tag&&pagedGenre.current()&&!showSettings&&
+                executeAriaStation(request,{generation==playRequestGeneration&&selectedTab==tabAtTap&&
+                    (if(tabAtTap==TAB_HOME)homeFocus.openStation(item)==request
+                     else latestCatalogGenreTag.value==tag&&pagedGenre.openStation(item,tag.orEmpty())==request)&&!showSettings&&
                     !CastController.state.value.casting&&!ListenTogether.state.value.inParty&&
                     viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()}){
                     Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
@@ -5798,6 +5804,7 @@ private fun AriaApp(
                                 (if(homeFocus.hasMore(homeFocusRole,homeBaseWithChart))setOf(homeFocusRole)else emptySet())+
                                 (if(homeFocus.hasMore(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet())+
                                  (if(homeFocus.hasMore(homeAuthorialRole,emptyList()))setOf(homeAuthorialRole)else emptySet())+
+                                (if(homeFocus.hasMoreStations())setOf(com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS)else emptySet())+
                                 (if(homePeriods.hasMore(homeYearsRole))setOf(homeYearsRole)else emptySet())+
                                 (if(homePeriods.hasMore(homeDecadesRole))setOf(homeDecadesRole)else emptySet())+
                                 (if((brAlbumSource?.shelf?.items?.size?:0)>homeChartCount)setOf(homeChartRole)else emptySet()),
@@ -5811,6 +5818,11 @@ private fun AriaApp(
                                     else if(role==homeYearsRole||role==homeDecadesRole)homePeriods.next(role)
                                     else if(role==homeChartRole&&chartProvider==catalogAms)
                                         homeChartCount=(homeChartCount+20).coerceAtMost(brAlbumSource?.shelf?.items?.size?:homeChartCount)
+                                    else if(role==com.music.aria.data.model.CatalogShelfRole.HOME_STATIONS){
+                                        if(homeFocus.hasMoreStations())homeFocus.nextStations()
+                                        if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))
+                                            viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
+                                    }
                                     else if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))
                                         viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
                                 }
