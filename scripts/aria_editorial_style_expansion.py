@@ -14,6 +14,16 @@ import cairosvg
 
 ROOT=Path("docs/branding/editorial-style-expansion-pilot")
 N=1024
+# Vectorized equivalent of the existing per-opaque-pixel WCAG check.
+def fast_measure(im,mask,x,y,ink):
+    if x<0 or y<0 or x+mask.width>im.width or y+mask.height>im.height:return 0
+    rgb=np.asarray(im.crop((x,y,x+mask.width,y+mask.height)),dtype=np.float64)[np.asarray(mask)>=180]/255.
+    if not len(rgb):return 0
+    linear=np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4)
+    lum=linear@np.array([.2126,.7152,.0722])
+    l=v2.luma(ink)
+    return float(np.min((np.maximum(lum,l)+.05)/(np.minimum(lum,l)+.05)))
+v5.measured=fast_measure
 v5.FONTS.update({
  "display":("ofl/archivoblack/ArchivoBlack-Regular.ttf","82d07de3b84ed4428f6a302b70f4b555148dfeb0","8894736938f94c6c7a81f27501f26151c412fcbc",{}),
  "wide":("ofl/unbounded/Unbounded[wght].ttf","e3c064ddfa3acdd3af2e0f06cd2f2288cc4fcae3","1c7db28325aa3a1e8bd8978ef1d760daf3bb357b",dict(wght=700))
@@ -122,12 +132,12 @@ def main():
       (1,1,"rap-corrida","Rap para correr","Hip-hop / ilustração em movimento",None),
       (1,2,"palco-rock","Rock de garagem","Rock / equipamento",None),
       (1,3,"estrada-rock","Rock na estrada","Rock / paisagem",None),
-      (2,0,"rap-raizes","Raízes do rap","Hip-hop / fotocolagem tipográfica",("RAÍZES\nDO RAP","display",[(84,650,865,290)],158,87)),
-      (2,1,"metal-epico","Metal épico","Metal / gravura editorial",("Metal\népico","serif",[(86,650,865,294)],172,96)),
-      (2,2,"kpop-retro","K-pop: era digital","K-pop / glitch tipográfico",("K-POP\nDIGITAL","wide",[(350,200,620,500),(300,260,670,380)],143,75)),
+      (2,0,"rap-raizes","Raízes do rap","Hip-hop / fotocolagem tipográfica",("RAÍZES\nDO RAP","display",[(205,560,740,290),(240,570,720,245),(185,620,760,260),(240,605,690,305),(280,585,675,300),(210,560,740,235)],158,70)),
+      (2,1,"metal-epico","Metal épico","Metal / gravura editorial",("Metal\népico","serif",[(86,650,865,294),(130,690,840,275),(200,690,760,250)],172,86)),
+      (2,2,"kpop-retro","K-pop: era digital","K-pop / glitch tipográfico",("K-POP\nDIGITAL","wide",[(350,200,620,500),(300,260,670,380),(370,180,560,390),(260,225,680,360),(420,200,540,440)],143,68)),
       (2,3,"guitarras","Guitarras acústicas","Instrumental / desenho linear",("Guitarras","serif",[(55,800,900,158)],122,84)),
       (3,0,"dub-cultura","Cultura dub","Reggae / sound system 3D",None),
-      (3,1,"mpb-tropical","MPB tropical","MPB / colagem botânica",("MPB\ntropical","serif",[(52,650,440,245)],132,85)),
+      (3,1,"mpb-tropical","MPB tropical","MPB / colagem botânica",("MPB\ntropical","serif",[(52,620,470,240),(52,610,400,205),(75,620,440,220)],132,72)),
       (3,2,"classica-moderna","Clássica moderna","Clássica / escultura minimalista",None),
       (3,3,"rnb-noturno","R&B noturno","R&B / vidro 3D",None),
       (4,0,"blues-radio","Blues de rádio","Blues / objeto retrô",None),
