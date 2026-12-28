@@ -15,7 +15,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application=Application::class,sdk=[35],qualifiers="pt-rBR-w393dp-h852dp-xxhdpi")
+@Config(application=Application::class,sdk=[34],qualifiers="pt-rBR-w393dp-h852dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MusicExperiencePreviewTest {
     @get:Rule val ui=createComposeRule()
@@ -23,7 +23,7 @@ class MusicExperiencePreviewTest {
     private fun save(name:String) {
         ui.waitForIdle()
         val target=File("build/music-preview/$name.png")
-        target.parentFile.mkdirs()
+        checkNotNull(target.parentFile).mkdirs()
         val bitmap=ui.onRoot().captureToImage().asAndroidBitmap()
         target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
     }
