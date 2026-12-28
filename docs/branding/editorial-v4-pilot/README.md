@@ -1,0 +1,3 @@
+# Aria editorial artwork pilot V4
+
+Two original generated illustration sheets (four independent master plates each), created for visual evaluation on 28 December 2026. Not album covers, source-provider assets or photos of named artists. The original Aria Notation 2.1 SVG and open typography are applied separately by the deterministic renderer, with localized contrasts and exact artwork boundaries. The artist portrait cards continue using independently pinned credited photographs. This folder is a bounded visual study, not a production asset bank or approval to render millions of covers. No publication, activation, APK, UI redesign, or merge.
