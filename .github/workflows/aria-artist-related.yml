@@ -1,0 +1,50 @@
+name: Aria — full verified artist related seeds
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_artist_related_projection.py','scripts/test_aria_artist_related_projection.py','.github/workflows/aria-artist-related.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Reject unrelated, collaborative and video recordings from related lane
+        env:
+          PYTHONPATH: scripts:index-ref/scripts
+        run: python3 -u scripts/test_aria_artist_related_projection.py
+  project:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Materialize the exact collaborator solo pool for every seed artist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_artist_related_projection.py --reference index-ref/scripts --output "$RUNNER_TEMP/artist-related"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-artist-related-unsigned
+          path: ${{ runner.temp }}/artist-related/
+          if-no-files-found: error
+          retention-days: 14
