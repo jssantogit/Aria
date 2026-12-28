@@ -64,11 +64,29 @@ internal fun referenceCompoundHints(query:String,rows:List<CatalogSearchItem>):L
         ReferenceCompoundHint(credit,t)
     }.distinctBy{ariaSearchFold(it.artist) to ariaSearchFold(it.work)}
     if(explicit.isNotEmpty())return explicit.take(2)
+    // A multiword work is not necessarily the last token. Use native
+    // artist titles/credits seen in the current search to propose both
+    // directions; the subsequent typed source reads still prove identity.
+    val observed=rows.mapNotNull{row->
+        val name=(if(row.identity.kind==CatalogSearchKind.ARTIST)row.title else row.subtitle)?.trim()?.takeIf{it.isNotBlank()}
+            ?:return@mapNotNull null
+        val key=ariaSearchFold(name)
+        val work=when{
+            q.startsWith("$key ")&&q.length>key.length+1->q.removePrefix("$key ")
+            q.endsWith(" $key")&&q.length>key.length+1->q.removeSuffix(" $key")
+            else->return@mapNotNull null
+        }
+        Triple(ReferenceCompoundHint(name,work),row.identity.provider,row.identity.kind==CatalogSearchKind.ARTIST)
+    }.groupBy{ariaSearchFold(it.first.artist) to ariaSearchFold(it.first.work)}
+        .values.sortedWith(compareByDescending<List<Triple<ReferenceCompoundHint,ProviderKey,Boolean>>>{it.map{v->v.second}.distinct().size}
+            .thenByDescending{it.count{v->v.third}}).map{it.first().first}
+    if(observed.isNotEmpty())return observed.take(2)
     val words=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
     if(words.size !in 2..5)return emptyList()
     // Prefer a multi-word artist at either end over speculative token fanout.
-    return listOf(ReferenceCompoundHint(words.dropLast(1).joinToString(" "),words.last()),
-        ReferenceCompoundHint(words.drop(1).joinToString(" "),words.first()))
+    return if(words.size==2)listOf(ReferenceCompoundHint(words.first(),words.last()),ReferenceCompoundHint(words.last(),words.first()))
+    else listOf(ReferenceCompoundHint(words.dropLast(1).joinToString(" "),words.last()),
+        ReferenceCompoundHint(words.first(),words.drop(1).joinToString(" ")))
         .distinctBy{ariaSearchFold(it.artist) to ariaSearchFold(it.work)}.take(2)
 }
 
