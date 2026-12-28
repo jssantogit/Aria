@@ -40,6 +40,10 @@ internal data class AriaSignedPlaylistBuffer(
 /** Only created from three independently authenticated roots of one channel.
  * Descriptor identities and member ordinals are verified before presenting.
  * Unsigned bank artifacts are not themselves a readable session. */
+internal interface AriaAuthorialGenreSession:AriaGenrePageSession {
+    fun authorial():AriaSignedAuthorialCatalog?
+}
+
 internal class AriaSignedAuthorialCatalog(
     val generation:String,val revision:String,
     private val genre:AriaStaticPageAccess,private val catalog:AriaStaticPageAccess,

@@ -138,7 +138,13 @@ internal object MusicBrainzIndexAndroidRuntime {
             val channel=p.channel
             val reader=p.open("genre")?:return null
             val permitted=p.permitted
-            return object:AriaGenrePageSession{
+            return object:AriaAuthorialGenreSession{
+                override fun authorial():AriaSignedAuthorialCatalog? {
+                    val revision=reader.authorialRevision?:return null
+                    val catalog=p.open("catalog")?.takeIf{it.authorialRevision==revision}?:return null
+                    val entity=p.open("entities")?.takeIf{it.authorialRevision==revision}?:return null
+                    return AriaSignedAuthorialCatalog(channel.generation,revision,reader.access(),catalog.access(),entity.access(),permitted).takeIf{it.isCurrent()}
+                }
                 override val editorialGenreV1=reader.editorialGenreV1
                 override val discogsFormatV1=reader.discogsFormatV1
                 override val homeHistoryWindow=reader.homeHistoryWindow

@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.*
+import com.music.aria.data.catalog.metadata.*
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import java.nio.ByteBuffer
@@ -36,7 +37,7 @@ internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvid
 }
 
 internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence)
-internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery") }
+internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade") }
 internal data class AriaAuthorialPlaylist(
     val id:String,val recipe:AriaAuthorialRecipe,val scope:String,
     val revision:String,val title:String,val members:List<CanonicalCatalogSearchRow>,
@@ -48,9 +49,36 @@ internal data class AriaAuthorialPlaylist(
 }
 
 /** Immutable opened revision. The original signed session must still own it. */
-internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlaylist,val authorized:()->Boolean) {
-    fun current()=authorized()
-    fun contains(row:CanonicalCatalogSearchRow)=current()&&row in playlist.members
+internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlaylist,
+    val signed:AriaSignedPlaylistPresentation?=null,val authorized:()->Boolean) {
+    fun current()=authorized()&&signed?.current()!=false
+    fun contains(row:CanonicalCatalogSearchRow)=current()&&row in (signed?.rows?:playlist.members)
+}
+internal fun ariaSignedPlaylistCard(d:AriaSignedPlaylistDescriptor)=ShelfItem(
+    d.title,"Playlist do Aria",null,null,ARIA_AUTHORIAL_PLAYLIST_PREFIX+d.id)
+
+/** UI-facing immutable descriptor and verified cumulative member buffer.
+ * The host requests metadata only when the user opens or pages this playlist. */
+internal class AriaSignedPlaylistPresentation(
+    private val owner:AriaSignedAuthorialCatalog,val descriptor:AriaSignedPlaylistDescriptor,
+){
+    private var buffer:AriaSignedPlaylistBuffer?=null
+    @Volatile var rows:List<CanonicalCatalogSearchRow> = emptyList();private set
+    fun current()=owner.isCurrent()
+    fun hasMore()=current()&&rows.size<descriptor.memberCount
+    @Synchronized fun load():Boolean{
+        if(!hasMore())return false
+        val next=owner.members(descriptor,buffer)?:return false
+        val converted=next.members.map{ariaPagedCatalogRow("tracks",it)?:return false}
+        if(!current()||converted.take(rows.size)!=rows)return false
+        buffer=next;rows=converted
+        return true
+    }
+    fun handle(authorized:()->Boolean):AriaAuthorialPlaylistHandle?{
+        val recipe=AriaAuthorialRecipe.values().singleOrNull{it.id==descriptor.recipe}?:return null
+        val p=AriaAuthorialPlaylist(descriptor.id,recipe,descriptor.scope,descriptor.revision,descriptor.title,emptyList())
+        return AriaAuthorialPlaylistHandle(p,this,authorized)
+    }
 }
 
 private fun uuid5(namespace:UUID,value:String):UUID {
@@ -77,12 +105,13 @@ internal fun composeAriaAuthorialPlaylist(
     recipe:AriaAuthorialRecipe,scope:String,label:String,candidates:List<AriaAuthorialCandidate>,
     exclude:Set<String> = emptySet(),limit:Int=40,
 ):AriaAuthorialPlaylist? {
-    if(scope.isBlank()||label.isBlank()||limit !in 6..100)return null
+    if(scope.isBlank()||label.isBlank()||limit !in 6..100||recipe !in setOf(AriaAuthorialRecipe.PANORAMA,AriaAuthorialRecipe.DISCOVERY))return null
     val eligible=candidates.filter{it.row.kind==CanonicalSearchKind.RECORDING&&
         it.row.musicBrainzId !in exclude&&credit(it.row).isNotBlank()&&
         when(recipe){
             AriaAuthorialRecipe.PANORAMA->it.evidence!=AriaAuthorialEvidence.CONTEXT
             AriaAuthorialRecipe.DISCOVERY->it.evidence==AriaAuthorialEvidence.CONTEXT
+            else->false
         }}.distinctBy{it.row.musicBrainzId}
     val counts=mutableMapOf<String,Int>()
     val chosen=mutableListOf<CanonicalCatalogSearchRow>()
@@ -103,6 +132,7 @@ internal fun composeAriaAuthorialPlaylist(
     val title=when(recipe){
         AriaAuthorialRecipe.PANORAMA->"Panorama: $label"
         AriaAuthorialRecipe.DISCOVERY->"Descobertas: $label"
+        else->return null
     }
     return AriaAuthorialPlaylist(id,recipe,scope,hash("aria-recipe-v1|"+ordered.joinToString("|"){it.musicBrainzId}),title,ordered)
 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import com.music.aria.ui.AriaAuthorialPlaylistHandle
 import com.music.aria.ui.CanonicalGenreGranularPagingEffect
 import com.music.aria.ui.components.MessageState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Original playlist metadata from a signed catalog snapshot, on the same
  * detail compositor. Cover generation and streaming are separate work. */
@@ -20,13 +22,26 @@ import com.music.aria.ui.components.MessageState
         return
     }
     val playlist=handle.playlist
-    var limit by remember(playlist.id,playlist.revision){mutableIntStateOf(20)}
+    val signed=handle.signed
+    var rows by remember(handle){mutableStateOf(signed?.rows?:playlist.members)}
+    var limit by remember(handle){mutableIntStateOf(20)}
+    var loading by remember(handle){mutableStateOf(false)}
+    var requested by remember(handle){mutableIntStateOf(0)}
+    LaunchedEffect(handle,requested){
+        if(signed!=null&&handle.current()&&rows.size<limit&&signed.hasMore()){
+            loading=true
+            try{
+                withContext(Dispatchers.IO){signed.load()}
+                if(handle.current())rows=signed.rows
+            }finally{loading=false}
+        }
+    }
     CanonicalGenreGranularPagingEffect(tag=playlist.key,enabled=handle.current(),
-        hasMore=playlist.members.size>limit,loading=false,listState=listState,
-        onLoadMore={limit=(limit+20).coerceAtMost(playlist.members.size)})
+        hasMore=rows.size>limit||signed?.hasMore()==true,loading=loading,listState=listState,
+        onLoadMore={limit=(limit+20).coerceAtMost(signed?.descriptor?.memberCount?:playlist.members.size);requested++})
     DetailScreen(page=playlist.page(),currentSong=null,isPlaying=false,
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
         onSectionItemClick={},onArtistClick={_,_->},onAddSuggested={},contentPadding=padding,
-        listState=listState,canonicalTracks=playlist.members.take(limit),
+        listState=listState,canonicalTracks=rows.take(limit),
         onCanonicalTrackPlay={row->if(handle.contains(row))onRecording(row)})
 }

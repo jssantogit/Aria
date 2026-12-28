@@ -1,6 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.ui.*
 import java.util.UUID
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -57,6 +58,21 @@ class AriaSignedAuthorialCatalogTest{
         assertNull(s.members(d.copy(title="Injected")))
         allowed=false
         assertNull(s.playlists(segment));assertNull(s.members(d))
+    }
+    @Test fun signedUiHandleLoadsExactMembersOnDemandAndRevokesActions(){
+        var allowed=true
+        val source=session(allowed={allowed})
+        val d=source.playlists(segment)!!.rows.single()
+        val ui=AriaSignedPlaylistPresentation(source,d)
+        val handle=ui.handle{allowed}!!
+        assertEquals(ariaSignedPlaylistCard(d),handle.playlist.card)
+        assertTrue(ui.rows.isEmpty());assertTrue(ui.hasMore())
+        assertTrue(ui.load());assertEquals(50,ui.rows.size)
+        assertTrue(handle.contains(ui.rows.first()))
+        assertTrue(ui.load());assertEquals(53,ui.rows.size)
+        assertFalse(ui.hasMore());assertFalse(ui.load())
+        allowed=false
+        assertFalse(handle.contains(ui.rows.first()));assertFalse(ui.load())
     }
     @Test fun rejectsForeignDescriptorAndWrongMemberOrdinal(){
         val wrong=buildJsonObject{descriptor().forEach{(k,v)->put(k,v)};put("scope","genre/foreign/tracks")}

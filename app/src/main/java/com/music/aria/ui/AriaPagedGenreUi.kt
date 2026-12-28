@@ -3,6 +3,9 @@ package com.music.aria.ui
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.AriaGenrePageSession
+import com.music.aria.data.catalog.metadata.AriaAuthorialGenreSession
+import com.music.aria.data.catalog.metadata.AriaSignedAuthorialCatalog
+import com.music.aria.data.catalog.metadata.AriaSignedPlaylistDescriptor
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
 import com.music.aria.data.catalog.metadata.AriaPagedCursor
 import com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime
@@ -427,6 +430,12 @@ internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
     private var session:AriaGenrePageSession?=null
+    private var signedOwner:AriaSignedAuthorialCatalog?=null
+    private var signedSegment:String?=null
+    private var signedDescriptors by mutableStateOf<List<AriaSignedPlaylistDescriptor>>(emptyList())
+    private var signedCursor by mutableStateOf<AriaPagedCursor?>(null)
+    private var signedTotal=0
+    private fun clearSigned(){signedOwner=null;signedSegment=null;signedDescriptors=emptyList();signedCursor=null;signedTotal=0}
     var globalReady by mutableStateOf(false);private set
     private var globalError by mutableStateOf(false)
     private var preparing by mutableStateOf(false)
@@ -441,7 +450,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val data=(display.state as? UiState.Success)?.data?:return
         if(alive.get())visiblePrefix=ariaGenreVisiblePrefix(data)
     }
-    fun close(){alive.set(false);session=null;modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();busy.clear();globalReady=false}
+    fun close(){alive.set(false);session=null;clearSigned();modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();busy.clear();globalReady=false}
     fun current()=alive.get()&&session?.isCurrent()==true
     suspend fun prepare(){
         if(!alive.get()||preparing)return
@@ -472,7 +481,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             // A replacement session may represent a different signed index
             // generation. Never carry buffered rows, cursors or order across it.
             if(session!=null&&session!==candidate){
-                modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();hiddenDiscoveryAttempts=0
+                modules=emptyList();limits=emptyMap();visiblePrefix=emptyMap();hiddenDiscoveryAttempts=0;clearSigned()
             }
             session=candidate
             if(tag==null){
@@ -500,6 +509,21 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 if(!current())return
                 publish(readFirst(kind))
             }
+            if(!global&&candidate is AriaAuthorialGenreSession){
+                val segment=candidate.route(nativeId,canonicalMusicBrainzGenreLabel(tag)?:tag,"tracks")
+                    ?.removePrefix("genre/")?.substringBefore("/")
+                if(segment!=null){
+                    val result=withContext(Dispatchers.IO){
+                        val owner=candidate.authorial()?:return@withContext null
+                        val page=owner.playlists(segment)?:return@withContext null
+                        owner to page
+                    }
+                    if(result!=null&&current()&&session===candidate){
+                        signedOwner=result.first;signedSegment=segment
+                        signedDescriptors=result.second.rows;signedCursor=result.second.next;signedTotal=result.second.total
+                    }
+                }
+            }
             for(chunk in kinds.drop(2).chunked(2)){
                 if(!current())return
                 val results=coroutineScope{chunk.map{kind->async{readFirst(kind)}}.awaitAll()}
@@ -526,10 +550,12 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         }
         val shelves=(base.state as? UiState.Success)?.data
         if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits,visiblePrefix)))else base
-        val own=authorialPlaylists().takeIf{it.isNotEmpty()}?.let{
-            HomeShelf("Playlists",it.map{playlist->playlist.card},catalogRole=CatalogShelfRole.GENRE_PLAYLISTS)
-        }
+        val own=ownShelf()
         return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty()+listOfNotNull(own),modules,limits,visiblePrefix)))
+    }
+    private fun ownShelf():HomeShelf? {
+        val cards=if(signedOwner?.isCurrent()==true)signedDescriptors.map(::ariaSignedPlaylistCard)else authorialPlaylists().map{it.card}
+        return cards.takeIf{it.isNotEmpty()}?.let{HomeShelf("Playlists",it,catalogRole=CatalogShelfRole.GENRE_PLAYLISTS)}
     }
     private fun authorialPlaylists():List<AriaAuthorialPlaylist>{
         if(tag==null||tag==ARIA_GLOBAL_CATALOG_TAG||!current())return emptyList()
@@ -538,12 +564,17 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     fun openAuthorial(card:ShelfItem,visibleTag:String):AriaAuthorialPlaylistHandle?{
         if(tag!=visibleTag||!current())return null
         val owner=session?:return null
+        if(signedOwner?.isCurrent()==true){
+            val source=signedOwner?:return null
+            val d=signedDescriptors.singleOrNull{ariaSignedPlaylistCard(it)==card}?:return null
+            return AriaSignedPlaylistPresentation(source,d).handle{current()&&session===owner&&signedOwner===source}
+        }
         val chosen=authorialPlaylists().singleOrNull{it.card==card}?:return null
         return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner}
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
-        val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
-        (if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).filter{groupHasMore(it,shelves,if(current())modules else emptyList(),limits,visiblePrefix)}.mapTo(mutableSetOf(),::marker)
+        val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()+listOfNotNull(ownShelf())
+        (if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).filter{(it.key=="playlists"&&signedOwner?.isCurrent()==true&&signedCursor!=null)||groupHasMore(it,shelves,if(current())modules else emptyList(),limits,visiblePrefix)}.mapTo(mutableSetOf(),::marker)
     }else emptySet()
     /** A valid cursor must not become unreachable just because the first page
      * overlaps the visible shelves. Bounded background fill, no fake cards. */
@@ -583,10 +614,34 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
     fun loadNext(destination:String,base:CatalogGenreDisplay){
         if(!alive.get())return
         val g=(if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).singleOrNull{marker(it)==destination}?:return
-        val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
+        val original=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
+        val shelves=original+listOfNotNull(ownShelf())
         val members=if(current())groupModules(g,modules)else emptyList()
         val oldLimit=visibleLimit(g,modules,limits)
         val limit=ariaAdvanceVisibleLimit(oldLimit)
+        if(g.key=="playlists"&&signedOwner?.isCurrent()==true){
+            val source=signedOwner?:return
+            val segment=signedSegment?:return
+            if(!busy.add(g.key))return
+            scope.launch{
+                try{
+                    for(round in 0 until 3){
+                        val latest=original+listOfNotNull(ownShelf())
+                        if(eligibleCount(g,latest,modules,limits,visiblePrefix)>=limit)break
+                        val cursor=signedCursor?:break
+                        val page=withContext(Dispatchers.IO){source.playlists(segment,cursor)}?:break
+                        if(!current()||signedOwner!==source||signedCursor!=cursor)return@launch
+                        val merged=signedDescriptors+page.rows
+                        if(page.total!=signedTotal||merged.size>signedTotal||
+                            merged.map{it.id}.distinct().size!=merged.size||((page.next==null)!=(merged.size==signedTotal)))break
+                        signedDescriptors=merged;signedCursor=page.next
+                    }
+                    if(current()&&signedOwner===source&&eligibleCount(g,original+listOfNotNull(ownShelf()),modules,limits,visiblePrefix)>oldLimit)
+                        limits=limits+(g.key to limit)
+                }finally{busy.remove(g.key)}
+            }
+            return
+        }
         val eligible=eligibleCount(g,shelves,if(current())modules else emptyList(),limits,visiblePrefix)
         if(!ariaGenreRequiresFetch(eligible,limit,members.any{it.next!=null})){
             if(eligibleCount(g,shelves,if(current())modules else emptyList(),limits,visiblePrefix)>oldLimit)
