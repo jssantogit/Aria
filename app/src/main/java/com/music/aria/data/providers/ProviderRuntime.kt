@@ -112,7 +112,17 @@ internal object ProviderRuntime {
             val prefs = context.applicationContext.getSharedPreferences(
                 "bit_chord_provider_capabilities", Context.MODE_PRIVATE,
             )
+            val featureKey="music_experience_disabled_v1"
+            val stored=prefs.getStringSet(featureKey,null)
+            val disabled=when {
+                stored!=null -> MusicFeature.entries.filterTo(mutableSetOf()){it.name in stored}
+                prefs.contains(ProviderPreferenceStore.STORAGE_KEY) -> setOf(MusicFeature.AUTO)
+                else -> emptySet()
+            }
+            if(stored==null)prefs.edit().putStringSet(featureKey,disabled.map{it.name}.toSet()).apply()
             val created = ProviderCapabilitySession(
+                initialDisabled=disabled,
+                saveFeatures={next->prefs.edit().putStringSet(featureKey,next.map{it.name}.toSet()).commit()},
                 store = ProviderPreferenceStore(prefs),
                 initialDescriptors = installedDescriptors(emptyList()),
             )

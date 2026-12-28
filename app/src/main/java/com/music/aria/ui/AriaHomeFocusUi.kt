@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import com.music.aria.data.providers.MusicFeature
+
 import androidx.compose.runtime.*
 import com.music.aria.data.catalog.metadata.AriaGenrePageSession
 import com.music.aria.data.catalog.metadata.AriaAuthorialGenreSession
@@ -128,7 +130,7 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
             val result=withContext(Dispatchers.IO){
                 val source=owner.authorial()?:return@withContext null
                 val page=segment?.let{source.playlists(it)}
-                val stations=source.stations()
+                val stations=if(musicAllowed(MusicFeature.STATIONS))source.stations() else null
                 Triple(source,page,stations)
             }
             if(current()&&result!=null){
@@ -272,7 +274,8 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
 internal fun rememberAriaHomeFocus(owner:AriaGenrePageSession?,visible:Boolean,day:LocalDate=LocalDate.now()):AriaHomeFocusUiState{
     val style=ariaHomeFocusStyle(day)
     val scope=rememberCoroutineScope()
-    val state=remember(owner,style){AriaHomeFocusUiState(owner,style,scope)}
+    val stations=com.music.aria.data.providers.ProviderRuntime.state?.collectAsState()?.value?.disabledMusicFeatures?.contains(MusicFeature.STATIONS)
+    val state=remember(owner,style,stations){AriaHomeFocusUiState(owner,style,scope)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,visible){if(visible)state.prepare()}
     return state

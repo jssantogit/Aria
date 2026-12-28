@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import com.music.aria.data.providers.MusicFeature
+
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.*
@@ -61,11 +63,11 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
             if(cards.size>limit)limit=target
         }finally{loading=false}
     }
-    fun augment(page:DetailPage):DetailPage{
+    fun augment(page:DetailPage,disabled:Set<MusicFeature> = emptySet()):DetailPage{
         if(!current()||page.browseId!="catalog:ARTIST:$artistId")return page
         val shelves=listOfNotNull(
-            cards.take(limit).takeIf{it.isNotEmpty()}?.let{HomeShelf("Playlists do artista",it.map(::ariaSignedPlaylistCard),moreBrowseId=ARIA_ARTIST_PLAYLIST_SHELF)},
-            profile?.takeIf{it.stationVerifiedPool}?.let{HomeShelf("Estações",listOf(ariaArtistStationCard(it)))}
+            cards.take(limit).takeIf{it.isNotEmpty() && MusicFeature.LISTS !in disabled}?.let{HomeShelf("Playlists do artista",it.map(::ariaSignedPlaylistCard),moreBrowseId=ARIA_ARTIST_PLAYLIST_SHELF)},
+            profile?.takeIf{it.stationVerifiedPool && MusicFeature.STATIONS !in disabled}?.let{HomeShelf("Estações",listOf(ariaArtistStationCard(it)))}
         )
         if(shelves.isEmpty())return page
         return page.copy(sections=page.sections.filterNot{it.moreBrowseId==ARIA_ARTIST_PLAYLIST_SHELF||

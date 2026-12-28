@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import com.music.aria.data.providers.MusicFeature
+
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.AriaGenrePageSession
@@ -520,7 +522,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                     val result=withContext(Dispatchers.IO){
                         val owner=candidate.authorial()?:return@withContext null
                         val page=owner.playlists(segment)
-                        val station=owner.stations(segment)?.takeIf{it.total==1&&it.rows.size==1&&it.next==null}?.rows?.single()
+                        val station=if(!musicAllowed(MusicFeature.STATIONS))null else owner.stations(segment)?.takeIf{it.total==1&&it.rows.size==1&&it.next==null}?.rows?.single()
                         Triple(owner,page,station)
                     }
                     if(result!=null&&current()&&session===candidate){

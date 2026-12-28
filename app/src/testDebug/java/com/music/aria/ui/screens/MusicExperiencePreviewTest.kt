@@ -1,6 +1,13 @@
 package com.music.aria.ui.screens
 
 import android.app.Application
+import com.music.aria.data.providers.*
+import com.music.aria.data.providers.ProviderCapability.*
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.UiState
+import com.music.aria.ui.musicShelves
+import kotlinx.coroutines.runBlocking
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -44,6 +51,49 @@ class MusicExperiencePreviewTest {
         }
         check(colors.size>16) { "Empty frame: $name" }
         target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+    }
+
+    @Test fun featuresRetainGrantsAndRevokeOnlyAffectedTickets()=runBlocking {
+        val prefs=org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("music-test",0)
+        val a=BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val b=BuiltInProviderKeys.SPOTIFY
+        val c=BuiltInProviderKeys.YOUTUBE_MUSIC
+        val caps=setOf(CATALOG_SEARCH,ARTIST_ARTWORK,EDITORIAL_DISCOGRAPHY)
+        val descriptors=listOf(a,b,c).map{ProviderDescriptor(it,caps,ProviderReadiness.READY)}
+        val original=listOf(ProviderChoice(b,true,0),ProviderChoice(c,false,1),ProviderChoice(a,true,2))
+        var saved=setOf(MusicFeature.AUTO)
+        fun create()=ProviderCapabilitySession(ProviderPreferenceStore(prefs),descriptors,saved,
+            saveFeatures={saved=it;true})
+        val session=create()
+        check(session.initialize(mapOf(CATALOG_SEARCH to original,ARTIST_ARTWORK to original,
+            EDITORIAL_DISCOGRAPHY to emptyList())))
+        fun keys()=session.gate.ordered(CATALOG_SEARCH).map{it.key}
+        check(keys()==listOf(b,a))
+        val art=checkNotNull(session.gate.open(ARTIST_ARTWORK,a))
+        val search=checkNotNull(session.gate.open(CATALOG_SEARCH,a))
+        check(session.setFeature(MusicFeature.PORTRAITS,false))
+        check(!session.gate.accept(art) && session.gate.accept(search))
+        check(session.setFeature(MusicFeature.AUTO,true))
+        check(keys()==listOf(a,b))
+        check(session.gate.ordered(EDITORIAL_DISCOGRAPHY).isEmpty())
+        check(session.state.value.configured[CATALOG_SEARCH]==original)
+        val reloaded=create()
+        check(reloaded.initialize(emptyMap()))
+        check(reloaded.gate.open(ARTIST_ARTWORK,a)==null)
+        check(reloaded.gate.open(CATALOG_SEARCH,c)==null)
+        check(reloaded.setFeature(MusicFeature.AUTO,false))
+        check(reloaded.gate.ordered(CATALOG_SEARCH).first().key==b)
+        check(!reloaded.prioritize(CATALOG_SEARCH,c))
+        check(reloaded.prioritize(CATALOG_SEARCH,a))
+        check(reloaded.gate.ordered(CATALOG_SEARCH).first().key==a)
+    }
+
+    @Test fun sectionFiltersPreserveUnrelatedSections(){
+        val roles=listOf(CatalogShelfRole.HOME_STATIONS,CatalogShelfRole.GENRE_STATIONS,
+            CatalogShelfRole.HOME_DISCOVERY,CatalogShelfRole.HOME_RELEASES)
+        val all=UiState.Success(roles.map{HomeShelf(it.name,emptyList(),catalogRole=it)})
+        val visible=all.musicShelves(setOf(MusicFeature.STATIONS,MusicFeature.DISCOVERY))
+        check(visible is UiState.Success && visible.data.single().catalogRole==CatalogShelfRole.HOME_RELEASES)
     }
 
     @Test fun darkPanels() = panels(true)

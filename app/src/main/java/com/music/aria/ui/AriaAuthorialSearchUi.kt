@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import com.music.aria.data.providers.MusicFeature
+
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.*
@@ -105,12 +107,15 @@ internal class AriaOwnCollectionSearchState(
         hits=(hits+all.filter{ariaOwnCollectionTitleMatches(query,it.card.title)}).distinctBy{it.card.browseId}
     }
     suspend fun prepare(){
+        val stations=musicAllowed(MusicFeature.STATIONS) && filter==SearchFilter.ALL
+        val playlists=musicAllowed(MusicFeature.LISTS)
+        if(!stations && !playlists)return
         if(!alive.get()||query.isBlank()||query.length>160)return
         val selected=ariaOwnSearchGenres(query,genres)
         val words=ownSearchWords(query)
         val global=selected.isEmpty()&&(words.any{it.matches(Regex("(19|20)[0-9]{2}"))}||words.any{it in setOf("musica","anos")})
         val general=selected.isEmpty()&&!global&&words.isEmpty()
-        val stationOnly=filter==SearchFilter.ALL&&selected.isEmpty()&&words.any{it in setOf("estacao","estacoes")}
+        val stationOnly=stations&&selected.isEmpty()&&words.any{it in setOf("estacao","estacoes")}
         val artistName=ariaOwnArtistIntent(query)
         val useArtist=selected.isEmpty()&&!general&&artistName!=null&&artistProof!=null&&artistProofCurrent()
         if(selected.isEmpty()&&!global&&!general&&!stationOnly&&!useArtist)return
@@ -155,14 +160,14 @@ internal class AriaOwnCollectionSearchState(
                     }
                     val id=verifiedReferenceArtistMbid(proof,name,candidates,links)?:return@withContext null
                     val profile=s.artistProfile(id)?.takeIf{ariaSearchFold(it.title)==ariaSearchFold(name)}?:return@withContext null
-                    val station=if(filter==SearchFilter.ALL&&profile.stationVerifiedPool&&
+                    val station=if(stations&&profile.stationVerifiedPool&&
                         ariaOwnCollectionTitleMatches(query,"Estação: "+profile.title))
                         s.artistMixedStationQueue(profile)!=null||s.artistStationQueue(profile)!=null else false
                     if(artistAllowed())Triple(s,profile,station)else null
                 }?:return
                 if(!artistAllowed())return
                 owner=result.first;artistBound=true;artistProfile=result.second
-                artistRecipes=(listOfNotNull(result.second.panorama,result.second.collaborations,result.second.discovery)+
+                artistRecipes=if(!playlists)emptyList() else (listOfNotNull(result.second.panorama,result.second.collaborations,result.second.discovery)+
                     result.second.years+result.second.decades).filter{recipe->
                     ariaArtistRecipeTitle(result.second,recipe)?.let{ariaOwnCollectionTitleMatches(query,it)}==true
                 }
@@ -186,11 +191,11 @@ internal class AriaOwnCollectionSearchState(
             if(!permitted())return
             owner=prepared.first
             lanes=buildList{
-                if(global)add(Lane(Kind.GLOBAL))
-                if(general)add(Lane(Kind.CATALOG))
+                if(playlists && global)add(Lane(Kind.GLOBAL))
+                if(playlists && general)add(Lane(Kind.CATALOG))
                 prepared.second.forEach{segment->
-                    add(Lane(Kind.GENRE,segment))
-                    if(filter==SearchFilter.ALL)add(Lane(Kind.STATIONS,segment))
+                    if(playlists)add(Lane(Kind.GENRE,segment))
+                    if(stations)add(Lane(Kind.STATIONS,segment))
                 }
                 if(stationOnly)add(Lane(Kind.STATIONS))
             }

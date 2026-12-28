@@ -198,7 +198,10 @@ import com.music.aria.ui.screens.SignatureApiEditor
 import com.music.aria.ui.screens.SettingsScreen
 import com.music.aria.ui.screens.SettingsSection
 import com.music.aria.ui.screens.SourceEditorAlert
-import com.music.aria.ui.screens.ProvidersScreen
+import com.music.aria.ui.screens.MusicExperienceScreen
+import com.music.aria.ui.screens.MusicPanel
+import com.music.aria.ui.musicShelves
+import com.music.aria.data.providers.MusicFeature
 import com.music.aria.data.sources.TrackMatcher
 import com.music.aria.ui.screens.SpotifyCanvasAuthScreen
 import com.music.aria.ui.screens.SpotifyLibraryScreen
@@ -969,6 +972,30 @@ private fun AriaApp(
     var settingsSubScreen by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccountScrobbling by mainVisibility.showAccountScrobbling
     var showSources by mainVisibility.showSources
+    var musicOrigin by rememberSaveable { mutableStateOf<MusicPanel?>(null) }
+    var musicPanel by rememberSaveable { mutableStateOf(MusicPanel.ROOT) }
+    val openMusicSetting:(SettingsSection,MusicPanel)->Unit={ section,origin->
+        musicOrigin=origin
+        showSources=false
+        if(section==SettingsSection.ACCOUNT) {
+            settingsSubScreen="account_scrobbling"
+            showAccountScrobbling=true
+        } else {
+            settingsSubScreen=null
+            settingsSection=section
+        }
+    }
+    fun finishMusicSetting(){
+        settingsSection=null
+        val origin=musicOrigin
+        musicOrigin=null
+        if(origin!=null) {
+            musicPanel=origin
+            settingsSubScreen="sources"
+            showSources=true
+        }
+    }
+    LaunchedEffect(showSettings) { if(!showSettings)musicOrigin=null }
     var showListenTogether by mainVisibility.showListenTogether
     var showEqualizer by mainVisibility.showEqualizer
     var showSpotifyCanvasAuth by mainVisibility.showSpotifyCanvasAuth
@@ -1669,9 +1696,10 @@ private fun AriaApp(
     androidx.compose.runtime.SideEffect{
         homeHistory.commitVisible(homeHistoryShelf);homeFocus.commitVisible(homeFocusShelf);homeFocus.commitVisible(homeLiveShelf);homeFocus.commitStations(homeHistoryBase);ariaYtmEditorial.commitHome(homeBaseWithChart)
     }
+    val musicDisabled=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value?.disabledMusicFeatures.orEmpty()
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
         homeHistoryBase+listOfNotNull(homeHistoryShelf), canonicalHomeEditorialSelection,
-    )
+    ).musicShelves(musicDisabled)
     /** Refresh only the preferred authorized editorial provider; retry
      * fallback is decided by the same ordered policy after an empty result. */
     val refreshCanonicalGenreEditorial: (String, Boolean) -> Unit = { tag, force ->
@@ -1819,11 +1847,11 @@ private fun AriaApp(
     )
     val canonicalGenreSourceDisplay=ariaYtmEditorial.genre(legacyGenreSourceDisplay)
     val pagedGenre = com.music.aria.ui.rememberAriaPagedGenreUiState(activeCanonicalGenre?.tag, selectedTab == TAB_EXPLORE)
-    val canonicalGenreDisplay = pagedGenre.derive(canonicalGenreSourceDisplay)
+    val canonicalGenreDisplay = pagedGenre.derive(canonicalGenreSourceDisplay).let { it.copy(state=it.state.musicShelves(musicDisabled)) }
     androidx.compose.runtime.SideEffect { pagedGenre.commitVisible(canonicalGenreDisplay) }
     val hiddenDiscoveryKey=pagedGenre.hiddenDiscoveryPrimeKey(canonicalGenreSourceDisplay)
-    androidx.compose.runtime.LaunchedEffect(pagedGenre,hiddenDiscoveryKey) {
-        if(hiddenDiscoveryKey!=null)pagedGenre.primeHiddenDiscovery(canonicalGenreSourceDisplay)
+    androidx.compose.runtime.LaunchedEffect(pagedGenre,hiddenDiscoveryKey,musicDisabled.contains(MusicFeature.DISCOVERY)) {
+        if(MusicFeature.DISCOVERY !in musicDisabled && hiddenDiscoveryKey!=null)pagedGenre.primeHiddenDiscovery(canonicalGenreSourceDisplay)
     }
     val canonicalGenreState = canonicalGenreDisplay.state
     val genreMbOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogMb
@@ -4355,7 +4383,7 @@ private fun AriaApp(
             }
             BackHandler(enabled = showAccountScrobbling && !showDiscord && !showSpotify) {
                 showAccountScrobbling = false
-                if (settingsSubScreen == "account_scrobbling") settingsSubScreen = null
+                if (settingsSubScreen == "account_scrobbling") { settingsSubScreen=null; if(musicOrigin==MusicPanel.STATS)finishMusicSetting() }
             }
             BackHandler(enabled = showSources) {
                 showSources = false
@@ -4378,7 +4406,7 @@ private fun AriaApp(
             // which is what actually closes/minimizes the app.
             BackHandler(enabled = showSettings && settingsSubScreen == null && !showSpotify && !showAccountScrobbling && !showSources && !showListenTogether && !showEqualizer && !showReplay) {
                 if (settingsSection != null) {
-                    settingsSection = null
+                    finishMusicSetting()
                 } else {
                     showSettings = false
                     // Closing the root settings page, not a nested category.
@@ -5087,7 +5115,8 @@ private fun AriaApp(
                             contentPadding = listPadding,
                         )
                     } else if (key == "sources") {
-                        ProvidersScreen(
+                        MusicExperienceScreen(
+                            initial=musicPanel, onSettings=openMusicSetting,
                             contentPadding = listPadding,
                             onEditSource = { editingSource = it },
                             onEditWebDav = { showWebDavEditor = true },
@@ -5116,7 +5145,14 @@ private fun AriaApp(
                         SettingsScreen(
                             windowWidth = windowWidth,
                             selectedSection = settingsSection,
-                            onSelectSection = { settingsSection = it },
+                            onSelectSection = {
+                                if(it==null) finishMusicSetting()
+                                else if(it==SettingsSection.SOURCES){
+                                    musicPanel=MusicPanel.ROOT
+                                    settingsSubScreen="sources"
+                                    showSources=true
+                                } else settingsSection=it
+                            },
                             onAccountScrobbling = {
                                 settingsSubScreen = "account_scrobbling"
                                 showAccountScrobbling = true
@@ -5134,6 +5170,7 @@ private fun AriaApp(
                             onLyricsSources = { showLyricsSources = true },
                             onTranslationLanguage = { showTranslationLanguage = true },
                             onSources = {
+                                musicPanel=MusicPanel.ROOT
                                 settingsSubScreen = "sources"
                                 showSources = true
                             },
@@ -5519,7 +5556,7 @@ private fun AriaApp(
                             )
                         }
                         DetailScreen(
-                            page = artistAuthorial.augment(staticEntity.augment(page)),
+                            page = artistAuthorial.augment(staticEntity.augment(page),musicDisabled),
                             appleGroupCardPromotions =
                                 if (page.browseId.startsWith("catalog:ARTIST:"))
                                     canonicalGroupCardApplePromotions else emptyMap(),
@@ -6742,7 +6779,8 @@ private fun AriaApp(
                             modifier = Modifier.fillMaxSize(),
                             color = MaterialTheme.colorScheme.background,
                         ) {
-                            ProvidersScreen(
+                            MusicExperienceScreen(
+                            initial=musicPanel, onSettings=openMusicSetting,
                                 contentPadding = listPadding,
                                 onEditSource = { editingSource = it },
                                 onEditWebDav = { showWebDavEditor = true },
@@ -7070,7 +7108,7 @@ private fun AriaApp(
                         })
                         showAccountScrobbling -> ({
                             showAccountScrobbling = false
-                            if (settingsSubScreen == "account_scrobbling") settingsSubScreen = null
+                            if (settingsSubScreen == "account_scrobbling") { settingsSubScreen=null; if(musicOrigin==MusicPanel.STATS)finishMusicSetting() }
                         })
                         showSources -> null // Provedores draws its own REA-style back button
                         showListenTogether -> ({
@@ -7083,7 +7121,7 @@ private fun AriaApp(
                         })
                         settingsSubScreen != null -> ({ settingsSubScreen = null })
                         showSettings -> ({
-                            if (settingsSection != null) settingsSection = null
+                            if (settingsSection != null) finishMusicSetting()
                             else showSettings = false
                         })
                         showReplay -> ({ showReplay = false })

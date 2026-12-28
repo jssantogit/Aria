@@ -1,5 +1,7 @@
 package com.music.aria.ui
 
+import com.music.aria.data.providers.MusicFeature
+
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.session.MediaController
@@ -27,7 +29,8 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
     val scope=rememberCoroutineScope()
     // Exact MBID links only; no provisional textual matching in a station.
     val gate=remember(context){catalogLibraryPlaybackGate(context,allowProvisional=false)}
-    return { request,explicit,onUnavailable ->
+    return { request,active,onUnavailable ->
+        val explicit={musicAllowed(MusicFeature.STATIONS) && active()}
         if(explicit()){
             scope.launch {
                 val source=try{
@@ -36,7 +39,7 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                         val discovery=acquireMusicBrainzIndexGenreDiscoveryLease(provider)?:return@withContext null
                         val editorial=canonicalMusicBrainzDetailLease(provider)?:return@withContext null
                         val cfg=MusicBrainzIndexAndroidRuntime.current()?:return@withContext null
-                        fun authorized()=ProviderRuntime.gateOrNull()===provider&&discovery.isCurrent()&&editorial.isCurrent()&&
+                        fun authorized()=musicAllowed(MusicFeature.STATIONS) && ProviderRuntime.gateOrNull()===provider&&discovery.isCurrent()&&editorial.isCurrent()&&
                             MusicBrainzIndexAndroidRuntime.current()===cfg
                         val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
                         suspend fun resolve(refs:List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,intent:CanonicalCollectionIntent)=

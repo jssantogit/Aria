@@ -3,7 +3,9 @@ on:
   push:
     branches: [feat/aria-composed-engine-20261227]
     paths:
-      - 'app/src/**/MusicExperiencePreview*.kt'
+      - 'app/src/**/MusicExperience*.kt'
+      - 'app/src/**/ProviderCapabilitySession.kt'
+      - 'app/src/**/ProviderRuntime.kt'
       - '.github/workflows/aria-music-experience-preview.yml'
   workflow_dispatch:
 permissions:

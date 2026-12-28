@@ -119,6 +119,8 @@ fun ProvidersScreen(
     onEditWebDav: () -> Unit,
     onEditSmb: () -> Unit,
     onConfirmJioSaavn: () -> Unit,
+    initialTab: ProviderSettingsTab = ProviderSettingsTab.CATALOG,
+    indexAccount: Boolean = false,
 ) {
     val configs by SourceRegistry.configs.collectAsState()
     val webdavUrl by AppSettings.webdavUrl.collectAsState()
@@ -139,11 +141,11 @@ fun ProvidersScreen(
     // An unsaved reorder draft must not revive after process recreation.
     var editing by remember { mutableStateOf(false) }
     // Search-category presentation: one active origin tab, never accordion sections.
-    var selectedTabName by rememberSaveable { mutableStateOf(ProviderSettingsTab.CATALOG.name) }
+    var selectedTabName by rememberSaveable { mutableStateOf(initialTab.name) }
     var tabBeforeOrganize by remember { mutableStateOf<String?>(null) }
     var categorySearch by rememberSaveable { mutableStateOf("") }
     var connections by rememberSaveable { mutableStateOf(false) }
-    var accountDetail by remember { mutableStateOf<ProviderAccountDetail?>(null) }
+    var accountDetail by remember { mutableStateOf<ProviderAccountDetail?>(if(indexAccount) ProviderAccountDetail.ARIA_INDEX else null) }
     var remoteLibraryDetail by remember { mutableStateOf<ProviderRemoteLibraryTarget?>(null) }
     var staged by remember { mutableStateOf<Map<ProviderCapability, List<ProviderKey>>>(emptyMap()) }
     var initialStaged by remember { mutableStateOf<Map<ProviderCapability, List<ProviderKey>>>(emptyMap()) }
@@ -189,7 +191,7 @@ fun ProvidersScreen(
             saving || credentialSaving -> Unit
             // A nested account page returns to Connections, never to
             // Accounts & Integrations outside the Provider navigation tree.
-            accountDetail != null -> accountDetail = null
+            accountDetail != null -> if(indexAccount) onBack() else accountDetail = null
             connections -> {
                 discogsToken = ""
                 listenBrainzTokenInput = ""
