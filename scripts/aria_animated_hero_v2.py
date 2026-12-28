@@ -290,18 +290,34 @@ def main():
                 mock(hero,overlay,page).save(seq/(f"{number:05d}.png"));number+=1
             assert max(mean_deltas)>1.5,(id,"scene motion too weak",max(mean_deltas))
             file=a.out/(id+"-hero-animated.webp")
-            hero_frames[0].save(file,format="WEBP",save_all=True,append_images=hero_frames[1:],duration=MS,loop=0,quality=70,method=4,minimize_size=True)
-            raw=file.read_bytes();assert 0<len(raw)<10*1024**2,(id,len(raw))
+            # WebP can legitimately coalesce adjacent near-identical frames.
+            # Validate the actual RIFF timeline, rather than assume a container
+            # frame for every source sample. Escalate encoder fidelity if motion
+            # is materially undersampled. No dummy pixels or variable speed.
+            def timeline(data):
+                assert data[:4]==b"RIFF" and data[8:12]==b"WEBP"
+                pos=12;dur=[]
+                while pos+8<=len(data):
+                    kind=data[pos:pos+4];length=int.from_bytes(data[pos+4:pos+8],"little");assert pos+8+length<=len(data)
+                    if kind==b"ANMF":dur.append(int.from_bytes(data[pos+20:pos+23],"little"))
+                    pos+=8+length+(length%2)
+                return dur
+            for quality,lossless in [(75,False),(92,False),(100,True)]:
+                hero_frames[0].save(file,format="WEBP",save_all=True,append_images=hero_frames[1:],duration=MS,loop=0,quality=quality,lossless=lossless,method=4,minimize_size=False,kmin=3,kmax=5)
+                raw=file.read_bytes();dur=timeline(raw)
+                print("ARIA_MOTION_V2_TIMELINE",id,len(dur),sum(dur),max(dur,default=0),len(raw),quality,lossless,flush=True)
+                if len(dur)>=90 and sum(dur)==N*MS and max(dur)<=MS*3 and 0<len(raw)<10*1024**2:break
+            else:raise AssertionError((id,"insufficient actual WebP time resolution",len(dur),sum(dur),max(dur,default=0),len(raw)))
             fallback=a.out/(id+"-hero-static.webp");hero_frames[0].save(fallback,format="WEBP",quality=88,method=5)
             with Image.open(file) as x:
-                assert x.is_animated and x.n_frames==N and x.size==(W,H)
-                sampled=[]
+                assert x.is_animated and x.n_frames==len(dur) and x.size==(W,H),(id,x.n_frames,len(dur),x.size)
+                sampled=[];ends=np.cumsum(dur)
                 for i in (0,30,60,90,119):
-                    x.seek(i);sampled.append(x.convert("RGB").copy())
+                    x.seek(int(np.searchsorted(ends,i*MS,side="right")));sampled.append(x.convert("RGB").copy())
                 assert any(np.abs(np.asarray(sampled[0],dtype=np.int16)-np.asarray(q,dtype=np.int16)).mean()>.8 for q in sampled[1:])
             contact.append((id,[mock(p,overlay,page) for p in sampled]))
-            entries.append(dict(id=id,static_catalog=squares[id],hero=dict(file=file.name,sha256=v5.sha(raw),bytes=len(raw),size=[W,H],frames=N,duration_ms=N*MS,loop=True,contains_title=False,contains_logo=False,contains_audio=False,page_background=page,static_fallback=dict(file=fallback.name,sha256=v5.sha(fallback.read_bytes()),bytes=fallback.stat().st_size),motion_method=MOTION[id],max_mean_motion_delta=round(max(mean_deltas),3)),scope="visual_concept_only"))
-            print("ARIA_MOTION_V2_HERO",id,json.dumps(dict(frames=N,bytes=len(raw),motion=round(max(mean_deltas),3),page_background=page)),flush=True)
+            entries.append(dict(id=id,static_catalog=squares[id],hero=dict(file=file.name,sha256=v5.sha(raw),bytes=len(raw),size=[W,H],frames=len(dur),source_samples=N,duration_ms=sum(dur),loop=True,contains_title=False,contains_logo=False,contains_audio=False,page_background=page,static_fallback=dict(file=fallback.name,sha256=v5.sha(fallback.read_bytes()),bytes=fallback.stat().st_size),motion_method=MOTION[id],max_mean_motion_delta=round(max(mean_deltas),3)),scope="visual_concept_only"))
+            print("ARIA_MOTION_V2_HERO",id,json.dumps(dict(frames=len(dur),source_samples=N,bytes=len(raw),motion=round(max(mean_deltas),3),page_background=page)),flush=True)
         movie=a.out/"preview-detalhes-silencioso.mp4"
         subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y","-framerate","1000/67","-i",str(seq/"%05d.png"),"-an","-c:v","libx264","-crf","23","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)],check=True)
         meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(movie)]))
