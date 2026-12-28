@@ -62,7 +62,30 @@ class AriaReferenceDiscographyGapLiveTest{
                 val editions=refs.mapNotNull{ref->
                     val r=direct.edition(a,ref);val e=r.edition
                     lines+="edition ${a.seed.catalog} ${safe(ref.title)} year=${e?.year} tracks=${e?.tracks?.size?:0} complete=${e?.completeOfficialAudio} context=${e?.officialArtistAlbumContext} code=${e?.tracks?.count{it.recordingIsrc!=null}?:0} reason=${r.reasons.joinToString(",")}"
+                    if(work!=null&&e!=null){
+                        val prefix=ariaSearchFold(work)
+                        e.tracks.filter{ariaSearchFold(it.title)==prefix||ariaSearchFold(it.title).startsWith("$prefix ")}.forEach{t->
+                            lines+="observed_target ${a.seed.catalog} ${safe(e.title)} song=${safe(t.title)} pos=${t.position} dur=${t.durationMs} credited=${a.seed.nativeId in t.artistNativeIds}"
+                        }
+                    }
                     e
+                }
+                if(work!=null){
+                    val prefix=ariaSearchFold(work)
+                    val targets=(candidateRows+a.topSongs).filter{r->
+                        referenceSearchKey(r)?.catalog==a.seed.catalog&&r.identity.kind==CatalogSearchKind.TRACK&&
+                            (ariaSearchFold(r.title)==prefix||ariaSearchFold(r.title).startsWith("$prefix "))&&
+                            (r.artistNativeId?.let{it==a.seed.nativeId}?: (directReferenceArtistTitle(r.subtitle.orEmpty())==directReferenceArtistTitle(a.title)))
+                    }.distinctBy{it.identity}.take(2)
+                    for(row in targets){
+                        val owns=direct.targetedSongEditions(a,row)
+                        lines+="owning_target ${a.seed.catalog} song=${safe(row.title)} reads=${owns.size}"
+                        for(read in owns){
+                            val ed=read.edition?:continue
+                            val track=ed.tracks.firstOrNull{it.nativeId==row.identity.nativeId}
+                            lines+="owning_album ${a.seed.catalog} ${safe(ed.title)} year=${ed.year} tracks=${ed.tracks.size} complete=${ed.completeOfficialAudio} context=${ed.officialArtistAlbumContext} pos=${track?.position} dur=${track?.durationMs} isrc=${track?.recordingIsrc!=null}"
+                        }
+                    }
                 }
                 evidence+=DirectReferenceArtist(a.seed.catalog,a.seed.nativeId,a.title,editions)
             }
