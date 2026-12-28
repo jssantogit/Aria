@@ -24,6 +24,7 @@ jobs:
       - name: Generate jazz editorial examples and separate category portraits
         run: python -u scripts/aria_editorial_diversity_pilot.py --out "$RUNNER_TEMP/aria-editorial-diversity"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: aria-jazz-and-category-diversity
           path: ${{ runner.temp }}/aria-editorial-diversity/

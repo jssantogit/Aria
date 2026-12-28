@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Two bounded prototypes: diverse jazz editorial art, and separate taxonomy
 category portraits without text/logo. Original plates; licensed photos only."""
-import argparse,hashlib,io,json,urllib.parse,urllib.request
+import argparse,hashlib,io,json,time,urllib.error,urllib.parse,urllib.request
+from datetime import datetime,timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps,ImageEnhance
 import aria_editorial_cover_v2 as v2
@@ -76,6 +78,26 @@ def save(im,out,id):
         name=f"{id}-{n}.webp";(out/name).write_bytes(raw);files.append(dict(path=name,bytes=len(raw),sha256=v5.sha(raw),size=[n,n]))
     return files
 
+def read_photo_url(url,ua):
+    # Respect publisher throttling. Never change hosts, proxy, or identity.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":ua}),timeout=45) as response:
+                assert urllib.parse.urlparse(response.geturl()).hostname=="upload.wikimedia.org"
+                return response.read(8*1024**2+1)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429,503) or attempt==2:raise
+            retry=exc.headers.get("Retry-After")
+            wait=60*(attempt+1)
+            if retry:
+                try:wait=max(wait,int(retry))
+                except ValueError:
+                    try:wait=max(wait,(parsedate_to_datetime(retry)-datetime.now(timezone.utc)).total_seconds())
+                    except (TypeError,ValueError):pass
+            if wait>300:raise
+            print("ARIA_PORTRAIT_THROTTLED",exc.code,"wait_seconds",round(wait),flush=True)
+            time.sleep(wait)
+    raise AssertionError("unreachable photo download")
 def fetch_photo(p):
     name=p["filename"].replace(" ","_");h=hashlib.md5(name.encode()).hexdigest()
     ua="AriaCategoryPortraitPilot/1.0 (bounded licensed assets; github.com/jssantogit/Aria)"
@@ -96,9 +118,7 @@ def fetch_photo(p):
             # The reviewed public file remains explicitly identified by
             # its original URL and dimensions; record observed hash only.
             p=dict(p,hash_origin="observed_current_reviewed_file")
-    with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":ua}),timeout=45) as response:
-        assert urllib.parse.urlparse(response.geturl()).hostname=="upload.wikimedia.org"
-        raw=response.read(8*1024**2+1)
+    raw=read_photo_url(url,ua)
     assert 0<len(raw)<=8*1024**2 and (p.get("size") is None or len(raw)==p["size"]) and (p.get("sha1") is None or hashlib.sha1(raw).hexdigest()==p["sha1"])
     with Image.open(io.BytesIO(raw)) as im:
         assert im.format=="JPEG" and list(im.size)==p["dimensions"]
@@ -108,13 +128,14 @@ def categories(out):
     # Pilot references only: not a proof of signed per-genre artist membership.
     photos=[
       ("jazz","Jazz","genre","Coleman Hawkins",dict(filename="Coleman Hawkins (Gottlieb 03991).jpg",sha1="f7f45343818fa6057bf73b3062c67aba130135c8",size=154374,dimensions=[912,960],credit="William P. Gottlieb, Library of Congress, 1946",license="Public domain (PD-Gottlieb)",license_url="https://www.loc.gov/free-to-use/gottlieb-jazz-photos/"),("#082D3C","#15A3BE","#9CF0E9"),(.55,.27)),
-      ("metal","Metal","genre","Metallica",dict(filename="MetallicaO2241017-67 (37955260666).jpg",timestamp="2017-11-15T08:01",dimensions=[2636,1827],credit="Raph_PH, 24 October 2017",license="CC BY 2.0",license_url="https://creativecommons.org/licenses/by/2.0/"),("#1C1019","#B72E3E","#FF8E7C"),(.50,.38)),
+      ("metal","Metal","genre","Metallica",dict(filename="MetallicaO2241017-67 (37955260666).jpg",timestamp="2017-11-15T08:01",sha1="76d394a2a9e7a36ebeb5e2a23f62be212f9485af",hash_origin="observed reviewed file in CI 52217721288",dimensions=[2636,1827],credit="Raph_PH, 24 October 2017",license="CC BY 2.0",license_url="https://creativecommons.org/licenses/by/2.0/"),("#1C1019","#B72E3E","#FF8E7C"),(.50,.38)),
       ("k-pop","K-pop","genre","TWICE",dict(v2.PHOTOS["twice"]),("#30214E","#A85DAD","#FFD3E5"),(.50,.17)),
       ("vocal jazz","Vocal Jazz","subgenre","Ella Fitzgerald",dict(v2.PHOTOS["ella"]),("#143A59","#488CB9","#BCDFF0"),(.5,.22)),
       ("progressive metal","Progressive Metal","subgenre","Caligula's Horse",dict(filename="Caligula's Horse @ Euroblast Festival 2018-10-05 050.jpg",sha1="22a82010276bca7937f417e60c2a2befaf703da4",size=5958851,dimensions=[4741,3161],credit="Grywnn / Heiner Bach, Euroblast 2018",license="CC BY-SA 4.0",license_url="https://creativecommons.org/licenses/by-sa/4.0/"),("#22141D","#9B484F","#F0AB83"),(.62,.34)),
     ]
     out.mkdir();entries=[];cards=[]
     for tag,title,kind,artist,p,palette,anchor in photos:
+        if entries:time.sleep(3)
         source,credit=fetch_photo(p)
         portrait=ImageOps.fit(source,(1024,1024),Image.Resampling.LANCZOS,centering=anchor)
         gray=ImageOps.autocontrast(ImageOps.grayscale(portrait),cutoff=1)
