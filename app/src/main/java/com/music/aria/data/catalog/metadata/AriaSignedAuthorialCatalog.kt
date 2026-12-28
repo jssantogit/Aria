@@ -51,6 +51,7 @@ internal class AriaSignedAuthorialCatalog(
 ){
     private val admitted=linkedMapOf<String,AriaSignedPlaylistDescriptor>()
     private val buffers=linkedMapOf<String,AriaSignedPlaylistBuffer>()
+    private val admittedStations=linkedMapOf<String,AriaSignedStationDescriptor>()
     fun isCurrent()=authorized()&&aHash.matches(generation)&&aHash.matches(revision)
     private fun scopeMatches(recipe:String,scope:String,segment:String?):Boolean{
         val m=aRoute.matchEntire(scope)?:return false
@@ -114,12 +115,28 @@ internal class AriaSignedAuthorialCatalog(
                 raw.aText("detail_route")!="entity/aria_station_recipe/$id/descriptor"||
                 !scopeMatches("genre",scope,segment)||id!=ariaSignedCollectionId("aria_station_recipe","genre",scope)||
                 policy.aInt("buffer")!=20||(policy["repeat_same_recording"] as? JsonPrimitive)?.booleanOrNull!=false||
-                policy.aText("availability")!="resolve_at_use")return null
+                policy.aText("availability")!="resolve_at_use"||policy.aInt("artist_cooldown")!=3||
+                policy.aText("artist_cooldown_scope")!="all")return null
             AriaSignedStationDescriptor(id,scope,title,rev,generation,scope)
         }
         if(!isCurrent()||rows.map{it.id}.distinct().size!=rows.size||
             p.next?.let{it.route!=route||it.generation!=source.binding}==true)return null
+        for(row in rows){ val prior=admittedStations[row.id];if(prior!=null&&prior!=row)return null }
+        rows.forEach{admittedStations[it.id]=it}
         return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    fun stationQueue(d:AriaSignedStationDescriptor):AriaStationQueue?{
+        if(!isCurrent()||admittedStations[d.id]!=d)return null
+        return AriaStationQueue(d,{isCurrent()&&admittedStations[d.id]==d}){cursor->
+            val route=d.seedRoute
+            if(cursor!=null&&(cursor.route!=route||cursor.generation!=genre.binding))null
+            else genre.page(route,cursor)?.takeIf{p->
+                p.rows.isNotEmpty()&&p.rows.size<=AriaPagedCatalogReader.PAGE&&
+                    p.next?.let{it.route==route&&it.generation==genre.binding&&it.page==(cursor?.page?:0)+1}!=false&&
+                    (cursor?.page?:0)*AriaPagedCatalogReader.PAGE+p.rows.size<=p.total&&
+                    ((p.next==null)==((cursor?.page?:0)*AriaPagedCatalogReader.PAGE+p.rows.size==p.total))
+            }
+        }
     }
     private fun validMember(d:AriaSignedPlaylistDescriptor,row:JsonObject,position:Int):Boolean{
         val id=row.aObj("identity")?:return false

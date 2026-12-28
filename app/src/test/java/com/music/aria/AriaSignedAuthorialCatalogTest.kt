@@ -74,6 +74,37 @@ class AriaSignedAuthorialCatalogTest{
         allowed=false
         assertFalse(handle.contains(ui.rows.first()));assertFalse(ui.load())
     }
+    @Test fun stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows(){
+        var allowed=true
+        val sid=ariaSignedCollectionId("aria_station_recipe","genre",scope)
+        val station=buildJsonObject{
+            putJsonObject("identity"){put("namespace","aria_station_recipe");put("id",sid)}
+            put("recipe","genre");put("scope",scope);put("title","Station");put("seed_route",scope)
+            put("editorial_revision","d".repeat(64));put("generation",generation)
+            put("recipe_version","aria-station-v1");put("ownership","aria")
+            put("detail_route","entity/aria_station_recipe/$sid/descriptor")
+            putJsonObject("queue_policy"){put("buffer",20);put("repeat_same_recording",false);put("availability","resolve_at_use")
+                put("artist_cooldown",3);put("artist_cooldown_scope","all")}
+        }
+        val seed=(0..79).map{n->buildJsonObject{
+            member(n).forEach{(k,v)->put(k,v)}
+            put("credit","Artist ${n%6}");put("direct_votes",if(n==22)0 else 3)
+            if(n==23)put("evidence","official_tagged_release_context")
+        }}
+        val source=AriaSignedAuthorialCatalog(generation,revision,
+            Pages("genre-root",mapOf("genre/$segment/aria_station_recipes" to listOf(station),scope to seed)),
+            Pages("catalog-root",emptyMap()),Pages("entity-root",emptyMap())){allowed}
+        val d=source.stations(segment)!!.rows.single()
+        assertNull(source.stationQueue(d.copy(title="Foreign")))
+        val q=source.stationQueue(d)!!
+        val one=q.next()!!;val two=q.next()!!;val three=q.next()!!
+        val rows=one.candidates+two.candidates+three.candidates
+        assertEquals(60,rows.size);assertEquals(60,rows.map{it.recordingId}.distinct().size)
+        assertTrue(rows.indices.all{i->rows[i].credit !in rows.subList(maxOf(0,i-3),i).map{it.credit}})
+        assertTrue(rows.none{it.recordingId in listOf(UUID(0,23).toString(),UUID(0,24).toString())})
+        assertTrue(q.contains(three.candidates.first()));assertFalse(q.contains(one.candidates.first()))
+        allowed=false;assertNull(q.next());assertFalse(q.contains(three.candidates.first()))
+    }
     @Test fun rejectsForeignDescriptorAndWrongMemberOrdinal(){
         val wrong=buildJsonObject{descriptor().forEach{(k,v)->put(k,v)};put("scope","genre/foreign/tracks")}
         assertNull(session(descriptors=listOf(wrong)).playlists(segment))

@@ -1650,6 +1650,7 @@ private fun AriaApp(
     val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
     val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
+    val homeAuthorialRole=com.music.aria.data.model.CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS
     val homeFocusShelf=homeFocus.shelf(homeFocusRole,homeBaseWithChart)
     val homeLiveShelf=homeFocus.shelf(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf))
     val homeAuthorialShelf=homeFocus.authorialShelf()
@@ -5739,6 +5740,7 @@ private fun AriaApp(
                                 (if(homeHistory.hasMore(homeHistoryBase))setOf(com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY)else emptySet())+
                                 (if(homeFocus.hasMore(homeFocusRole,homeBaseWithChart))setOf(homeFocusRole)else emptySet())+
                                 (if(homeFocus.hasMore(homeLiveRole,homeBaseWithChart+listOfNotNull(homeFocusShelf)))setOf(homeLiveRole)else emptySet())+
+                                 (if(homeFocus.hasMore(homeAuthorialRole,emptyList()))setOf(homeAuthorialRole)else emptySet())+
                                 (if((brAlbumSource?.shelf?.items?.size?:0)>homeChartCount)setOf(homeChartRole)else emptySet()),
                             onModuleRowEnd = { role ->
                                 if (pageRouteKey == "$TAB_KEY$TAB_HOME" && selectedTab == TAB_HOME && detail == null) {
@@ -5746,6 +5748,7 @@ private fun AriaApp(
                                         homeHistory.loadNext(homeHistoryBase)
                                     else if(role==homeFocusRole)homeFocus.loadNext(role,homeBaseWithChart)
                                     else if(role==homeLiveRole)homeFocus.loadNext(role,homeBaseWithChart+listOfNotNull(homeFocusShelf))
+                                     else if(role==homeAuthorialRole)homeFocus.loadNext(role,emptyList())
                                     else if(role==homeChartRole&&chartProvider==catalogAms)
                                         homeChartCount=(homeChartCount+20).coerceAtMost(brAlbumSource?.shelf?.items?.size?:homeChartCount)
                                     else if(canonicalHomeEditorialSelection.ownsHomeModule(catalogAms,role))

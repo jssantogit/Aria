@@ -2,6 +2,10 @@ package com.music.aria.ui
 
 import androidx.compose.runtime.*
 import com.music.aria.data.catalog.metadata.AriaGenrePageSession
+import com.music.aria.data.catalog.metadata.AriaAuthorialGenreSession
+import com.music.aria.data.catalog.metadata.AriaSignedAuthorialCatalog
+import com.music.aria.data.catalog.metadata.AriaSignedPlaylistDescriptor
+import com.music.aria.data.catalog.metadata.AriaPagedCursor
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
 import com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId
 import com.music.aria.data.model.CatalogShelfRole
@@ -57,12 +61,18 @@ private fun AriaHomeFocusModule.eligible()=typed.copy(rows=typed.rows.filter{it.
 internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val style:AriaHomeFocusStyle,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
     private var prepared=false
+    private var signedOwner:AriaSignedAuthorialCatalog?=null
+    private var signedSegment:String?=null
+    private var signedDescriptors by mutableStateOf<List<AriaSignedPlaylistDescriptor>>(emptyList())
+    private var signedCursor by mutableStateOf<AriaPagedCursor?>(null)
+    private var signedTotal=0
+    private var signedLimit by mutableIntStateOf(20)
     private var modules by mutableStateOf<Map<CatalogShelfRole,AriaHomeFocusModule>>(emptyMap())
     private val prefixes=mutableMapOf<CatalogShelfRole,List<String>>()
     private var busy by mutableStateOf<Set<CatalogShelfRole>>(emptySet())
     val loading get()=busy.isNotEmpty()
     fun current()=alive.get()&&owner?.isCurrent()==true
-    fun close(){alive.set(false);modules=emptyMap();prefixes.clear();busy=emptySet()}
+    fun close(){alive.set(false);modules=emptyMap();prefixes.clear();busy=emptySet();signedOwner=null;signedDescriptors=emptyList();signedCursor=null}
     suspend fun prepare(){
         if(prepared||!current()||owner==null)return
         prepared=true
@@ -80,6 +90,19 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
                 if(current())modules=modules+(role to m)
             }finally{busy=busy-role}
         }
+        if(current()&&owner is AriaAuthorialGenreSession){
+            val segment=owner.route(musicBrainzNativeGenreId(style.tag),canonicalMusicBrainzGenreLabel(style.tag)?:style.tag,"tracks")
+                ?.removePrefix("genre/")?.substringBefore("/")?:return
+            val result=withContext(Dispatchers.IO){
+                val source=owner.authorial()?:return@withContext null
+                val page=source.playlists(segment)?:return@withContext null
+                source to page
+            }
+            if(current()&&result!=null){
+                signedOwner=result.first;signedSegment=segment;signedDescriptors=result.second.rows
+                signedCursor=result.second.next;signedTotal=result.second.total
+            }
+        }
     }
     fun shelf(role:CatalogShelfRole,existing:List<HomeShelf>):HomeShelf?{
         val m=modules[role]?.takeIf{current()}?:return null
@@ -94,10 +117,18 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
         val module=modules[CatalogShelfRole.HOME_FOCUS]?.typed?:return emptyList()
         return ariaGenreAuthorialPlaylists(style.title,listOf(module))
     }
-    fun authorialShelf():HomeShelf?=authorialPlaylists().takeIf{it.isNotEmpty()}?.let{
-        HomeShelf("Playlists",it.map{playlist->playlist.card},catalogRole=CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS)
+    fun authorialShelf():HomeShelf?{
+        if(!current())return null
+        val cards=if(signedOwner?.isCurrent()==true)signedDescriptors.take(signedLimit).map(::ariaSignedPlaylistCard)
+            else authorialPlaylists().map{it.card}
+        return cards.takeIf{it.isNotEmpty()}?.let{HomeShelf("Playlists",it,catalogRole=CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS)}
     }
     fun openAuthorial(card:ShelfItem):AriaAuthorialPlaylistHandle?{
+        if(signedOwner?.isCurrent()==true){
+            val source=signedOwner?:return null
+            val d=signedDescriptors.take(signedLimit).singleOrNull{ariaSignedPlaylistCard(it)==card}?:return null
+            return AriaSignedPlaylistPresentation(source,d).handle{current()&&signedOwner===source}
+        }
         val selected=authorialPlaylists().singleOrNull{it.card==card}?:return null
         return AriaAuthorialPlaylistHandle(selected){current()}
     }
@@ -108,11 +139,35 @@ internal class AriaHomeFocusUiState(private val owner:AriaGenrePageSession?,val 
     fun row(role:CatalogShelfRole,card:ShelfItem):CanonicalCatalogSearchRow? =
         if(current()&&card.browseId in prefixes[role].orEmpty())modules[role]?.eligible()?.rows?.firstOrNull{ariaPagedShelfCard(it)==card}else null
     fun hasMore(role:CatalogShelfRole,existing:List<HomeShelf>):Boolean{
+        if(role==CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS)return current()&&signedOwner?.isCurrent()==true&&
+            (signedDescriptors.size>signedLimit||signedCursor!=null)
         val m=modules[role]?.takeIf{current()}?:return false
         return ariaHomeHistoryCards(m.eligible(),existing,prefixes[role].orEmpty()).size>m.typed.visibleLimit||m.typed.next!=null
     }
     fun loadNext(role:CatalogShelfRole,existing:List<HomeShelf>){
         if(!current()||owner==null||role in busy)return
+        if(role==CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS){
+            val source=signedOwner?.takeIf{it.isCurrent()}?:return
+            val segment=signedSegment?:return
+            val target=ariaAdvanceVisibleLimit(signedLimit)
+            busy=busy+role
+            scope.launch{
+                try{
+                    for(round in 0 until 3){
+                        if(signedDescriptors.size>=target)break
+                        val cursor=signedCursor?:break
+                        val page=withContext(Dispatchers.IO){source.playlists(segment,cursor)}?:break
+                        if(!current()||signedOwner!==source||signedCursor!=cursor)return@launch
+                        val merged=signedDescriptors+page.rows
+                        if(page.total!=signedTotal||merged.map{it.id}.distinct().size!=merged.size||merged.size>signedTotal||
+                            ((page.next==null)!=(merged.size==signedTotal)))break
+                        signedDescriptors=merged;signedCursor=page.next
+                    }
+                    if(current()&&signedOwner===source&&signedDescriptors.size>signedLimit)signedLimit=target
+                }finally{busy=busy-role}
+            }
+            return
+        }
         val old=modules[role]?:return
         val prefix=prefixes[role].orEmpty()
         val target=ariaAdvanceVisibleLimit(old.typed.visibleLimit)
