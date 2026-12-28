@@ -1,0 +1,41 @@
+name: Aria — exact period evidence crosswalk
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_period_crosswalk.py','scripts/test_aria_period_crosswalk.py','.github/workflows/aria-period-crosswalk.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=scripts python3 -u scripts/test_aria_period_crosswalk.py
+  crosswalk:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Match bounded period evidence to exact global recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_period_crosswalk.py --reference index-ref/scripts --output "$RUNNER_TEMP/period-crosswalk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-period-crosswalk-proof
+          path: ${{ runner.temp }}/period-crosswalk/
+          if-no-files-found: error
+          retention-days: 14
