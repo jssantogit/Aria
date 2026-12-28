@@ -188,6 +188,41 @@ class AriaContributionUiSessionTest {
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
     }
+    @Test fun exactArtistLanesCanVerifyBeforeWorkLanesButFinalProofCanRevoke()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        fun providerAdapter(provider:ProviderKey)=object:CatalogSearchAdapter{
+            override val key=provider
+            override val kinds=CatalogSearchKind.entries.toSet()
+            override suspend fun search(request:CatalogSearchRequest):ProviderCallResult<CatalogSearchPage>{
+                val market=if(provider==y)"br" else null
+                val id=if(provider==y)"UCartist"else "z".repeat(22)
+                val rows=if(request.kind==CatalogSearchKind.ARTIST)listOf(
+                    CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,id,market),"Artist",null))
+                else {delay(100);emptyList()}
+                return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,
+                    request.kind,rows,request.page,false,false,null))
+            }
+        }
+        val pairs=matchDirectReferenceArtists(listOf(
+            proofArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,"UCartist",true),
+            proofArtist(AriaReferenceCatalog.SPOTIFY,"z".repeat(22),false)))
+        var calls=0
+        val ui=AriaContributionUiSession(this,{gate},{listOf(providerAdapter(y),providerAdapter(s))},
+            evidenceFactory={AriaReferenceSearchEvidence{_,_->
+                calls++
+                if(calls==1)AriaReferenceSearchProof{pairs}else AriaReferenceSearchProof{emptyList()}
+            }})
+        ui.start("Artist",CatalogSearchKind.entries.toSet());runCurrent()
+        assertEquals(1,calls)
+        assertTrue(ui.search.value.loading)
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        assertNotNull(ui.visibleProof(ui.visibleVerifiedRows().single()))
+        advanceUntilIdle()
+        assertEquals(2,calls)
+        assertFalse(ui.search.value.loading)
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        ui.clear()
+    }
     @Test fun identicalRawRowsWithoutProofNeverAppear()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

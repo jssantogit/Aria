@@ -63,6 +63,7 @@ internal class AriaContributionUiSession(
     private var projectionMemo:ProjectionMemo?=null
     private var proofJob:Job?=null
     private var proofPending=false
+    private var initialArtistProofAttempted=false
     private var proofEpoch=0L
     private var cacheEditorialKeys=emptySet<ProviderKey>()
     private var pagePreferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet()
@@ -199,30 +200,57 @@ internal class AriaContributionUiSession(
             loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
     }
     private fun scheduleProof(){
-        if(proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})return
+        if(proofPending)return
         val current=owner?.takeIf{gate()===it}?:return
         val source=evidenceReader?:return
-        val raw=rawRows()
+        val all=rawRows()
+        val loading=lanes.any{(l,p)->admitted(l)&&p.loading}
+        // For a literal artist in Top Results, the independently completed
+        // ARTIST lanes can begin genuine verification before slower work
+        // lanes finish. Never use work-credit guesses for this provisional
+        // read, and never commit its proof as final. Cache positive source
+        // reads in the existing evidence reader, then run the full input.
+        val exact=all.filter{it.identity.kind==CatalogSearchKind.ARTIST&&
+            directReferenceArtistTitle(it.title)==directReferenceArtistTitle(searchKey)}
+        val artistLanes=lanes.filter{(l,_)->admitted(l)&&l.kind==CatalogSearchKind.ARTIST}
+        val provisional=loading&&!initialArtistProofAttempted&&kinds.size>1&&proofs.isEmpty()&&
+            artistLanes.size>=2&&artistLanes.values.none{it.loading||it.page==0}&&
+            exact.groupBy{it.identity.provider}.let{groups->groups.size>=2&&groups.values.all{items->items.map{it.identity.nativeId}.distinct().size==1}}
+        if(loading&&!provisional)return
+        val raw=if(provisional)exact else all
         val special=raw.mapNotNull{row->referenceSearchKey(row)?.takeIf{officialSourceEditionLabel(it.catalog,row.title)}}.toSet()
-        val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+pagePreferred,special)
-        if(input==lastProofInput||(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()))return
-        lastProofInput=input
-        val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;val page=pagePreferred;proofPending=true
+        // An explicit Albums-tab artist query should sample exact credited
+        // native album candidates as well as first shared source shelves.
+        // These candidate IDs only schedule complete native edition reads.
+        val albumPreferred=if(kinds==setOf(CatalogSearchKind.ALBUM)&&!provisional)
+            referencePageEditionCandidates(raw,raw,searchKey) else emptySet()
+        val page=pagePreferred+albumPreferred
+        val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
+        if((!provisional&&input==lastProofInput)||(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()))return
+        if(provisional)initialArtistProofAttempted=true else lastProofInput=input
+        val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
             val proof=try{source.verify(query,raw,page){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){partialProof=partial;publish()}
             }}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
-            val settled=proof?:partialProof
-            partialProof=null
-            if(settled!=null)proofs+=settled // preserve verified prefix across user-driven pages; cleared on query change
+            if(provisional){
+                // This may show already-corroborated artist/works, but a
+                // definitive result can revoke it; never archive it among
+                // committed pagination proofs.
+                partialProof=proof?:partialProof
+            }else{
+                val settled=proof?:partialProof
+                partialProof=null
+                if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
+            }
             proofPending=false;scheduleProof();publish()
         }
         proofJob=job;job.start()
     }
     private fun resetProof(){
         publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null
-        proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
+        proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
         generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear();resetProof()
@@ -277,7 +305,7 @@ internal class AriaContributionUiSession(
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
-            proofEpoch++;proofJob?.cancel();proofPending=false;lastProofInput=null;partialProof=null
+            proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null
         }
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
         reader=nextReader
