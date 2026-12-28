@@ -8,6 +8,9 @@ import com.music.aria.ui.AriaReferenceCatalog
 import com.music.aria.ui.ariaSearchFold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 
 /** The source-native evidence reader used by public search, not an offline
  * title matcher. All metadata reads require the ORIGINAL provider's search
@@ -265,7 +268,8 @@ internal class AriaDirectReferenceReader(
     /** Only committed, bounded candidate seeds enter this work. Read at most
      * two plausible artist-name groups, three native candidates per catalog
      * and eight common edition names; never fetch a whole artist catalog. */
-    suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet()):Resolution{
+    suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet(),
+        candidateRows:List<CatalogSearchItem> = emptyList()):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{ariaSearchFold(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
@@ -273,18 +277,36 @@ internal class AriaDirectReferenceReader(
                 .thenByDescending{it.map{seed->seed.catalog}.distinct().size}).take(2)
         val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
         for(group in groups){
-            val anchors=group.groupBy{it.catalog}.values.flatMap{it.take(3)}.mapNotNull{artist(it)}
+            // Different providers can progress independently. Keep each
+            // provider sequential under its existing transport policy.
+            val anchors=coroutineScope{group.groupBy{it.catalog}.values.map{source->async{
+                source.take(3).mapNotNull{artist(it)}
+            }}.awaitAll().flatten()}
             allAnchors+=anchors
             val preferredTitles=anchors.flatMap{a->a.refs.filter{(a.seed.catalog to it.id) in preferred}.map{directReferenceEditionTitle(it.title)}}.toSet()
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
                 .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)}.take(8).toSet()
-            if(shared.size<2)continue
-            for(anchor in anchors){
-                val editions=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}.take(8)
-                    .mapNotNull{edition(anchor,it).edition}
-                if(anchor.current())evidence+=DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions)
-            }
+            val observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
+                source.mapNotNull{anchor->
+                    val editions=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
+                        .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
+                        .mapNotNull{edition(anchor,it).edition}.toMutableList()
+                    // A requested exact track/album can be absent from the
+                    // artist's first discography shelf. Its native owning
+                    // album is a targeted extra read, not proof by title.
+                    val targeted=candidateRows.filter{row->
+                        val key=referenceSearchKey(row)
+                        val id=if(key?.type==com.music.aria.ui.AriaSearchType.ALBUM)key.id else row.albumNativeId
+                        key?.catalog==anchor.seed.catalog&&id!=null&&(anchor.seed.catalog to id) in preferred&&
+                            editions.none{it.nativeId==id}&&
+                            (row.artistNativeId==anchor.seed.nativeId||anchor.refs.any{it.id==id})
+                    }.distinctBy{row->row.albumNativeId?:row.identity.nativeId}.take(2)
+                    for(row in targeted)candidateEdition(anchor,row).edition?.let{if(editions.none{old->old.nativeId==it.nativeId})editions+=it}
+                    if(anchor.current())DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions)else null
+                }
+            }}.awaitAll().flatten()}
+            evidence+=observed
         }
         return Resolution(matchDirectReferenceArtists(evidence),allAnchors)
     }

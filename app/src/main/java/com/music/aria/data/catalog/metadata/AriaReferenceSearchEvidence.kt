@@ -104,7 +104,7 @@ internal class DirectAriaReferenceSearchEvidence(
             }
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
-        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query))
+        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query),candidates)
         val graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
         val singleCandidates=candidates.filter{row->
