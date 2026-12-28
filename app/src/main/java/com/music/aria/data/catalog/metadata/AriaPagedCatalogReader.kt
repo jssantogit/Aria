@@ -33,6 +33,11 @@ private fun routeBucket(route:String):String?{
     return p[0]+"/"+p[1].take(2)
 }
 
+private val overlayUuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+private val overlayGenre=Regex("genre/[A-Za-z0-9_-]{1,200}/(?:aria_editorial_playlists|aria_station_recipes)")
+private val overlayEntity=Regex("entity/(?:aria_editorial_playlist/"+overlayUuid+"/members|aria_station_recipe/"+overlayUuid+"/descriptor)")
+internal fun ariaAuthorialOverlayRoute(route:String)=route in setOf("catalog/aria_editorial_playlists","catalog/aria_station_recipes")||
+    overlayGenre.matches(route)||overlayEntity.matches(route)
 internal data class AriaHomeHistoryWindow(val first:java.time.LocalDate,val endExclusive:java.time.LocalDate){
     fun route(day:java.time.LocalDate):String?{
         val monday=day.minusDays((day.dayOfWeek.value-1).toLong())
@@ -61,6 +66,7 @@ internal class AriaPagedCatalogReader private constructor(
     val homeHistoryWindow:AriaHomeHistoryWindow?=null,
     /** All additive collection families must advertise the same authenticated revision. */
     val authorialRevision:String?=null,
+    private val authorialDirectory:JsonObject?=null,
 ){
     private val cache=object:LinkedHashMap<String,JsonObject>(16,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JsonObject>?)=size>16
@@ -182,7 +188,9 @@ internal class AriaPagedCatalogReader private constructor(
     fun probeV2():Boolean = try {
         if(schema!=2||!authorized())false else {
             val node=read(requireNotNull(directory.obj("ref")))
-            node!=null&&node.txt("generation")==generation&&node.txt("kind") in setOf("index","route")
+            val overlay=authorialDirectory?.let{read(requireNotNull(it.obj("ref")))}
+            node!=null&&node.txt("generation")==generation&&node.txt("kind") in setOf("index","route")&&
+                (authorialDirectory==null||overlay!=null&&overlay.txt("generation")==generation&&overlay.txt("kind") in setOf("index","route"))
         }
     }catch(_:Exception){false}
 
@@ -190,7 +198,8 @@ internal class AriaPagedCatalogReader private constructor(
         if(!ROUTE_V2.matches(route)||!authorized())return null
         if(cursor!=null&&(cursor.generation!=cursorGeneration||cursor.route!=route||cursor.page<0))return null
         val n=cursor?.page?:0
-        val header=findV2(directory,"routes",stringKey=route)?:return if(cursor==null)AriaPagedCatalogPage(emptyList(),0,null)else null
+        val selected=if(authorialDirectory!=null&&ariaAuthorialOverlayRoute(route))authorialDirectory else directory
+        val header=findV2(selected,"routes",stringKey=route)?:return if(cursor==null)AriaPagedCatalogPage(emptyList(),0,null)else null
         if(header.txt("kind")!="route"||header.txt("route")!=route||header.num("page_size")!=PAGE.toLong())return null
         val total=header.num("rows")?.takeIf{it in 1..Int.MAX_VALUE.toLong()}?.toInt()?:return null
         val count=(total.toLong()+PAGE-1)/PAGE
@@ -242,14 +251,21 @@ internal class AriaPagedCatalogReader private constructor(
                     size
                 }
                 val directory=json.obj("directory")?:return null
+                val marker=json.obj("provenance")?.obj("authorial_revision")
+                val overlay=json.obj("authorial_directory")
+                if((marker==null)!=(overlay==null))return null
+                val revision=if(marker==null)null else {
+                    if(family !in setOf("catalog","genre","entities")||marker.txt("policy")!="aria-authorial-bank-v1"||
+                        marker.txt("base_root_sha256")?.let(HASH::matches)!=true||marker.txt("overlay_root_sha256")?.let(HASH::matches)!=true||
+                        marker.num("route_count")?.let{it>0}!=true)return null
+                    marker.txt("sha256")?.takeIf(HASH::matches)?:return null
+                }
                 AriaPagedCatalogReader(generation,assets,directory,source,authorized,schema=2,cursorGeneration="$generation:${pin.rootSha}",
                     editorialGenreV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1",
                     discogsFormatV1=family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1"&&json.obj("provenance")?.obj("genre_revision")?.txt("discogs_format_policy")=="discogs_native_explicit_v1",
                     homeHistoryWindow=if(family=="genre"&&json.obj("provenance")?.obj("genre_revision")?.txt("editorial_policy")=="aria_genre_editorial_v1")
                         ariaHomeHistoryWindow(json.obj("provenance")?.obj("genre_revision")?.obj("home_history"))else null,
-                    authorialRevision=json.obj("provenance")?.obj("authorial_revision")?.takeIf{
-                        family in setOf("catalog","genre","entities")&&it.txt("policy")=="aria-authorial-bank-v1"
-                    }?.txt("sha256")?.takeIf(HASH::matches))
+                    authorialRevision=revision,authorialDirectory=overlay)
                     .takeIf{authorized()}
             }catch(_:Exception){null}
         }

@@ -19,6 +19,14 @@ class AriaPagedCatalogReaderTest {
     private val route="genre:11111111-1111-1111-1111-111111111111:tracks"
     private val asset="catalog-pack-00000.bin"
     private fun hash(b:ByteArray)=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it.toInt() and 255)}
+    @Test fun authorialOverlayRoutesAreDisjointFromCanonicalRoutes(){
+        assertTrue(ariaAuthorialOverlayRoute("catalog/aria_editorial_playlists"))
+        assertTrue(ariaAuthorialOverlayRoute("genre/YWJj/aria_station_recipes"))
+        assertTrue(ariaAuthorialOverlayRoute("entity/aria_editorial_playlist/00000000-0000-0000-0000-000000000001/members"))
+        assertFalse(ariaAuthorialOverlayRoute("genre/YWJj/tracks"))
+        assertFalse(ariaAuthorialOverlayRoute("entity/musicbrainz_recording/00000000-0000-0000-0000-000000000001/members"))
+        assertFalse(ariaAuthorialOverlayRoute("lookup/aria_editorial_playlists"))
+    }
     @Test fun signedDirectoryCursorAndRevocation(){
         val bytes=ByteArrayOutputStream()
         fun putBlock(json:JsonObject):JsonObject{
@@ -81,6 +89,17 @@ class AriaPagedCatalogReaderTest {
         val pages=listOf(page(0,50),page(1,1))
         val node=putBlock(buildJsonObject{put("kind","index");put("tree","pages");put("generation",generation);put("children",JsonArray(pages))})
         val header=putBlock(buildJsonObject{put("kind","route");put("generation",generation);put("route",routeV2);put("rows",51);put("page_size",50);put("page_count",2);put("pages",buildJsonObject{put("first",0);put("last",1);put("ref",node)})})
+        val overlayRoute="genre/cHJvZ3Jlc3NpdmUgbWV0YWw/aria_editorial_playlists"
+        val overlayPage=putBlock(buildJsonObject{
+            put("kind","page");put("generation",generation);put("route",overlayRoute);put("page",0)
+            put("rows",JsonArray(listOf(buildJsonObject{
+                put("identity",buildJsonObject{put("namespace","aria_editorial_playlist");put("id","00000000-0000-0000-0000-000000000001")});put("title","Own playlist")
+            })))
+        })
+        val overlayHeader=putBlock(buildJsonObject{
+            put("kind","route");put("generation",generation);put("route",overlayRoute);put("rows",1);put("page_size",50);put("page_count",1)
+            put("pages",span(JsonPrimitive(0),overlayPage))
+        })
         val packed=bytes.toByteArray()
         val root=buildJsonObject{
             put("schema",2);put("scope","github_static_typed_catalog_candidate_not_production");put("generation",generation);put("page_size",50)
@@ -95,6 +114,7 @@ class AriaPagedCatalogReaderTest {
         val transport=AriaPagedRangeSource{_,offset,length,_->calls++;packed.copyOfRange(offset.toInt(),offset.toInt()+length)}
         val reader=AriaPagedCatalogReader.openV2(root,sig,pair.public,generation,"genre",pin,transport){allowed}!!
         assertFalse(reader.editorialGenreV1)
+        assertTrue(reader.page(overlayRoute)!!.rows.isEmpty())
         val marked=Json.parseToJsonElement(root.toString(Charsets.UTF_8)) as JsonObject
         val provenance=buildJsonObject{put("family","genre");put("genre_revision",buildJsonObject{put("editorial_policy","aria_genre_editorial_v1")})}
         val markedRoot=JsonObject(marked+("provenance" to provenance)).toString().toByteArray()
@@ -110,6 +130,26 @@ class AriaPagedCatalogReaderTest {
         val nativePin=pin.copy(root=AriaPagedAssetPin(1,nativeRoot.size.toLong()),rootSha=hash(nativeRoot),signature=AriaPagedAssetPin(2,nativeSig.size.toLong()))
         assertTrue(AriaPagedCatalogReader.openV2(nativeRoot,nativeSig,pair.public,generation,"genre",nativePin,transport){true}!!.discogsFormatV1)
         assertNull(AriaPagedCatalogReader.openV2(markedRoot,sig,pair.public,generation,"genre",markedPin,transport){true})
+        val revision="b".repeat(64)
+        val compositeProvenance=buildJsonObject{
+            put("family","genre")
+            put("authorial_revision",buildJsonObject{put("policy","aria-authorial-bank-v1");put("sha256",revision)
+                put("base_root_sha256","c".repeat(64));put("overlay_root_sha256","d".repeat(64));put("route_count",1)})
+        }
+        fun openComposite(obj:JsonObject):AriaPagedCatalogReader? {
+            val data=obj.toString().toByteArray()
+            val signed=Signature.getInstance("SHA256withECDSA").run{initSign(pair.private);update(data);sign()}
+            val p=pin.copy(root=AriaPagedAssetPin(1,data.size.toLong()),rootSha=hash(data),signature=AriaPagedAssetPin(2,signed.size.toLong()))
+            return AriaPagedCatalogReader.openV2(data,signed,pair.public,generation,"genre",p,transport){allowed}
+        }
+        val compositeMap=marked+("provenance" to compositeProvenance)
+        assertNull(openComposite(JsonObject(compositeMap)))
+        val composite=openComposite(JsonObject(compositeMap+("authorial_directory" to span(JsonPrimitive(overlayRoute),overlayHeader))))!!
+        assertEquals(revision,composite.authorialRevision)
+        assertTrue(composite.probeV2())
+        assertEquals("Own playlist",composite.page(overlayRoute)!!.rows.single()["title"]!!.jsonPrimitive.content)
+        assertEquals(51,composite.page(routeV2)!!.total)
+        assertNull(composite.page(routeV2,reader.page(routeV2)!!.next))
         assertTrue(reader.probeV2())
         val first=reader.page(routeV2)!!;assertEquals(50,first.rows.size);assertEquals(51,first.total)
         val second=reader.page(routeV2,first.next)!!;assertEquals(1,second.rows.size);assertNull(second.next)

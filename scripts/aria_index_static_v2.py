@@ -61,9 +61,10 @@ def write_route(writer,generation,route,rows,fanout=FANOUT):
     if not total:return None
     return writer.add(dict(kind="route",generation=generation,route=route,rows=total,page_size=PAGE,page_count=n,pages=tree.finish()))
 
-def build(output,generation,route_rows,metadata,pack_limit=PACK_LIMIT,fanout=FANOUT):
+def build(output,generation,route_rows,metadata,pack_limit=PACK_LIMIT,fanout=FANOUT,first_pack=0):
     require(type(generation)==str and GEN.fullmatch(generation) is not None,"invalid generation")
-    writer=PackWriter(output,limit=pack_limit);counts=collections.Counter()
+    require(type(first_pack)==int and 0<=first_pack<=99000,"pack numbering")
+    writer=PackWriter(output,limit=pack_limit);writer.num=first_pack;counts=collections.Counter()
     # Route headers are spooled to disk rather than retained for millions of artists/editions.
     with tempfile.TemporaryDirectory(dir=output.parent) as td:
         with sqlite3.connect(Path(td)/"routes.sqlite") as db:
