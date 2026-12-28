@@ -140,7 +140,7 @@ internal class AriaDirectReferenceReader(
                 if(song!=null&&song.id==key.id&&song.kind==AppleMusicWebKind.SONG&&
                     ariaSearchFold(song.title)==ariaSearchFold(row.title)&&
                     (song.artistId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(song.artistName.orEmpty())==ariaSearchFold(anchor.title))))
-                    detail.albumIds else emptyList()
+                    detail?.albumIds.orEmpty() else emptyList()
             }
             AriaReferenceCatalog.SPOTIFY->{
                 val id=runCatching{Key(Kind.TRACK,key.id)}.getOrNull()?:return emptyList()
