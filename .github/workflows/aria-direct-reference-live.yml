@@ -1,0 +1,43 @@
+name: Aria — direct reference discography observation
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceEvidence.kt','app/src/test/java/com/music/aria/AriaDirectReferenceEvidenceTest.kt','.github/workflows/aria-direct-reference-live.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_DIRECT_REFERENCE_LIVE: '1'
+      ARIA_DIRECT_REFERENCE_REPORT: ${{ github.workspace }}/direct-reference-observation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify direct official discography evidence
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaDirectReferenceEvidenceTest'
+      - name: Show measured direct proof counts
+        if: always()
+        run: |
+          if test -f direct-reference-observation/direct-reference.tsv; then
+            cat direct-reference-observation/direct-reference.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-reference-discography-observation
+          path: |
+            direct-reference-observation/
+            app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 7
