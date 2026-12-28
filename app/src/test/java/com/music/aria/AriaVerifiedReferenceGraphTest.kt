@@ -173,6 +173,24 @@ class AriaVerifiedReferenceGraphTest{
         val wrong=s.copy(editions=s.editions.map{e->e.copy(tracks=e.tracks.map{it.copy(durationMs=it.durationMs+5000)})})
         assertTrue(matchDirectReferenceArtists(listOf(a,wrong)).isEmpty())
     }
+    @Test fun completeDiscrepantEditionCanConfirmMatchingTracksOnly(){
+        fun target(a:DirectReferenceArtist,year:Int,wrong:Boolean,albumTitle:String="Target release"):DirectReferenceArtist{
+            val tracks=(1..8).map{p->DirectReferenceTrack(a.nativeId+"target"+p,
+                if(wrong&&p==8)"Other version"else "Target $p",180000L+p,p,setOf(a.nativeId))}
+            return a.copy(editions=a.editions+DirectReferenceEdition(a.catalog,a.nativeId+"target",a.nativeId,
+                albumTitle,year,true,setOf(a.nativeId),tracks))
+        }
+        val a=target(artist(AriaReferenceCatalog.AMS,"a"),1971,false)
+        val s=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982,true)
+        val pair=matchDirectReferenceArtists(listOf(a,s)).single()
+        assertEquals(7,pair.layoutOccurrences.single().tracks.size)
+        val graph=buildVerifiedReferenceGraph(listOf(pair))
+        assertNotNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"atarget1")))
+        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"atarget8")))
+        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.ALBUM,AriaReferenceCatalog.AMS,"atarget")))
+        val live=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982,false,"Target release (Live)")
+        assertTrue(matchDirectReferenceArtists(listOf(a,live)).single().layoutOccurrences.isEmpty())
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

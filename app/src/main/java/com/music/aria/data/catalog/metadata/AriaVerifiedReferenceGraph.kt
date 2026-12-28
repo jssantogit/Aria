@@ -88,7 +88,7 @@ internal fun buildVerifiedReferenceGraph(provenPairs:List<DirectReferenceArtistP
         if(byArtist[artist(pair.right)]!=group)continue
         // Partial source pages are never album confirmations; each
         // positively matched exact audio occurrence has its own proof.
-        for(partial in pair.partialAnchors){
+        for(partial in pair.partialAnchors+pair.layoutOccurrences){
             for(match in partial.tracks){
                 val a=match.left;val b=match.right
                 trackEdges+=ReferenceEdge(ReferenceNativeKey(AriaSearchType.TRACK,partial.left.catalog,a.nativeId),

@@ -34,6 +34,7 @@ internal data class DirectReferenceArtistPair(
     val editions:List<DirectReferenceEditionPair>,val partialAnchors:List<DirectReferencePartialEditionPair> = emptyList(),
     val codeRecordings:List<DirectReferenceTrackPair> = emptyList(),
     val artistContexts:List<DirectReferenceArtistContext> = emptyList(),
+    val layoutOccurrences:List<DirectReferencePartialEditionPair> = emptyList(),
 ){
     val identity:String get()="direct-artist:${left.catalog.name}:${left.nativeId}|${right.catalog.name}:${right.nativeId}"
     val claims:List<AriaReferenceClaim> get()=listOf(left,right).map{
@@ -197,6 +198,31 @@ private fun matchArtistContexts(a:DirectReferenceArtist,b:DirectReferenceArtist)
     }}
     return if(independent)candidates else emptyList()
 }
+/** After the artist has independent proof, a fully observed official
+ * album may have date/layout discrepancies. Confirm only matching audio
+ * at the SAME exact edition title and physical position with credit,
+ * duration and version intact. Strong contextual overlap is required;
+ * the discrepant edition itself is not merged, nor any conflicting slot.
+ * For different years require equal complete size and >=6 matches.
+ */
+private fun matchCompleteLayoutOccurrences(a:DirectReferenceArtist,b:DirectReferenceArtist,
+    exact:List<DirectReferenceEditionPair>):List<DirectReferencePartialEditionPair>{
+    val candidates=a.editions.filter{acceptedEdition(it,a)}.flatMap{x->
+        b.editions.filter{y->acceptedEdition(y,b)&&directReferenceEditionTitle(x.title)==directReferenceEditionTitle(y.title)&&
+            exact.none{it.left.nativeId==x.nativeId||it.right.nativeId==y.nativeId}}.mapNotNull{y->
+            val pairs=x.tracks.zip(y.tracks).mapNotNull{(l,r)->
+                if(l.position==r.position&&ariaSearchFold(l.title)==ariaSearchFold(r.title)&&
+                    abs(l.durationMs-r.durationMs)<=2_000L&&codesCompatible(l,r)&&(!l.contextualCredit||!r.contextualCredit))
+                    DirectReferenceTrackPair(l,r)else null
+            }
+            if(pairs.size<3||pairs.size*5<maxOf(x.tracks.size,y.tracks.size)*4||
+                x.year!=y.year&&(x.tracks.size!=y.tracks.size||pairs.size<6))null
+            else DirectReferencePartialEditionPair(x,y,pairs)
+        }
+    }
+    return candidates.filter{e->candidates.count{it.left.nativeId==e.left.nativeId}==1&&
+        candidates.count{it.right.nativeId==e.right.nativeId}==1}
+}
 internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):List<DirectReferenceArtistPair>{
     val candidates=artists.distinct().groupBy{it.catalog to it.nativeId}.values.mapNotNull{it.singleOrNull()}.sortedWith(compareBy({it.catalog.ordinal},{it.nativeId}))
     val matches=mutableListOf<DirectReferenceArtistPair>()
@@ -230,7 +256,8 @@ internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):Li
         val codes=matchCodeRecordings(a,b)
         val standard=exact.size+partial.size>=2&&songs.size>=3||codeArtistProof(a,b,codes)
         val contexts=if(standard)emptyList()else matchArtistContexts(a,b)
-        if(standard||contexts.isNotEmpty())matches+=DirectReferenceArtistPair(a,b,exact,partial,codes,contexts)
+        if(standard||contexts.isNotEmpty())matches+=DirectReferenceArtistPair(a,b,exact,partial,codes,contexts,
+            matchCompleteLayoutOccurrences(a,b,exact))
     }
     // Do not pick arbitrary homonyms or merge several native profiles from
     // the same catalog. Independent third-catalog pairs may coexist.
