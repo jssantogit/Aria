@@ -31,14 +31,7 @@ jobs:
         if: failure()
         run: |
           find "$HOME/.gradle/caches" -name 'nativeruntime-dist-compat-*.jar' -print | while read -r jar; do
-            entry=$(unzip -Z1 "$jar" | grep -m1 'linux/x86_64/.*so
-        if: always()
-        with:
-          name: aria-music-experience-preview
-          path: app/build/music-preview/*.png
-          if-no-files-found: error
-          retention-days: 14
- || true)
+            entry=$(unzip -Z1 "$jar" | grep -m1 'linux/x86_64/.*so$' || true)
             if test -n "$entry"; then
               unzip -p "$jar" "$entry" > "$RUNNER_TEMP/robo.so"
               ldd "$RUNNER_TEMP/robo.so" || true
