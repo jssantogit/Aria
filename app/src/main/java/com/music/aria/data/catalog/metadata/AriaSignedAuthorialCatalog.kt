@@ -130,6 +130,29 @@ internal class AriaSignedAuthorialCatalog(
         admittedArtists[artistId]=profile
         return profile
     }
+    /** Definition becomes a collection only after its exact authenticated
+     * member route is present and every member passes artist/period evidence. */
+    fun artistPlaylist(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):AriaSignedPlaylistDescriptor?{
+        if(!isCurrent()||admittedArtists[profile.artistId]!=profile)return null
+        val recipes=listOfNotNull(profile.panorama,profile.collaborations)+profile.years+profile.decades
+        if(recipe !in recipes)return null
+        val title=when(recipe.recipe){
+            "artist_panorama"->"Panorama: "+profile.title
+            "artist_collaborations"->"Colaborações: "+profile.title
+            "artist_year"->profile.title+" em "+recipe.bucket
+            "artist_decade"->profile.title+": anos "+recipe.bucket
+            else->return null
+        }
+        val route="entity/aria_editorial_playlist/${recipe.id}/members"
+        val page=entities.page(route)?:return null
+        if(page.total !in 6..minOf(recipe.eligibleRecordings,40)||page.rows.size!=page.total||page.next!=null)return null
+        val d=AriaSignedPlaylistDescriptor(recipe.id,recipe.recipe,recipe.scope,title,revision,page.total,generation,route)
+        if(!page.rows.withIndex().all{(i,row)->validMember(d,row,i)}||
+            page.rows.map{it.aObj("identity")?.aText("id")}.distinct().size!=page.total||!isCurrent())return null
+        val prior=admitted[d.id];if(prior!=null&&prior!=d)return null
+        admitted[d.id]=d
+        return d
+    }
     /** Direct seed lane is executable for self-sufficient artists. Related
      * pool eligibility is not yet a verified member route and is not played. */
     fun artistStationQueue(profile:AriaSignedArtistProfile):AriaStationQueue?{
@@ -195,6 +218,24 @@ internal class AriaSignedAuthorialCatalog(
             row.aInt("position")!=position||row.aText("origin")!="index"||
             row.aText("title").isNullOrBlank()||row.aText("credit").isNullOrBlank())return false
         val evidence=row.aText("evidence")?:return false
+        if(d.recipe.startsWith("artist_")){
+            val scope=Regex("entity/musicbrainz_artist/([0-9a-f-]{36})/artist_recordings(?::(year|decade):([0-9]{4}))?").matchEntire(d.scope)?:return false
+            val aid=scope.groupValues[1]
+            if(aUuid(aid)==null||row.aText("artist_id")!=aid||row.aText("recipe_id")!=d.id||
+                (row.aInt("credit_artist_count")?:0)<1)return false
+            val collab=d.recipe=="artist_collaborations"
+            if(collab){
+                if(evidence!="exact_small_credit_collaboration"||(row.aInt("credit_artist_count")?:0) !in 2..5)return false
+            }else if(evidence!="exact_direct_nonvideo_artist_credit")return false
+            val bucket=scope.groupValues[2]
+            if(d.recipe in setOf("artist_year","artist_decade")){
+                val year=row.aInt("original_year")?:return false
+                val n=scope.groupValues[3].toIntOrNull()?:return false
+                if(row.aText("year_evidence")!="earliest_known_ordinary_group_year"||year !in 1900..2026)return false
+                return if(d.recipe=="artist_year")bucket=="year"&&year==n else bucket=="decade"&&year/10*10==n
+            }
+            return bucket.isEmpty()&&d.recipe in setOf("artist_panorama","artist_collaborations")
+        }
         val membership=evidence in directEvidence||evidence.startsWith("inferred_from_")
         if(d.recipe=="genre_discovery")return evidence in contextEvidence
         val global=d.recipe in setOf("global_year","global_decade")

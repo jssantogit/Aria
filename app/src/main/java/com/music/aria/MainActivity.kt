@@ -1321,6 +1321,7 @@ private fun AriaApp(
     val detailStack by viewModel.detailStack.collectAsStateWithLifecycle()
     val releaseLibrary by viewModel.releaseLibrary.collectAsStateWithLifecycle()
     val detail = detailStack.lastOrNull()
+    val artistAuthorial=com.music.aria.ui.rememberAriaArtistAuthorial(detail?.browseId,selectedTab)
     // Provider-owned album overlays retain the tab from which their card was
     // tapped. Only source/data changes; the user never "teleports" from
     // Home or Explore into the Search tab to view the same native album.
@@ -5454,7 +5455,7 @@ private fun AriaApp(
                             )
                         }
                         DetailScreen(
-                            page = staticEntity.augment(page),
+                            page = artistAuthorial.augment(staticEntity.augment(page)),
                             appleGroupCardPromotions =
                                 if (page.browseId.startsWith("catalog:ARTIST:"))
                                     canonicalGroupCardApplePromotions else emptyMap(),
@@ -5479,7 +5480,11 @@ private fun AriaApp(
                             },
                             onSectionItemClick = { item ->
                                 item.browseId?.let { id ->
-                                    if (id.startsWith("catalog:")) {
+                                    if(id.startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
+                                        artistAuthorial.open(item)?.takeIf{it.current()}?.let{handle->
+                                            detailActiveShelf=null;authorialOpened=selectedTab to handle
+                                        }
+                                    } else if (id.startsWith("catalog:")) {
                                         val indexRelease=staticEntity.selectedRelease(id)
                                         if(indexRelease!=null)viewModel.openCanonicalNativeDetail(indexRelease)
                                         else viewModel.openCanonicalNativeShelfItem(id)
@@ -5529,8 +5534,12 @@ private fun AriaApp(
                             songSort = songSort,
                             folder = folder,
                             canonicalTracks = canonicalTracksForPage,
-                            onArtistReleaseLoadMore = if(staticEntity.canContinueShelf(detailActiveShelf,page)&&!staticEntity.loading("artist_release_groups")) ({ staticEntity.nextReleaseShelf(detailActiveShelf,page) }) else null,
-                            artistShelfCanContinue = { shelf -> staticEntity.canContinueShelf(shelf,page) },
+                            onArtistReleaseLoadMore = when{
+                                artistAuthorial.canContinue(detailActiveShelf)&&!artistAuthorial.loading->({artistAuthorial.next(detailActiveShelf)})
+                                staticEntity.canContinueShelf(detailActiveShelf,page)&&!staticEntity.loading("artist_release_groups")->({staticEntity.nextReleaseShelf(detailActiveShelf,page)})
+                                else->null
+                            },
+                            artistShelfCanContinue = { shelf -> artistAuthorial.canContinue(shelf)||staticEntity.canContinueShelf(shelf,page) },
                             footerContent = { palette ->
                                 ariaStaticEntityFooter(staticEntity,canonicalTracksForPage.isNotEmpty(),palette,
                                     onOpen = { row -> if(row.kind==CanonicalSearchKind.RECORDING)playCanonicalRecording(row) else viewModel.openCanonicalNativeDetail(row) },

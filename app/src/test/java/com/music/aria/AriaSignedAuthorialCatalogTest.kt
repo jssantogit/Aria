@@ -140,11 +140,27 @@ class AriaSignedAuthorialCatalogTest{
             member(n).forEach{(k,v)->put(k,v)}
             put("evidence",if(n==4)"official_tagged_release_context" else "direct_recording_credit_nonvideo")
         }}
+        val yearScope=artistScope+":year:2020"
+        val yearId=ariaSignedCollectionId("aria_editorial_playlist","artist_year",yearScope)
+        val yearRoute="entity/aria_editorial_playlist/$yearId/members"
+        val decadeId=ariaSignedCollectionId("aria_editorial_playlist","artist_decade",artistScope+":decade:2020")
+        fun yearRows(id:String,year:Int)=(0..19).map{n->buildJsonObject{
+            member(n).forEach{(k,v)->put(k,v)}
+            put("evidence","exact_direct_nonvideo_artist_credit");put("artist_id",aid);put("recipe_id",id)
+            put("credit_artist_count",1);put("original_year",year);put("year_evidence","earliest_known_ordinary_group_year")
+        }}
         val source=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
-            Pages("entities",mapOf(profileRoute to listOf(profile),artistScope to direct))){allowed}
+            Pages("entities",mapOf(profileRoute to listOf(profile),artistScope to direct,
+                yearRoute to yearRows(yearId,2020),"entity/aria_editorial_playlist/$decadeId/members" to yearRows(decadeId,2019)))){allowed}
         val parsed=source.artistProfile(aid)!!
         assertEquals(44,parsed.recordings);assertEquals(8,parsed.discovery!!.eligibleRecordings)
         assertEquals(2020,parsed.years.single().bucket)
+        val y=source.artistPlaylist(parsed,parsed.years.single())!!
+        assertEquals(20,y.memberCount);assertEquals(20,source.members(y)!!.members.size)
+        assertNotNull(AriaSignedPlaylistPresentation(source,y).handle{allowed})
+        assertNull(source.artistPlaylist(parsed,parsed.decades.single()))
+        assertNull(source.artistPlaylist(parsed,parsed.discovery!!))
+        assertNull(source.artistPlaylist(parsed.copy(title="Foreign"),parsed.years.single()))
         assertNull(source.artistProfile(UUID(1,2).toString()))
         assertNull(source.artistStationQueue(parsed.copy(title="Foreign")))
         val q=source.artistStationQueue(parsed)!!
