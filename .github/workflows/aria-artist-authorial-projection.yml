@@ -1,0 +1,50 @@
+name: Aria — full artist and global authorial coverage
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_artist_authorial_projection.py','.github/workflows/aria-artist-authorial-projection.yml','scripts/test_aria_artist_authorial_projection.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify exact artist credits, eligibility and date buckets
+        env:
+          PYTHONPATH: scripts:index-ref/scripts
+        run: python3 -u scripts/test_aria_artist_authorial_projection.py
+  project:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Project full artist eligibility and real global year/decade collections
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_artist_authorial_projection.py --reference index-ref/scripts --output "$RUNNER_TEMP/aria-artist-authorial"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-artist-authorial-full-unsigned
+          path: ${{ runner.temp }}/aria-artist-authorial/
+          if-no-files-found: error
+          retention-days: 14
