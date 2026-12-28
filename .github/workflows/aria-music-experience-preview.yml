@@ -1,0 +1,36 @@
+name: Aria — Experiência musical (visual Android)
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths:
+      - 'app/src/**/MusicExperiencePreview*.kt'
+      - '.github/workflows/aria-music-experience-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render Compose screens and exercise shortcuts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest
+          test "$(find app/build/music-preview -name '*.png' | wc -l)" -ge 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-music-experience-preview
+          path: app/build/music-preview/*.png
+          if-no-files-found: error
+          retention-days: 14

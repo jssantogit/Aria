@@ -440,6 +440,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    add("testDebugImplementation", "org.robolectric:robolectric:4.16.1")
     // Exercise the concrete XmlPull provider used by the JVM probe for release XML proof.
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
