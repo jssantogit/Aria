@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
@@ -30,6 +32,22 @@ internal enum class MusicPanel(val title: String, val glyph: ImageVector) {
     STATS("Estatísticas", Icons.Rounded.BarChart),
     LIBRARY("Biblioteca e reprodução", Icons.Rounded.Headphones),
     ADVANCED("Ajustes avançados", Icons.Rounded.Tune)
+}
+
+// Use the active Aria surface, including when the app overrides the system theme.
+@Composable
+private fun MusicPanel.iconColor(): Color {
+    val dark=MaterialTheme.colorScheme.background.luminance()<0.5f
+    return when(this) {
+        MusicPanel.ROOT -> appleMusicKeyColor()
+        MusicPanel.CATALOG -> if(dark) Color(0xFF64B5FF) else Color(0xFF0064BC)
+        MusicPanel.ART -> if(dark) Color(0xFFC2A0FF) else Color(0xFF7743B7)
+        MusicPanel.RADIO -> if(dark) Color(0xFFFF757D) else Color(0xFFC42F47)
+        MusicPanel.LYRICS -> if(dark) Color(0xFF55D6C8) else Color(0xFF00766D)
+        MusicPanel.STATS -> if(dark) Color(0xFF80D873) else Color(0xFF317525)
+        MusicPanel.LIBRARY -> if(dark) Color(0xFFFF96C7) else Color(0xFFB82D73)
+        MusicPanel.ADVANCED -> if(dark) Color(0xFFB4BDCC) else Color(0xFF596474)
+    }
 }
 
 private enum class Choice(val label:String) {
@@ -56,7 +74,11 @@ private fun Option(choice:Choice, checked:Boolean, change:(Choice)->Unit,
             { Text(if(checked) "Melhor fonte para cada função" else "Prioridades personalizadas",
                 style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onBackground.copy(alpha=0.76f)) }
         } else null,
-        iconTint=appleMusicKeyColor(), onClick={change(choice)},
+        iconTint=when(choice) {
+            Choice.STATIONS -> MusicPanel.RADIO.iconColor()
+            Choice.DISCOVERY -> MusicPanel.CATALOG.iconColor()
+            else -> appleMusicKeyColor()
+        }, onClick={change(choice)},
         modifier=Modifier.padding(start=if(nested) TEXT_INSET-ROW_INSET else 0.dp).testTag(tag).semantics {
             role=Role.Switch
             toggleableState=ToggleableState(checked)
@@ -130,7 +152,7 @@ internal fun MusicExperiencePreview(initial:MusicPanel=MusicPanel.ROOT, exit:()-
                     }
                     @Composable fun destination(p:MusicPanel) {
                         val expand=p==MusicPanel.ART || p==MusicPanel.RADIO
-                        SettingsRow(title=p.title,icon=p.glyph,iconTint=appleMusicKeyColor(),
+                        SettingsRow(title=p.title,icon=p.glyph,iconTint=p.iconColor(),
                             modifier=Modifier.testTag("open-"+p.name).semantics {
                                 if(expand) stateDescription=if(page==p) "Expandido" else "Recolhido"
                             },
