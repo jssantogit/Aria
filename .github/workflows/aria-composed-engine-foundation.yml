@@ -7,6 +7,10 @@ on:
       - 'shared/src/**'
       - 'sharedUi/src/**'
       - '.github/workflows/aria-composed-engine-foundation.yml'
+# Superseded revisions need not consume a second runner for the same contract.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
