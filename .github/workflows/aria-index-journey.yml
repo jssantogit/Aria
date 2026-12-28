@@ -77,6 +77,27 @@ jobs:
       - name: Summarize cold search spans
         shell: bash
         run: python3 scripts/aria_search_timing.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare the same 16 cold searches with run 52366912043
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, statistics
+          def read(name):
+              with open("journey/"+name+".tsv",encoding="utf8") as f:
+                  return list(csv.DictReader(f,delimiter="\t"))
+          cases=read("journey")
+          events=read("search-timing")
+          albums=[x for x in events if x["stage"]=="detail" and x["operation"]=="album"]
+          print("First album pages",len(albums),"baseline 543, delta",len(albums)-543)
+          for field,baseline in [("first_ms",5400),("settled_ms",12869.5)]:
+              values=[int(r[field]) for r in cases if int(r[field])>=0]
+              print(field,"p50 delta (ms)",statistics.median(values)-baseline)
+          print("Deferred",sum(e["stage"]=="deferred" for e in events))
+          assert len(cases)==16 and len(albums)>0
+          assert sum(int(r["visible"])>=20 for r in cases)>=15, "first page coverage"
+          assert sum(int(r["tracks"])>0 for r in cases)>=15, "album paths"
+          assert sum(r["bound"]=="true" for r in cases)>=9, "Index coverage"
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -206,6 +206,36 @@ class AriaContributionUiSessionTest {
         gate.replace(policy(setOf(y)))
         assertNull(index.read("Artist",gate))
     }
+    @Test fun expandDeferredProofBeforeConsumingNativeCursor()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val calls=mutableMapOf<ProviderKey,Int>()
+        val windows=mutableListOf<Boolean>()
+        val base=evidenceFactory(gate)
+        val source=object:AriaReferenceSearchEvidence by base {
+            override suspend fun verifyWindow(query:String,rows:List<CatalogSearchItem>,
+                pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,firstMixedPage:Boolean,
+                onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof{
+                windows+=firstMixedPage
+                val proof=base.verify(query,rows)
+                return object:AriaReferenceSearchProof by proof {
+                    override fun deferredEditions()=firstMixedPage
+                }
+            }
+        }
+        val ui=AriaContributionUiSession(this,{gate},{listOf(adapter(y,calls),adapter(s,calls))},
+            evidenceFactory={source})
+        ui.start("Artist",CatalogSearchKind.entries.toSet());advanceUntilIdle()
+        val initial=calls.toMap()
+        val prefix=ui.visibleVerifiedRows().map{it.identity}
+        assertTrue(prefix.isNotEmpty())
+        ui.more();advanceUntilIdle()
+        assertEquals(listOf(true,false),windows)
+        assertEquals(initial,calls)
+        assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.identity})
+        ui.more();advanceUntilIdle()
+        assertEquals(initial.values.sum()+1,calls.values.sum())
+        ui.clear()
+    }
     @Test fun committedResultsCollapseVerifiedIdentitiesAndRevocationRemovesUnconfirmed()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

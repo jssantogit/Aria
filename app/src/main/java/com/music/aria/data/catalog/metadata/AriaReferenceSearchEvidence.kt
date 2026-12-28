@@ -44,10 +44,14 @@ internal fun searchTraceSource(provider:ProviderKey)=when(provider){
  * lose a source after loading; the public projection must re-evaluate it. */
 internal fun interface AriaReferenceSearchProof{
     fun currentPairs():List<DirectReferenceArtistPair>
+    fun deferredEditions():Boolean=false
     fun currentOfficialEditions():List<AriaVerifiedOfficialSourceEdition> = emptyList()
     fun currentRows():List<CatalogSearchItem> = emptyList()
 }
 internal fun interface AriaReferenceSearchEvidence{
+    suspend fun verifyWindow(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
+        firstMixedPage:Boolean,onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof=
+        verify(query,rows,pagePreferred,onPartial)
     suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof
     suspend fun verify(query:String,rows:List<CatalogSearchItem>,
         pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows)
@@ -162,6 +166,10 @@ internal class DirectAriaReferenceSearchEvidence(
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof=verify(query,rows,emptySet())
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows,pagePreferred){}
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
+        onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof=
+        verifyWindow(query,rows,pagePreferred,false,onPartial)
+    override suspend fun verifyWindow(query:String,rows:List<CatalogSearchItem>,
+        pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,firstMixedPage:Boolean,
         onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
         suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
@@ -201,8 +209,21 @@ internal class DirectAriaReferenceSearchEvidence(
         val requested=nativeSeeds+kotlin.coroutines.coroutineContext[AriaSearchTrace].timedSearch("index","-","seeds"){
             index?.seeds(query,nativeSeeds).orEmpty()
         }
+        var deferred=false
+        val ready:((AriaDirectReferenceReader.Resolution)->Boolean)?=if(!firstMixedPage) null else { batch ->
+            val graph=buildVerifiedReferenceGraph(batch.currentPairs())
+            val artist=graph.groups.singleOrNull{it.type==AriaSearchType.ARTIST && !it.singleOfficial}
+            // Require every active source to corroborate this artist. Count only
+            // rows surviving the actual mixed-results projection, never raw tracks.
+            deferred=artist!=null && currentGate()===gate && batch.anchors.all{anchor->
+                artist.keys.any{it.catalog==anchor.seed.catalog && it.id==anchor.seed.nativeId}
+            } && verifiedReferenceSearchRows(query,candidates+batch.currentRows(),graph,
+                topResults=true,committedPrefix=emptyList(),allowAlternateArtwork={false})
+                .count{gate.open(ProviderCapability.CATALOG_SEARCH,it.row.identity.provider)!=null}>=20
+            deferred
+        }
         var resolution=reader.resolve(requested,query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints,
-            onPartial={early->
+            stopAfter=ready,onPartial={early->
                 if(currentGate()===gate)onPartial(object:AriaReferenceSearchProof{
                     override fun currentPairs()=early.currentPairs()
                     override fun currentRows()=early.currentRows().map{row->
@@ -211,6 +232,10 @@ internal class DirectAriaReferenceSearchEvidence(
                     }
                 })
             })
+        if(deferred){
+            val at=System.nanoTime()
+            kotlin.coroutines.coroutineContext[AriaSearchTrace]?.record("deferred","-","album",null,at,at,"returned")
+        }
         var graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         // Work search can return different official editions on different
         // catalogs. For an already-proved artist, follow the actual
@@ -223,7 +248,7 @@ internal class DirectAriaReferenceSearchEvidence(
         // matching titles together, then require the usual detail proofs.
         val literalGroup=graph.groups.singleOrNull{g->g.type==AriaSearchType.ARTIST&&
             g.titles.isNotEmpty()&&g.titles.values.all{directReferenceArtistTitle(it)==directReferenceArtistTitle(query)}}
-        if(literalGroup!=null&&hints.isEmpty()&&graph.groups.count{it.type==AriaSearchType.ALBUM&&literalGroup.identity in it.artists}<4){
+        if(!deferred&&literalGroup!=null&&hints.isEmpty()&&graph.groups.count{it.type==AriaSearchType.ALBUM&&literalGroup.identity in it.artists}<4){
             val albums=rows.filter{row->
                 val key=referenceSearchKey(row)
                 key?.type==AriaSearchType.ALBUM&&graph.find(key)==null&&
@@ -309,6 +334,7 @@ internal class DirectAriaReferenceSearchEvidence(
             }
         }
         return object:AriaReferenceSearchProof{
+            override fun deferredEditions()=deferred
             override fun currentPairs()=resolution.currentPairs()
             override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
             override fun currentRows():List<CatalogSearchItem>{

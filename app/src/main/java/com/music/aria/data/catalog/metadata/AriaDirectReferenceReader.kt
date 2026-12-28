@@ -403,7 +403,8 @@ internal class AriaDirectReferenceReader(
      * and eight common edition names; never fetch a whole artist catalog. */
     suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet(),
         candidateRows:List<CatalogSearchItem> = emptyList(),
-        compoundHints:List<ReferenceCompoundHint> = emptyList(),onPartial:((Resolution)->Unit)?=null):Resolution{
+        compoundHints:List<ReferenceCompoundHint> = emptyList(),
+        stopAfter:((Resolution)->Boolean)?=null,onPartial:((Resolution)->Unit)?=null):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{directReferenceArtistTitle(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
@@ -439,22 +440,32 @@ internal class AriaDirectReferenceReader(
             // Every early row already passes the same independent full
             // proof; the complete round can add or revoke it. Reuse reads
             // in this round instead of fetching the initial editions twice.
-            val early=if(onPartial!=null&&preferred.isEmpty()&&compoundHints.isEmpty()&&
-                directReferenceArtistTitle(group.first().title)==directReferenceArtistTitle(query)&&
-                group.groupBy{it.catalog}.values.all{it.map{seed->seed.nativeId}.distinct().size==1}&&
+            val early=mutableMapOf<Seed,MutableMap<EditionRef,EditionRead>>()
+            if(onPartial!=null && preferred.isEmpty() && literalArtist &&
                 anchors.map{it.seed.catalog}.distinct().size>=2){
-                coroutineScope{anchors.map{anchor->async{
-                    anchor.seed to sharedRefs(anchor).take(4).associateWith{edition(anchor,it)}
-                }}.awaitAll().toMap()}
-            }else emptyMap()
-            if(early.isNotEmpty()){
-                val active=anchors.filter{it.current()}
-                val facts=active.map{a->DirectReferenceArtist(a.seed.catalog,a.seed.nativeId,a.title,
-                    early[a.seed].orEmpty().values.mapNotNull{it.edition})}
-                val pairs=matchDirectReferenceArtists(facts)
-                if(pairs.isNotEmpty()){
+                val refs=anchors.associate{it.seed to sharedRefs(it)}
+                val canDefer=stopAfter!=null && evidence.isEmpty() &&
+                    anchors.size==group.distinctBy{it.catalog}.size &&
+                    candidateRows.none{it.identity.kind!=CatalogSearchKind.ARTIST &&
+                        ariaSearchFold(it.title)==ariaSearchFold(query)}
+                for(limit in if(canDefer) listOf(2,4) else listOf(4)){
+                    val batches=coroutineScope{anchors.map{anchor->async{
+                        val prior=early[anchor.seed].orEmpty()
+                        anchor.seed to refs.getValue(anchor.seed).take(limit)
+                            .filterNot{it in prior}.associateWith{edition(anchor,it)}
+                    }}.awaitAll()}
+                    if(batches.all{it.second.isEmpty()})break
+                    for((seed,batch) in batches)early.getOrPut(seed){linkedMapOf()}.putAll(batch)
+                    val active=anchors.filter{it.current()}
+                    val facts=active.map{a->DirectReferenceArtist(a.seed.catalog,a.seed.nativeId,a.title,
+                        early[a.seed].orEmpty().values.mapNotNull{it.edition})}
+                    val pairs=matchDirectReferenceArtists(facts)
+                    if(pairs.isEmpty())continue
                     val rows=active.flatMap{a->(listOfNotNull(a.artistRow)+early[a.seed].orEmpty().values.flatMap{it.rows}).map{a to it}}
-                    onPartial?.invoke(Resolution(pairs,active,rows,facts))
+                    val batch=Resolution(pairs,active,rows,facts)
+                    onPartial(batch)
+                    if(canDefer && active.size==anchors.size && refs.values.any{it.size>limit} &&
+                        stopAfter?.invoke(batch)==true)return batch
                 }
             }
             var observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{

@@ -145,6 +145,7 @@ internal class AriaContributionUiSession(
         val artwork:List<ProviderRequestTicket?>,val rows:List<CatalogSearchItem>)
     private var projectionMemo:ProjectionMemo?=null
     private var proofJob:Job?=null
+    private var deferredEditions=false
     private var proofPending=false
     private var initialArtistProofAttempted=false
     private var proofEpoch=0L
@@ -290,7 +291,7 @@ internal class AriaContributionUiSession(
         }
         val rows=verifiedRows(graph)
         _search.value=_search.value.copy(rows=rows,
-            hasMore=rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
+            hasMore=deferredEditions||rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
             loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
     }
     private fun scheduleProof(){
@@ -326,9 +327,10 @@ internal class AriaContributionUiSession(
             return
         }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
+        val firstMixedPage=kinds==CatalogSearchKind.entries.toSet() && _search.value.visibleLimit==20 && page.isEmpty()
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verify(query,raw,page){partial->
+            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verifyWindow(query,raw,page,firstMixedPage){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
@@ -340,6 +342,8 @@ internal class AriaContributionUiSession(
             }else{
                 // A failed final read cannot promote provisional or partial facts.
                 val settled=proof
+                deferredEditions=settled?.deferredEditions()==true
+                if(deferredEditions && kinds!=CatalogSearchKind.entries.toSet())lastProofInput=null
                 partialProof=null;memoProof=null
                 queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
@@ -352,7 +356,7 @@ internal class AriaContributionUiSession(
     }
     private fun resetProof(){
         diskJob?.cancel();diskJob=null;indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
-        proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
+        proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;deferredEditions=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
         generation++;jobs.values.forEach{it.cancel()};jobs.clear();lanes.clear();items.clear();resetProof()
@@ -397,6 +401,8 @@ internal class AriaContributionUiSession(
             clear();owner=current;kinds=requested
             _search.value=SearchView(query=text)
         }else if(requested!=kinds){
+            if(deferredEditions)lastProofInput=null
+            deferredEditions=false
             kinds=requested;_search.value=_search.value.copy(rows=emptyList(),visibleLimit=20)
         }
         purgeDetails()
@@ -408,7 +414,7 @@ internal class AriaContributionUiSession(
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
-            diskJob?.cancel();proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
+            diskJob?.cancel();proofEpoch++;proofJob?.cancel();proofPending=false;deferredEditions=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
             queryMemo.clear()
         }
         if(newQuery){
@@ -459,7 +465,17 @@ internal class AriaContributionUiSession(
     fun more(){
         val s=_search.value
         if(s.loading)return
-        if(s.rows.size>s.visibleLimit){_search.value=s.copy(visibleLimit=s.visibleLimit+20);publish();return}
+        if(s.rows.size>s.visibleLimit&&(!deferredEditions||s.rows.size>=s.visibleLimit+20)){_search.value=s.copy(visibleLimit=s.visibleLimit+20);publish();return}
+        // Finish the original verified window before requesting a new native
+        // cursor. Existing successful edition reads remain in the reader cache.
+        if(deferredEditions){
+            deferredEditions=false
+            lastProofInput=null
+            _search.value=s.copy(visibleLimit=s.visibleLimit+20)
+            scheduleProof()
+            publish()
+            return
+        }
         val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
         if(pending.isEmpty())return
         _search.value=s.copy(visibleLimit=s.visibleLimit+20)
