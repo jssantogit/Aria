@@ -127,7 +127,7 @@ internal class DirectAriaReferenceSearchEvidence(
         return object:AriaReferenceSearchProof{
             override fun currentPairs()=resolution.currentPairs()
             override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
-            override fun currentRows()=extra.filter{it.first.isCurrent()&&currentGate()===gate}.map{it.second}.distinctBy{it.identity}
+            override fun currentRows()=(extra.filter{it.first.isCurrent()&&currentGate()===gate}.map{it.second}+resolution.currentRows()).distinctBy{it.identity}
         }
     }
 }

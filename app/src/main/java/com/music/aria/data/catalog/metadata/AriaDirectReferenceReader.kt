@@ -31,7 +31,8 @@ internal class AriaDirectReferenceReader(
     )
     internal enum class Failure { UNAVAILABLE, MISSING_HEADER, MISSING_TRACKLIST, STALE }
     internal data class EditionRead(val edition:DirectReferenceEdition?=null,val failure:Failure?=null,
-        val explicitAudioRows:Int=0,val durationRows:Int=0,val exactCredit:Boolean=false,val reasons:Set<String> = emptySet())
+        val explicitAudioRows:Int=0,val durationRows:Int=0,val exactCredit:Boolean=false,val reasons:Set<String> = emptySet(),
+        val rows:List<CatalogSearchItem> = emptyList())
     private data class Memo<T>(val value:T,val at:Long)
     private val artistCache=LinkedHashMap<Seed,Memo<Anchor>>(64,.75f,true)
     private val editionCache=LinkedHashMap<Pair<Seed,EditionRef>,Memo<Pair<Anchor,EditionRead>>>(128,.75f,true)
@@ -138,6 +139,12 @@ internal class AriaDirectReferenceReader(
         if(result.edition!=null)remember(editionCache,cacheKey,anchor to result,256)
         return result
     }
+    private fun nativeRow(anchor:Anchor,kind:CatalogSearchKind,id:String,title:String,credit:String?,
+        art:String?,artistId:String?,albumId:String?=null,date:String?=null,duration:Long?=null,
+        isrc:String?=null,position:Int?=null)=CatalogSearchItem(
+        CatalogNativeIdentity(provider(anchor.seed.catalog),kind,id,if(anchor.seed.catalog==AriaReferenceCatalog.SPOTIFY)null else "br"),
+        title,credit,artworkUrl=art,sourcePosition=position,artistNativeId=artistId,albumNativeId=albumId,
+        releaseDate=date,durationMs=duration,recordingIsrc=isrc)
     private suspend fun appleEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         val id=anchor.seed.nativeId;val title=anchor.title
         val result=bounded{apple.album(ref.id,"br")}
@@ -157,9 +164,15 @@ internal class AriaDirectReferenceReader(
         }
         val year=album.releaseDate?.take(4)?.toIntOrNull()
         val exactContext=album.kind==AppleMusicWebKind.ALBUM&&album.isCompilation!=true&&id in credits&&year!=null
+        val display=if(!exactContext)emptyList() else listOf(nativeRow(anchor,CatalogSearchKind.ALBUM,album.id,album.title,
+            album.artistName?:title.takeIf{credits==setOf(id)},album.artworkUrl,id.takeIf{credits==setOf(id)},date=album.releaseDate))+
+            response.tracks.zip(tracks).filter{(_,proof)->proof.explicitAudio&&id in proof.artistNativeIds}.map{(t,proof)->
+                nativeRow(anchor,CatalogSearchKind.TRACK,t.id,t.title,t.artistName?:title.takeIf{proof.artistNativeIds==setOf(id)},
+                    t.artworkUrl?:album.artworkUrl,id.takeIf{proof.artistNativeIds==setOf(id)},album.id,album.releaseDate,t.durationMillis,t.isrc,proof.position)
+            }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,year,
             official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks,exactContext),
-            explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits)
+            explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits,rows=display)
     }
     private suspend fun ytEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         val result=bounded{youtube.album(ref.id)}
@@ -220,9 +233,16 @@ internal class AriaDirectReferenceReader(
         if(tracks.any{id !in it.artistNativeIds})reasons+="track_credit"
         if(tracks.any{it.durationMs<=0})reasons+="duration"
         if(tracks.map{it.position}!=(1..tracks.size).toList())reasons+="position"
+        val display=if(!exactContext)emptyList() else listOf(nativeRow(anchor,CatalogSearchKind.ALBUM,response.id,response.title,
+            response.artists.joinToString(", "){it.name},response.artworkUrl,id.takeIf{credits==setOf(id)},date=year?.toString()))+
+            response.tracks.zip(tracks).filter{(_,proof)->proof.explicitAudio&&id in proof.artistNativeIds}.map{(t,proof)->
+                nativeRow(anchor,CatalogSearchKind.TRACK,t.id,t.title,t.artists.joinToString(", "){it.name}.takeIf{it.isNotBlank()}
+                    ?:anchor.title.takeIf{proof.artistNativeIds==setOf(id)},t.artworkUrl?:response.artworkUrl,
+                    id.takeIf{proof.artistNativeIds==setOf(id)},response.id,year?.toString(),t.durationMs,position=proof.position)
+            }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,response.id,id,response.title,year,official,credits,tracks,exactContext),
             explicitAudioRows=response.tracks.count{YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)},
-            durationRows=response.tracks.count{it.durationMs!=null},exactCredit=id in credits,reasons=reasons)
+            durationRows=response.tracks.count{it.durationMs!=null},exactCredit=id in credits,reasons=reasons,rows=display)
     }
     private suspend fun spotifyEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         val key=runCatching{Key(Kind.ALBUM,ref.id)}.getOrNull()?:return EditionRead(failure=Failure.UNAVAILABLE)
@@ -255,11 +275,19 @@ internal class AriaDirectReferenceReader(
             val ids=t.artistNativeId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
             DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,ids,contextual,t.key.kind==Kind.TRACK,recordingIsrc=t.recordingIsrc)
         }
+        val display=if(!exactContext)emptyList() else listOf(nativeRow(anchor,CatalogSearchKind.ALBUM,album.key.id,album.title,
+            album.credit?:anchor.title.takeIf{credits==setOf(id)},album.image,id.takeIf{credits==setOf(id)},date=album.date))+
+            members.zip(tracks).filter{(_,proof)->proof.explicitAudio&&id in proof.artistNativeIds}.map{(t,proof)->
+                nativeRow(anchor,CatalogSearchKind.TRACK,t.key.id,t.title,t.credit?:anchor.title.takeIf{proof.artistNativeIds==setOf(id)},
+                    t.image?:album.image,id.takeIf{proof.artistNativeIds==setOf(id)},album.key.id,album.date,t.durationMs,t.recordingIsrc,proof.position)
+            }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.key.id,id,album.title,year,
             complete&&members.all{it.key.kind==Kind.TRACK},credits,tracks,exactContext),explicitAudioRows=members.size,
-            durationRows=members.count{it.durationMs!=null},exactCredit=id in credits)
+            durationRows=members.count{it.durationMs!=null},exactCredit=id in credits,rows=display)
     }
-    internal data class Resolution(val pairs:List<DirectReferenceArtistPair>,val anchors:List<Anchor>){
+    internal data class Resolution(val pairs:List<DirectReferenceArtistPair>,val anchors:List<Anchor>,
+        private val rows:List<Pair<Anchor,CatalogSearchItem>> = emptyList()){
+        fun currentRows()=rows.filter{it.first.current()}.map{it.second}.distinctBy{it.identity}
         fun currentPairs():List<DirectReferenceArtistPair>{
             val active=anchors.filter{it.current()}.map{it.seed.catalog to it.seed.nativeId}.toSet()
             return pairs.filter{(it.left.catalog to it.left.nativeId) in active&&(it.right.catalog to it.right.nativeId) in active}
@@ -276,6 +304,7 @@ internal class AriaDirectReferenceReader(
             .sortedWith(compareByDescending<List<Seed>>{ariaSearchFold(it.first().title)==ariaSearchFold(query)}
                 .thenByDescending{it.map{seed->seed.catalog}.distinct().size}).take(2)
         val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
+        val display=mutableListOf<Pair<Anchor,CatalogSearchItem>>()
         for(group in groups){
             // Different providers can progress independently. Keep each
             // provider sequential under its existing transport policy.
@@ -289,9 +318,10 @@ internal class AriaDirectReferenceReader(
                 .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)}.take(8).toSet()
             val observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
                 source.mapNotNull{anchor->
-                    val editions=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
+                    val reads=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
                         .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
-                        .mapNotNull{edition(anchor,it).edition}.toMutableList()
+                        .map{edition(anchor,it)}.toMutableList()
+                    val editions=reads.mapNotNull{it.edition}.toMutableList()
                     // A requested exact track/album can be absent from the
                     // artist's first discography shelf. Its native owning
                     // album is a targeted extra read, not proof by title.
@@ -302,12 +332,16 @@ internal class AriaDirectReferenceReader(
                             editions.none{it.nativeId==id}&&
                             (row.artistNativeId==anchor.seed.nativeId||anchor.refs.any{it.id==id})
                     }.distinctBy{row->row.albumNativeId?:row.identity.nativeId}.take(2)
-                    for(row in targeted)candidateEdition(anchor,row).edition?.let{if(editions.none{old->old.nativeId==it.nativeId})editions+=it}
-                    if(anchor.current())DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions)else null
+                    for(row in targeted){
+                        val read=candidateEdition(anchor,row);val ed=read.edition
+                        if(ed!=null&&editions.none{old->old.nativeId==ed.nativeId}){editions+=ed;reads+=read}
+                    }
+                    if(anchor.current())DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions) to
+                        reads.flatMap{it.rows}.map{anchor to it}else null
                 }
             }}.awaitAll().flatten()}
-            evidence+=observed
+            evidence+=observed.map{it.first};display+=observed.flatMap{it.second}
         }
-        return Resolution(matchDirectReferenceArtists(evidence),allAnchors)
+        return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display)
     }
 }
