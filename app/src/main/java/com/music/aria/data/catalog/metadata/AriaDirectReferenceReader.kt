@@ -126,6 +126,42 @@ internal class AriaDirectReferenceReader(
         val candidate=ref?:EditionRef(albumId,if(key.type==com.music.aria.ui.AriaSearchType.ALBUM)row.title else "")
         return readExactEdition(anchor,candidate)
     }
+    /** Exact requested song -> owning album relationship. A search result
+     * alone is never enough; the source's native song and owning album
+     * must corroborate its actual membership, audio, credit and title. */
+    private suspend fun targetedSongEditions(anchor:Anchor,row:CatalogSearchItem):List<EditionRead>{
+        val key=referenceSearchKey(row)?:return emptyList()
+        if(key.catalog!=anchor.seed.catalog||key.type!=com.music.aria.ui.AriaSearchType.TRACK||!anchor.current()||
+            (row.artistNativeId?.let{it!=anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())!=ariaSearchFold(anchor.title))))return emptyList()
+        val referenced=when(anchor.seed.catalog){
+            AriaReferenceCatalog.AMS->{
+                val detail=appleValue(bounded{apple.songCollections(key.id,"br")})
+                val song=detail?.song
+                if(song!=null&&song.id==key.id&&song.kind==AppleMusicWebKind.SONG&&
+                    ariaSearchFold(song.title)==ariaSearchFold(row.title)&&
+                    (song.artistId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(song.artistName.orEmpty())==ariaSearchFold(anchor.title))))
+                    detail.albumIds else emptyList()
+            }
+            AriaReferenceCatalog.SPOTIFY->{
+                val id=runCatching{Key(Kind.TRACK,key.id)}.getOrNull()?:return emptyList()
+                val detail=(bounded{spotify.load(Query.forKey(id))} as? Outcome.Ready)?.page?.subject
+                if(detail!=null&&detail.key==id&&ariaSearchFold(detail.title)==ariaSearchFold(row.title)&&
+                    (detail.artistNativeId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(detail.credit.orEmpty())==ariaSearchFold(anchor.title))))
+                    listOfNotNull(detail.albumNativeId) else emptyList()
+            }
+            AriaReferenceCatalog.YOUTUBE_MUSIC->emptyList()
+        }
+        if(!anchor.current())return emptyList()
+        val ids=(listOfNotNull(row.albumNativeId)+referenced).distinct().take(2)
+        return ids.mapNotNull{id->
+            val ref=anchor.refs.singleOrNull{it.id==id}?:EditionRef(id,"")
+            val read=readExactEdition(anchor,ref);val ed=read.edition?:return@mapNotNull null
+            if(!ed.officialArtistAlbumContext||!ed.tracks.any{t->t.nativeId==key.id&&t.explicitAudio&&
+                anchor.seed.nativeId in t.artistNativeIds&&ariaSearchFold(t.title)==ariaSearchFold(row.title)&&
+                (row.durationMs?.let{kotlin.math.abs(it-t.durationMs)<=2_000L}?:true)})return@mapNotNull null
+            read
+        }
+    }
     private suspend fun readExactEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         if(!anchor.current())return EditionRead(failure=Failure.STALE)
         val cacheKey=anchor.seed to ref
@@ -297,11 +333,13 @@ internal class AriaDirectReferenceReader(
      * two plausible artist-name groups, three native candidates per catalog
      * and eight common edition names; never fetch a whole artist catalog. */
     suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet(),
-        candidateRows:List<CatalogSearchItem> = emptyList()):Resolution{
+        candidateRows:List<CatalogSearchItem> = emptyList(),
+        compoundHints:List<ReferenceCompoundHint> = emptyList()):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{ariaSearchFold(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
-            .sortedWith(compareByDescending<List<Seed>>{ariaSearchFold(it.first().title)==ariaSearchFold(query)}
+            .sortedWith(compareByDescending<List<Seed>>{rows->ariaSearchFold(rows.first().title)==ariaSearchFold(query)||
+                    compoundHints.any{ariaSearchFold(it.artist)==ariaSearchFold(rows.first().title)}}
                 .thenByDescending{it.map{seed->seed.catalog}.distinct().size}).take(2)
         val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
         val display=mutableListOf<Pair<Anchor,CatalogSearchItem>>()
@@ -313,9 +351,10 @@ internal class AriaDirectReferenceReader(
             }}.awaitAll().flatten()}
             allAnchors+=anchors
             val preferredTitles=anchors.flatMap{a->a.refs.filter{(a.seed.catalog to it.id) in preferred}.map{directReferenceEditionTitle(it.title)}}.toSet()
+            val workKeys=compoundHints.map{ariaSearchFold(it.work)}.toSet()
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
-                .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)}.take(8).toSet()
+                .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys}.take(8).toSet()
             val observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
                 source.mapNotNull{anchor->
                     val reads=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
@@ -335,6 +374,22 @@ internal class AriaDirectReferenceReader(
                     for(row in targeted){
                         val read=candidateEdition(anchor,row);val ed=read.edition
                         if(ed!=null&&editions.none{old->old.nativeId==ed.nativeId}){editions+=ed;reads+=read}
+                    }
+                    val workHints=compoundHints.filter{ariaSearchFold(it.artist)==ariaSearchFold(anchor.title)}
+                        .map{ariaSearchFold(it.work)}.toSet()
+                    if(workHints.isNotEmpty()){
+                        val songs=candidateRows.filter{row->
+                            val key=referenceSearchKey(row)
+                            key?.catalog==anchor.seed.catalog&&key.type==com.music.aria.ui.AriaSearchType.TRACK&&
+                                (ariaSearchFold(row.title) in workHints||
+                                    ariaSearchFold(row.title.replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),"")) in workHints)&&
+                                (row.artistNativeId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())==ariaSearchFold(anchor.title)))&&
+                                editions.none{ed->ed.tracks.any{it.nativeId==key.id}}
+                        }.distinctBy{it.identity}.sortedByDescending{ariaSearchFold(it.title) in workHints}.take(2)
+                        for(row in songs)for(read in targetedSongEditions(anchor,row)){
+                            val ed=read.edition?:continue
+                            if(editions.none{it.nativeId==ed.nativeId}){editions+=ed;reads+=read}
+                        }
                     }
                     if(anchor.current())DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions) to
                         reads.flatMap{it.rows}.map{anchor to it}else null
