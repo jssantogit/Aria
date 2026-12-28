@@ -123,6 +123,14 @@ class AriaVerifiedReferenceGraphTest{
         val bad=s.copy(editions=s.editions.map{ed->ed.copy(tracks=ed.tracks.map{it.copy(recordingIsrc=null)})})
         assertTrue(matchDirectReferenceArtists(listOf(a,bad)).isEmpty())
     }
+    @Test fun onlyNewExactArtistPageEditionsAreTargeted(){
+        val artist=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        val new=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"t","Track","a").copy(albumNativeId="new")
+        val wrong=new.copy(identity=new.identity.copy(nativeId="bad"),artistNativeId="other",albumNativeId="wrong")
+        val old=new.copy(identity=new.identity.copy(nativeId="old"),albumNativeId="old")
+        assertEquals(setOf(AriaReferenceCatalog.AMS to "new"),referencePageEditionCandidates(listOf(artist,old),listOf(new,wrong),"Artist"))
+        assertTrue(referencePageEditionCandidates(listOf(artist,old),listOf(new),"Different").isEmpty())
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

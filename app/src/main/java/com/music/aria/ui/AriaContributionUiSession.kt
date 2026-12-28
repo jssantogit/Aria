@@ -56,6 +56,7 @@ internal class AriaContributionUiSession(
     private var proofPending=false
     private var proofEpoch=0L
     private var cacheEditorialKeys=emptySet<ProviderKey>()
+    private var pagePreferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet()
     private var lastProofInput:Triple<List<AriaDirectReferenceReader.Seed>,Set<Pair<AriaReferenceCatalog,String>>,Set<ReferenceNativeKey>>?=null
     private var cachedAdapters=emptyList<CatalogSearchAdapter>()
     private var kinds=emptySet<CatalogSearchKind>()
@@ -177,20 +178,20 @@ internal class AriaContributionUiSession(
         val source=evidenceReader?:return
         val raw=rawRows()
         val special=raw.mapNotNull{row->referenceSearchKey(row)?.takeIf{officialSourceEditionLabel(it.catalog,row.title)}}.toSet()
-        val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey),special)
+        val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+pagePreferred,special)
         if(input==lastProofInput||(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()))return
         lastProofInput=input
-        val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
+        val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;val page=pagePreferred;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{source.verify(query,raw)}catch(c:CancellationException){throw c}catch(_:Exception){null}
+            val proof=try{source.verify(query,raw,page)}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
-            if(proof!=null){proofs+=proof;if(proofs.size>5)proofs.removeAt(0)}
+            if(proof!=null)proofs+=proof // preserve verified prefix across user-driven pages; cleared on query change
             proofPending=false;scheduleProof();publish()
         }
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        publishedArtists=emptyList()
+        publishedArtists=emptyList();pagePreferred=emptySet()
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
@@ -274,6 +275,7 @@ internal class AriaContributionUiSession(
                 is ProviderCallResult.Success->{
                     val page=result.value
                     items.addAll(page.items.map{lane to it})
+                    if(page.page>1)pagePreferred=referencePageEditionCandidates(rawRows(),page.items,searchKey)
                     lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null)
                 }
                 else->lanes[lane]=old.copy(loading=false)

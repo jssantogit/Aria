@@ -13,6 +13,8 @@ internal fun interface AriaReferenceSearchProof{
 }
 internal fun interface AriaReferenceSearchEvidence{
     suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof
+    suspend fun verify(query:String,rows:List<CatalogSearchItem>,
+        pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows)
 }
 internal fun referenceArtistSeeds(rows:List<CatalogSearchItem>,query:String):List<AriaDirectReferenceReader.Seed>{
     val folded=ariaSearchFold(query)
@@ -43,6 +45,22 @@ internal fun preferredReferenceEditions(rows:List<CatalogSearchItem>,query:Strin
         val id=when(key.type){AriaSearchType.ALBUM->key.id;AriaSearchType.TRACK->r.albumNativeId;else->null}
         id?.takeIf{it.isNotBlank()}?.let{key.catalog to it}
     }.toSet()
+}
+/** A user-requested later native page can introduce new owning editions
+ * for the exact artist intent. These IDs are requests, never admission. */
+internal fun referencePageEditionCandidates(all:List<CatalogSearchItem>,added:List<CatalogSearchItem>,query:String):Set<Pair<AriaReferenceCatalog,String>>{
+    val artistKey=directReferenceArtistTitle(query)
+    if(artistKey.isBlank())return emptySet()
+    val known=all.filter{it.identity.kind==CatalogSearchKind.ARTIST&&directReferenceArtistTitle(it.title)==artistKey}
+        .mapNotNull(::referenceSearchKey).groupBy{it.catalog}.mapValues{(_,rows)->rows.map{it.id}.toSet()}
+    return added.mapNotNull{r->
+        val key=referenceSearchKey(r)?:return@mapNotNull null
+        val credit=r.artistNativeId?.let{it in known[key.catalog].orEmpty()}
+            ?: (directReferenceArtistTitle(r.subtitle.orEmpty())==artistKey)
+        if(!credit)return@mapNotNull null
+        val id=when(key.type){AriaSearchType.ALBUM->key.id;AriaSearchType.TRACK->r.albumNativeId;else->null}
+        id?.takeIf{it.isNotBlank()}?.let{key.catalog to it}
+    }.distinct().groupBy{it.first}.values.flatMap{it.take(4)}.toSet()
 }
 internal data class ReferenceCompoundHint(val artist:String,val work:String)
 private fun workBase(title:String)=ariaSearchFold(title.replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),""))
@@ -95,7 +113,8 @@ internal class DirectAriaReferenceSearchEvidence(
 ):AriaReferenceSearchEvidence{
     private val reader=AriaDirectReferenceReader(gate,currentGate)
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
-    override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof{
+    override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof=verify(query,rows,emptySet())
+    override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
         suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
             native.eligible(kind).map{provider->async{
@@ -122,7 +141,7 @@ internal class DirectAriaReferenceSearchEvidence(
             }
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
-        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query),candidates,referenceCompoundHints(query,rows))
+        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,referenceCompoundHints(query,rows))
         val graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
         val singleCandidates=candidates.filter{row->
