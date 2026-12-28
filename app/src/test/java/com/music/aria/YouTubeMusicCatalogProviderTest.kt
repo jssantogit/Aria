@@ -429,6 +429,55 @@ class YouTubeMusicCatalogProviderTest {
         assertEquals(YouTubeMusicBrowseLink("MPADUCtim", "ggMIegYIAhoCAQI"), artist.allAlbumsLink)
     }
 
+    @Test fun modernTwoColumnAlbumUsesSecondaryTracklistAndFixedDuration() {
+        val modern = """
+        {
+          "contents":{"twoColumnBrowseResultsRenderer":{
+            "tabs":[{"tabRenderer":{"selected":true,"content":{"sectionListRenderer":{"contents":[
+              {"musicResponsiveHeaderRenderer":{
+                "title":{"runs":[{"text":"First Album"}]},
+                "subtitle":{"runs":[{"text":"Album • 2025"}]},
+                "straplineTextOne":{"runs":[{"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartist","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}]}
+              }},
+              {"musicCarouselShelfRenderer":{"contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Unrelated recommendation"}]}}}]}}
+            ]}}}}],
+            "secondaryContents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[
+              {"musicResponsiveListItemRenderer":{
+                "playlistItemData":{"videoId":"aud1"},
+                "flexColumns":[
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track 1","navigationEndpoint":{"watchEndpoint":{"videoId":"aud1","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}]}}},
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartist"}}}]}}}
+                ],
+                "fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"3:21"}]}}}]
+              }},
+              {"musicResponsiveListItemRenderer":{
+                "playlistItemData":{"videoId":"video1"},
+                "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Video","navigationEndpoint":{"watchEndpoint":{"videoId":"video1","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}}]}}}],
+                "fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"3:22"}]}}}]
+              }}
+            ]}}]}}
+          }}
+        }
+        """.trimIndent()
+        val page=YouTubeMusicParser.parseCollectionPage(modern,YouTubeMusicKind.ALBUM,"MPREb_album1",br)
+        assertEquals("First Album",page.title)
+        assertEquals(2025,page.releaseYear)
+        assertEquals("UCartist",page.artists.single().browseId)
+        assertEquals(2,page.rawPositionCount)
+        assertEquals(1,page.filteredVideoCount)
+        val song=page.tracks.single()
+        assertEquals("aud1",song.id)
+        assertEquals(201_000L,song.durationMs)
+        assertEquals("MUSIC_VIDEO_TYPE_ATV",song.musicVideoType)
+        assertEquals("UCartist",song.artists.single().browseId)
+        assertEquals("MPREb_album1",song.album?.browseId)
+        val contradictory=modern.replace("\"text\":\"Artist\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"UCartist\"}}","\"text\":\"Artist • 3:23\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"UCartist\"}}")
+        val conflict=YouTubeMusicParser.parseCollectionPage(contradictory,YouTubeMusicKind.ALBUM,"MPREb_album1",br)
+        assertNull(conflict.tracks.single().durationMs)
+        val unrelated=modern.replace("\"secondaryContents\"","\"unrelatedContents\"")
+        assertTrue(runCatching{YouTubeMusicParser.parseCollectionPage(unrelated,YouTubeMusicKind.ALBUM,"MPREb_album1",br)}.exceptionOrNull() is YouTubeMusicProtocolException)
+    }
+
     @Test(expected = YouTubeMusicProtocolException::class)
     fun parserRejectsMalformedJson() {
         YouTubeMusicParser.parseSearchPage("{not-json", YouTubeMusicSearchFilter.SONGS, br, page = 1)

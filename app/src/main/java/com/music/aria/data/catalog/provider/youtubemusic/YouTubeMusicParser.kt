@@ -254,8 +254,16 @@ internal object YouTubeMusicParser {
         market: YouTubeMusicMarket,
     ): YouTubeMusicCollectionPage {
         val root = parseObject(rawJson)
+        // The modern desktop catalog places album metadata in the selected
+        // tab and tracks in its sibling secondaryContents. Never borrow a
+        // header or tracklist recursively from a recommendations carousel.
+        val twoColumn = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")
+        val singleColumn = root.obj("contents")?.obj("singleColumnBrowseResultsRenderer")
+        val primary = selectedCollectionSection(twoColumn ?: singleColumn)
+        val secondary = twoColumn?.obj("secondaryContents")?.obj("sectionListRenderer")
         val header = root.obj("header")?.obj("musicResponsiveHeaderRenderer")
             ?: root.obj("header")?.obj("musicDetailHeaderRenderer")
+            ?: directCollectionHeader(primary)
         val title = extractRunsText(header?.obj("title"))
             ?: throw YouTubeMusicProtocolException("Missing YouTube Music collection title")
         val subtitle = extractRunsText(header?.obj("subtitle"))
@@ -265,13 +273,21 @@ internal object YouTubeMusicParser {
         val artists = extractArtistRefs(header?.obj("straplineTextOne"))
             .ifEmpty { extractArtistRefs(header?.obj("subtitle")) }
 
-        val shelf = root.obj("continuationContents")?.obj("musicPlaylistShelfContinuation")
-            ?: root.obj("continuationContents")?.obj("musicShelfContinuation")
-            ?: findFirstShelf(root, "musicShelfRenderer")
-            ?: findFirstShelf(root, "musicPlaylistShelfRenderer")
+        val shelf = if (twoColumn != null) {
+            directCollectionShelf(secondary)
+                ?: throw YouTubeMusicProtocolException("Missing or ambiguous YouTube Music secondary tracklist")
+        } else {
+            root.obj("continuationContents")?.obj("musicPlaylistShelfContinuation")
+                ?: root.obj("continuationContents")?.obj("musicShelfContinuation")
+                ?: directCollectionShelf(primary)
+                ?: if (singleColumn == null) findFirstShelf(root, "musicShelfRenderer")
+                    ?: findFirstShelf(root, "musicPlaylistShelfRenderer") else null
+        }
         val contents = shelf?.get("contents") as? JsonArray
             ?: extractAppendContinuationItems(root)
-            ?: JsonArray(emptyList())
+            ?: if (kind == YouTubeMusicKind.ALBUM)
+                throw YouTubeMusicProtocolException("Missing YouTube Music album tracklist")
+            else JsonArray(emptyList())
         var filteredVideos = 0
         var rawPositions = 0
         val tracks = buildList {
@@ -314,6 +330,28 @@ internal object YouTubeMusicParser {
             rawPositionCount = rawPositions,
         )
     }
+
+    private fun selectedCollectionSection(container: JsonObject?): JsonObject? {
+        val tabs = (container?.get("tabs") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.obj("tabRenderer")
+        }
+        val selected = tabs.filter { it.str("selected") == "true" }
+        val tab = if (selected.isEmpty()) tabs.singleOrNull() else selected.singleOrNull()
+        return tab?.obj("content")?.obj("sectionListRenderer")
+    }
+
+    private fun collectionSectionRows(section: JsonObject?): List<JsonObject> =
+        (section?.get("contents") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+    private fun directCollectionHeader(section: JsonObject?): JsonObject? =
+        collectionSectionRows(section).flatMap { row ->
+            listOfNotNull(row.obj("musicResponsiveHeaderRenderer"),row.obj("musicDetailHeaderRenderer"))
+        }.distinct().singleOrNull()
+
+    private fun directCollectionShelf(section: JsonObject?): JsonObject? =
+        collectionSectionRows(section).flatMap { row ->
+            listOfNotNull(row.obj("musicShelfRenderer"),row.obj("musicPlaylistShelfRenderer"))
+        }.distinct().singleOrNull()
 
     fun parseCollectionContinuationPage(
         rawJson: String,
@@ -618,11 +656,6 @@ internal object YouTubeMusicParser {
                 ?.obj("watchEndpoint")
                 ?.let { videoId to it }
         }
-        val videoType = watchEndpoint?.second?.obj("watchEndpointMusicSupportedConfigs")
-            ?.obj("watchEndpointMusicConfig")?.str("musicVideoType")
-            ?: extractNestedMusicVideoType(renderer)
-        if (YouTubeMusicVideoFilter.isExplicitlyVideo(videoType)) return null
-
         val flexColumns = renderer["flexColumns"] as? JsonArray ?: JsonArray(emptyList())
         val firstCol = (flexColumns.getOrNull(0) as? JsonObject)
             ?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")
@@ -630,6 +663,17 @@ internal object YouTubeMusicParser {
             ?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")
         val title = extractRunsText(firstCol) ?: return null
         val subtitle = extractRunsText(secondCol)
+        val sourceVideoId = renderer.obj("playlistItemData")?.str("videoId")
+        val firstRunWatch = (firstCol?.get("runs") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.obj("navigationEndpoint")?.obj("watchEndpoint")
+        }
+        val watchVariants = listOfNotNull(watchEndpoint?.second,renderer.obj("navigationEndpoint")?.obj("watchEndpoint")) + firstRunWatch
+        if (sourceVideoId != null && watchVariants.any { it.str("videoId")?.let { video -> video != sourceVideoId } == true }) return null
+        val videoTypes=watchVariants.mapNotNull{
+            it.obj("watchEndpointMusicSupportedConfigs")?.obj("watchEndpointMusicConfig")?.str("musicVideoType")
+        }.distinct()
+        if(videoTypes.size>1||videoTypes.any(YouTubeMusicVideoFilter::isExplicitlyVideo))return null
+        val videoType=videoTypes.singleOrNull()
 
         val navBrowse = renderer.obj("navigationEndpoint")?.obj("browseEndpoint")
         val browseId = navBrowse?.str("browseId")
@@ -658,13 +702,21 @@ internal object YouTubeMusicParser {
             releaseType = if (inferredKind == YouTubeMusicKind.ALBUM) classifyReleaseType(subtitle)
             else YouTubeMusicReleaseType.UNKNOWN,
             releaseYear = extractYear(subtitle),
-            durationMs = if (inferredKind == YouTubeMusicKind.SONG) parseDurationMs(subtitle) else null,
+            durationMs = if (inferredKind == YouTubeMusicKind.SONG) responsiveDuration(renderer,subtitle) else null,
             artworkUrl = YouTubeMusicArtwork.sanitizeAndResize(extractBestThumbnail(renderer)),
             explicit = hasExplicitBadge(renderer),
             subtitle = subtitle,
             sourcePosition = sourcePosition,
             musicVideoType = videoType,
         )
+    }
+
+    private fun responsiveDuration(renderer:JsonObject,subtitle:String?):Long? {
+        val fixed=(renderer["fixedColumns"] as? JsonArray).orEmpty().mapNotNull{
+            val text=(it as? JsonObject)?.obj("musicResponsiveListItemFixedColumnRenderer")?.obj("text")
+            parseDurationMs(extractRunsText(text))
+        }
+        return (fixed+listOfNotNull(parseDurationMs(subtitle))).distinct().singleOrNull()
     }
 
     private fun classifyBrowseKind(browseId: String, pageType: String?): YouTubeMusicKind? = when {
@@ -679,6 +731,15 @@ internal object YouTubeMusicParser {
     private fun isExplicitlyExcludedVideoRenderer(renderer: JsonObject): Boolean {
         val videoType = extractNestedMusicVideoType(renderer)
         if (YouTubeMusicVideoFilter.isExplicitlyVideo(videoType)) return true
+        val firstCol=(renderer["flexColumns"] as? JsonArray)?.getOrNull(0)
+            ?.let{(it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")}
+        val directWatches=(firstCol?.get("runs") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.obj("navigationEndpoint")?.obj("watchEndpoint")
+        }+listOfNotNull(renderer.obj("navigationEndpoint")?.obj("watchEndpoint"))
+        if(directWatches.any{
+            YouTubeMusicVideoFilter.isExplicitlyVideo(it.obj("watchEndpointMusicSupportedConfigs")
+                ?.obj("watchEndpointMusicConfig")?.str("musicVideoType"))
+        })return true
         val secondCol = (renderer["flexColumns"] as? JsonArray)?.getOrNull(1)
             ?.let { (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text") }
         val text = extractRunsText(secondCol)?.lowercase(Locale.ROOT) ?: return false
