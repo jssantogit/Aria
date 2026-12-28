@@ -101,6 +101,29 @@ internal class AriaDirectReferenceReader(
 
     suspend fun edition(anchor:Anchor,ref:EditionRef):EditionRead{
         if(!anchor.current()||ref !in anchor.refs)return EditionRead(failure=Failure.STALE)
+        return readExactEdition(anchor,ref)
+    }
+    /** Exact native artist credit and same-source album relationship supplied
+     * by a current candidate, never a title search. For a missing candidate
+     * artist ID, require the artist's own exact album reference. */
+    suspend fun candidateEdition(anchor:Anchor,row:CatalogSearchItem):EditionRead{
+        val key=referenceSearchKey(row)?:return EditionRead(failure=Failure.UNAVAILABLE)
+        if(!anchor.current()||key.catalog!=anchor.seed.catalog||
+            (row.artistNativeId!=null&&row.artistNativeId!=anchor.seed.nativeId))return EditionRead(failure=Failure.STALE)
+        val albumId=when(key.type){
+            com.music.aria.ui.AriaSearchType.ALBUM->key.id
+            com.music.aria.ui.AriaSearchType.TRACK->row.albumNativeId
+            else->null
+        }?.takeIf{it.isNotBlank()}?:return EditionRead(failure=Failure.UNAVAILABLE)
+        val ref=anchor.refs.singleOrNull{it.id==albumId}
+        if(ref==null&&row.artistNativeId!=anchor.seed.nativeId)return EditionRead(failure=Failure.UNAVAILABLE)
+        // Native detail must verify its own album ID and credit. A track
+        // row's title is never mistaken for an album title.
+        val candidate=ref?:EditionRef(albumId,if(key.type==com.music.aria.ui.AriaSearchType.ALBUM)row.title else "")
+        return readExactEdition(anchor,candidate)
+    }
+    private suspend fun readExactEdition(anchor:Anchor,ref:EditionRef):EditionRead{
+        if(!anchor.current())return EditionRead(failure=Failure.STALE)
         val cacheKey=anchor.seed to ref
         remembered(editionCache,cacheKey)?.takeIf{it.first.current()}?.let{return it.second}
         val result=when(anchor.seed.catalog){
@@ -117,7 +140,7 @@ internal class AriaDirectReferenceReader(
         val result=bounded{apple.album(ref.id,"br")}
         val response=appleValue(result)?:return EditionRead(failure=Failure.UNAVAILABLE)
         val album=response.identity
-        if(album.id!=ref.id||album.storefront!="br"||directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))
+        if(album.id!=ref.id||album.storefront!="br"||(ref.title.isNotBlank()&&directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title)))
             return EditionRead(failure=Failure.UNAVAILABLE)
         val credits=response.artists.filter{it.kind==AppleMusicWebKind.ARTIST}.map{it.id}.toSet()
         val official=(result as? ProviderCallResult.Success)?.value?.outcome is AppleMusicWebOutcome.Complete&&
@@ -147,7 +170,7 @@ internal class AriaDirectReferenceReader(
             return EditionRead(failure=reason)
         }
         val id=anchor.seed.nativeId
-        if(response.id!=ref.id||response.market!="br"||directReferenceEditionTitle(response.title)!=directReferenceEditionTitle(ref.title))
+        if(response.id!=ref.id||response.market!="br"||(ref.title.isNotBlank()&&directReferenceEditionTitle(response.title)!=directReferenceEditionTitle(ref.title)))
             return EditionRead(failure=Failure.UNAVAILABLE)
         val credits=response.artists.mapNotNull{it.browseId}.toSet()
         val supported=setOf(YouTubeMusicReleaseType.ALBUM,YouTubeMusicReleaseType.EP,YouTubeMusicReleaseType.SINGLE)
@@ -202,7 +225,7 @@ internal class AriaDirectReferenceReader(
         val key=runCatching{Key(Kind.ALBUM,ref.id)}.getOrNull()?:return EditionRead(failure=Failure.UNAVAILABLE)
         val first=(bounded{spotify.load(Query(Operation.ALBUM,ref.id,limit=50))} as? Outcome.Ready)?.page?:return EditionRead(failure=Failure.UNAVAILABLE)
         val album=first.subject?.takeIf{it.key==key}?:return EditionRead(failure=Failure.UNAVAILABLE)
-        if(directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))return EditionRead(failure=Failure.UNAVAILABLE)
+        if(ref.title.isNotBlank()&&directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))return EditionRead(failure=Failure.UNAVAILABLE)
         val credits=first.groups[Section.ARTISTS].orEmpty().filter{it.key.kind==Kind.ARTIST}.map{it.key.id}.toSet()
         // Positive complete-edition proof only; at most 60 tracks and
         // two exact source pages, no inference from truncated membership.

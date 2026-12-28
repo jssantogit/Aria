@@ -7,6 +7,7 @@ import com.music.aria.ui.*
  * lose a source after loading; the public projection must re-evaluate it. */
 internal fun interface AriaReferenceSearchProof{
     fun currentPairs():List<DirectReferenceArtistPair>
+    fun currentOfficialEditions():List<AriaVerifiedOfficialSourceEdition> = emptyList()
 }
 internal fun interface AriaReferenceSearchEvidence{
     suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof
@@ -47,7 +48,29 @@ internal class DirectAriaReferenceSearchEvidence(
     private val reader=AriaDirectReferenceReader(gate,currentGate)
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof{
         val resolution=reader.resolve(referenceArtistSeeds(rows,query),query,preferredReferenceEditions(rows,query))
-        return AriaReferenceSearchProof{resolution.currentPairs()}
+        val graph=buildVerifiedReferenceGraph(resolution.currentPairs())
+        val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
+        val candidates=rows.filter{row->
+            val key=referenceSearchKey(row)
+            key!=null&&key.type in setOf(AriaSearchType.ALBUM,AriaSearchType.TRACK)&&
+                graph.find(key)==null&&officialSourceEditionLabel(key.catalog,row.title)
+        }.distinctBy{it.identity}.take(3)
+        for(row in candidates){
+            val key=referenceSearchKey(row)?:continue
+            val albumId=if(key.type==AriaSearchType.ALBUM)key.id else row.albumNativeId
+            val anchor=resolution.anchors.filter{a->
+                a.seed.catalog==key.catalog&&a.current()&&
+                    (row.artistNativeId?.let{it==a.seed.nativeId}?:a.refs.any{it.id==albumId})&&
+                    graph.find(ReferenceNativeKey(AriaSearchType.ARTIST,a.seed.catalog,a.seed.nativeId))!=null
+            }.singleOrNull()?:continue
+            val edition=reader.candidateEdition(anchor,row).edition?:continue
+            val artist=ReferenceNativeKey(AriaSearchType.ARTIST,anchor.seed.catalog,anchor.seed.nativeId)
+            officialSourceEditionEvidence(row,artist,edition)?.let{unique+=anchor to it}
+        }
+        return object:AriaReferenceSearchProof{
+            override fun currentPairs()=resolution.currentPairs()
+            override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
+        }
     }
 }
 /** Merge only facts still backed by available pair proofs. Pagination may
@@ -63,5 +86,6 @@ internal fun mergeSearchProofs(proofs:List<AriaReferenceSearchProof>):AriaVerifi
         }
         first.copy(editions=editions)
     }
-    return buildVerifiedReferenceGraph(matchDirectReferenceArtists(artists))
+    val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(artists))
+    return appendVerifiedOfficialSourceEditions(graph,proofs.flatMap{it.currentOfficialEditions()})
 }

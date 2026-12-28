@@ -1,0 +1,65 @@
+package com.music.aria
+
+import com.music.aria.data.providers.*
+import com.music.aria.ui.*
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** Runtime UI-session path, not a parallel fixture ranker. Uses the three
+ * native public adapters, independent proof reader, current authority,
+ * and exact same strict projection that Android displays. */
+class AriaVerifiedSearchSessionLiveTest{
+    @Test fun actualCommittedPublicSearch()=runBlocking{
+        assumeTrue(System.getenv("ARIA_VERIFIED_SESSION_LIVE")=="1")
+        val keys=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)
+        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors=keys.map{ProviderDescriptor(it,caps,ProviderReadiness.READY)},
+            choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
+        val session=AriaContributionUiSession(this,{gate})
+        val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
+        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms")
+        var exactArtistCases=0;var exactTrackCases=0
+        for((i,q) in corpus.withIndex()){
+            val start=System.currentTimeMillis()
+            session.start(q,CatalogSearchKind.entries.toSet())
+            val settled=withTimeoutOrNull(180_000L){session.search.first{it.query==q&&!it.loading}}!=null
+            val all=session.visibleVerifiedRows().take(20)
+            val proof=all.mapNotNull{session.visibleProof(it)}
+            val artists=all.filter{it.identity.kind==CatalogSearchKind.ARTIST}
+            val tracks=all.filter{it.identity.kind==CatalogSearchKind.TRACK}
+            val albums=all.filter{it.identity.kind==CatalogSearchKind.ALBUM}
+            val targetArtist=artists.count{ariaSearchFold(it.title)==ariaSearchFold(q)}
+            val targetTrack=if(i>=4)tracks.count{t->
+                val wanted=if(i==4)"ditto" else "omg"
+                (ariaSearchFold(t.title)==wanted||ariaSearchFold(t.title).startsWith("$wanted "))&&
+                    ariaSearchFold(t.subtitle.orEmpty())=="newjeans"
+            }else 0
+            if(i<4&&targetArtist==1)exactArtistCases++
+            if(i>=4&&targetTrack>0)exactTrackCases++
+            val counts=proof.map{ariaCatalogConfidence(it.identity,it.claims)}
+            val duplicate=proof.map{it.identity}.size-proof.map{it.identity}.distinct().size
+            val line=listOf(i+1,settled,all.size,artists.size,albums.size,tracks.size,targetArtist,targetTrack,
+                all.count{it.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB},
+                all.count{it.identity.provider==BuiltInProviderKeys.SPOTIFY},
+                all.count{it.identity.provider==BuiltInProviderKeys.YOUTUBE_MUSIC},
+                counts.count{it==AriaCatalogConfidence.CONSENSUS},counts.count{it==AriaCatalogConfidence.VERIFIED_SINGLE},
+                duplicate,System.currentTimeMillis()-start).joinToString("\t")
+            report+=line
+            assertEquals("Every displayed row retains current evidence",all.size,proof.size)
+            assertTrue(counts.none{it==AriaCatalogConfidence.UNVERIFIED})
+            assertEquals(0,duplicate)
+        }
+        session.clear()
+        val dir=File(System.getenv("ARIA_VERIFIED_SESSION_REPORT")?:"build/verified-session")
+        check(dir.exists()||dir.mkdirs())
+        File(dir,"verified-search-session.tsv").writeText(report.joinToString("\n")+"\n")
+        assertEquals("All four known artist intents must appear exactly once",4,exactArtistCases)
+        assertEquals("Both targeted official recording intents require actual confirmed results",2,exactTrackCases)
+    }
+}

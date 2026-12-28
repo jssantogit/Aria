@@ -54,7 +54,7 @@ internal class AriaContributionUiSession(
     private var proofPending=false
     private var proofEpoch=0L
     private var cacheEditorialKeys=emptySet<ProviderKey>()
-    private var lastProofInput:Pair<List<AriaDirectReferenceReader.Seed>,Set<Pair<AriaReferenceCatalog,String>>>?=null
+    private var lastProofInput:Triple<List<AriaDirectReferenceReader.Seed>,Set<Pair<AriaReferenceCatalog,String>>,Set<ReferenceNativeKey>>?=null
     private var cachedAdapters=emptyList<CatalogSearchAdapter>()
     private var kinds=emptySet<CatalogSearchKind>()
     private var generation=0L
@@ -102,11 +102,14 @@ internal class AriaContributionUiSession(
             return current.open(ProviderCapability.CATALOG_SEARCH,key)!=null&&
                 current.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key)!=null
         }
-        return mergeSearchProofs(proofs.map{proof->AriaReferenceSearchProof{
-            proof.currentPairs().filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
+        return mergeSearchProofs(proofs.map{proof->object:AriaReferenceSearchProof{
+            override fun currentPairs()=proof.currentPairs().filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
+            override fun currentOfficialEditions()=proof.currentOfficialEditions().filter{allowed(it.candidate.catalog)}
         }})
     }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
+    internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
+        item.takeIf{it in verifiedRows()}?.let(::referenceSearchKey)?.let(graph()::find)
     private fun verifiedRows():List<CatalogSearchItem>{
         val current=graph()
         val prefix=_search.value.rows.take(_search.value.visibleLimit).mapNotNull{row->
@@ -126,7 +129,8 @@ internal class AriaContributionUiSession(
         val current=owner?.takeIf{gate()===it}?:return
         val source=evidenceReader?:return
         val raw=rawRows()
-        val input=referenceArtistSeeds(raw,searchKey) to preferredReferenceEditions(raw,searchKey)
+        val special=raw.mapNotNull{row->referenceSearchKey(row)?.takeIf{officialSourceEditionLabel(it.catalog,row.title)}}.toSet()
+        val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey),special)
         if(input==lastProofInput||input.first.map{it.catalog}.distinct().size<2)return
         lastProofInput=input
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true

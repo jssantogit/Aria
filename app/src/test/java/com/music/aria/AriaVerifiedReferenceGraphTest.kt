@@ -37,8 +37,33 @@ class AriaVerifiedReferenceGraphTest{
         val ranked=verifiedReferenceSearchRows("Artist",rows,graph)
         assertEquals(2,ranked.size)
         assertEquals(AriaSearchType.ARTIST,ranked.first().proof.type)
+        val reversed=verifiedReferenceSearchRows("Artist",rows.reversed(),graph)
+        assertEquals(BuiltInProviderKeys.APPLE_MUSIC_WEB,reversed.first().row.identity.provider)
         assertEquals(AriaSearchType.TRACK,ranked.last().proof.type)
         assertEquals("Song 0 1",ranked.last().row.title)
+    }
+    @Test fun explicitOfficialSourceEditionExceptionNeverMeansAnySingleSourceHit(){
+        val a=artist(AriaReferenceCatalog.AMS,"a")
+        val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,y)))
+        val artist=ReferenceNativeKey(AriaSearchType.ARTIST,AriaReferenceCatalog.AMS,"a")
+        val title="OMG (Apple Music Version)"
+        val edition=DirectReferenceEdition(AriaReferenceCatalog.AMS,"a-exclusive","a",
+            title,2025,true,setOf("a"),listOf(DirectReferenceTrack("a-version",title,190000,1,setOf("a"))))
+        val row=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.TRACK,"a-version",title,"a")
+            .copy(albumNativeId="a-exclusive",durationMs=190000)
+        val exception=officialSourceEditionEvidence(row,artist,edition)!!
+        val allowed=appendVerifiedOfficialSourceEditions(graph,listOf(exception))
+        val result=verifiedReferenceSearchRows("OMG",listOf(row),allowed).single()
+        assertEquals(title,result.row.title)
+        assertEquals(AriaCatalogConfidence.VERIFIED_SINGLE,ariaCatalogConfidence(result.proof.identity,result.proof.claims))
+        assertTrue(verifiedReferenceSearchRows("OMG",listOf(row),
+            appendVerifiedOfficialSourceEditions(AriaVerifiedReferenceGraph(emptyList()),listOf(exception))).isEmpty())
+        assertNull(officialSourceEditionEvidence(row.copy(title="OMG"),artist,edition))
+        assertNull(officialSourceEditionEvidence(row.copy(artistNativeId="other"),artist,edition))
+        assertNull(officialSourceEditionEvidence(row.copy(albumNativeId="different"),artist,edition))
+        assertNull(officialSourceEditionEvidence(row,artist,edition.copy(completeOfficialAudio=false)))
+        assertNull(officialSourceEditionEvidence(row.copy(durationMs=210000),artist,edition))
     }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")

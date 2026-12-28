@@ -8,18 +8,18 @@ import com.music.aria.ui.*
 internal data class ReferenceNativeKey(val type:AriaSearchType,val catalog:AriaReferenceCatalog,val id:String)
 internal data class VerifiedReferenceGroup(
     val type:AriaSearchType,val keys:Set<ReferenceNativeKey>,val artists:Set<String> = emptySet(),
-    val titles:Map<ReferenceNativeKey,String> = emptyMap(),
+    val titles:Map<ReferenceNativeKey,String> = emptyMap(),val singleOfficial:Boolean=false,
 ) {
     val identity:String get()="reference:${type.name}:"+keys.sortedWith(compareBy({it.catalog.ordinal},{it.id}))
         .joinToString("|"){"${it.catalog.name}:${it.id}"}
     val claims:List<AriaReferenceClaim> get()=keys.map{key->
-        val proof=when(type){
+        val proof=if(singleOfficial)AriaIdentityProof.OFFICIAL_SOURCE_EDITION else when(type){
             AriaSearchType.ARTIST->AriaIdentityProof.CONCORDANT_OFFICIAL_DISCOGRAPHY
             AriaSearchType.ALBUM->AriaIdentityProof.CONCORDANT_OFFICIAL_EDITION
             AriaSearchType.TRACK->AriaIdentityProof.CONCORDANT_OFFICIAL_RECORDING_OCCURRENCE
             else->error("Unsupported reference music identity")
         }
-        AriaReferenceClaim(key.catalog,key.id,identity,proof)
+        AriaReferenceClaim(key.catalog,key.id,identity,proof,officialCreditAndEdition=singleOfficial)
     }
 }
 internal class AriaVerifiedReferenceGraph internal constructor(

@@ -7821,7 +7821,7 @@ data class MusicBrainzGenreDiscoverySession(
         ariaContributionUi.clear()
         ariaContributionUi.start(query,verifiedCatalogKinds(_filter.value))
     }
-    private fun diskCancelLegacySearchNavigation(){
+    private fun clearLegacyPublicSearchNavigation(){
         resetCanonicalSearchPagination();resetApplePublicSearchPaging()
         catalogMusicBrainzQuery=null;catalogAppleQuery=null;catalogDiscogsQuery=null
         discogsNativeCatalog.clearSearch();discogsNativeCatalog.backAll()
