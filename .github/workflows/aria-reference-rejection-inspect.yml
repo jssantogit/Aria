@@ -1,0 +1,34 @@
+name: Aria — inspect prior reference observation
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['.github/workflows/aria-reference-rejection-inspect.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: direct-reference-discography-observation
+          path: prior-observation
+          github-token: ${{ github.token }}
+          run-id: 52245609843
+      - name: Extract only diagnostic aggregate labels
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import re
+          results=[]
+          for p in Path("prior-observation").rglob("*AriaDirectReferenceEvidenceTest.xml"):
+              for n in ET.parse(p).iter("system-out"):
+                  for line in (n.text or "").splitlines():
+                      if re.fullmatch(r"ARIA_DIRECT_REJECTIONS case=[1-4] ([a-z_]+=[0-9]+(,[a-z_]+=[0-9]+)*)?",line):
+                          results.append(line)
+          for row in results: print(row)
+          assert len(results)==4, "Four sanitized diagnostic cases required"
+          PY
