@@ -188,28 +188,42 @@ internal class DirectAriaReferenceSearchEvidence(
             extra+=recover;graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         }
         val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
-        val singleCandidates=candidates.filter{row->
+        val uniqueRows=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,CatalogSearchItem>>()
+        val singleCandidates=(candidates+resolution.currentRows().filter{it.identity.kind==CatalogSearchKind.ALBUM}).filter{row->
             val key=referenceSearchKey(row)
             key!=null&&key.type in setOf(AriaSearchType.ALBUM,AriaSearchType.TRACK)&&
                 graph.find(key)==null&&officialSourceEditionLabel(key.catalog,row.title)
-        }.distinctBy{it.identity}.take(3)
+        }.distinctBy{it.identity}.sortedByDescending{row->hints.any{hint->
+            workBase(row.title)==ariaSearchFold(hint.work)||ariaSearchFold(row.title).startsWith(ariaSearchFold(hint.work)+" ")
+        }}.take(4)
         for(row in singleCandidates){
             val key=referenceSearchKey(row)?:continue
             val albumId=if(key.type==AriaSearchType.ALBUM)key.id else row.albumNativeId
             val anchor=resolution.anchors.filter{a->
                 a.seed.catalog==key.catalog&&a.current()&&
-                    (row.artistNativeId?.let{it==a.seed.nativeId}?:a.refs.any{it.id==albumId})&&
+                    (row.artistNativeId?.let{it==a.seed.nativeId}?: (a.refs.any{it.id==albumId}||
+                        directReferenceArtistTitle(row.subtitle.orEmpty())==directReferenceArtistTitle(a.title)))&&
                     graph.find(ReferenceNativeKey(AriaSearchType.ARTIST,a.seed.catalog,a.seed.nativeId))!=null
             }.singleOrNull()?:continue
-            val edition=reader.candidateEdition(anchor,row).edition?:continue
             val artist=ReferenceNativeKey(AriaSearchType.ARTIST,anchor.seed.catalog,anchor.seed.nativeId)
-            officialSourceEditionEvidence(row,artist,edition)?.let{unique+=anchor to it}
+            val reads=if(key.type==AriaSearchType.TRACK&&albumId==null)reader.targetedSongEditions(anchor,row)
+                else listOf(reader.candidateEdition(anchor,row))
+            for(read in reads){
+                val edition=read.edition?:continue
+                officialSourceEditionEvidence(row,artist,edition)?.let{unique+=anchor to it;uniqueRows+=anchor to row}
+                // A source song row may omit album identity. Only its
+                // actual confirmed owning album metadata can prove the
+                // explicit source-specific edition in that case.
+                for(album in read.rows.filter{it.identity.kind==CatalogSearchKind.ALBUM}){
+                    officialSourceEditionEvidence(album,artist,edition)?.let{unique+=anchor to it;uniqueRows+=anchor to album}
+                }
+            }
         }
         return object:AriaReferenceSearchProof{
             override fun currentPairs()=resolution.currentPairs()
             override fun currentOfficialEditions()=unique.filter{it.first.current()}.map{it.second}
             override fun currentRows():List<CatalogSearchItem>{
-                val observed=resolution.currentRows().map{row->
+                val observed=(resolution.currentRows()+uniqueRows.filter{it.first.current()}.map{it.second}).map{row->
                     val cap=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK
                     if(gate.open(cap,row.identity.provider)==null)row.copy(artworkUrl=null)else row
                 }

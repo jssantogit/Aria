@@ -74,6 +74,8 @@ class AriaVerifiedReferenceGraphTest{
         val allowed=appendVerifiedOfficialSourceEditions(graph,listOf(exception))
         val result=verifiedReferenceSearchRows("OMG",listOf(row),allowed).single()
         assertEquals(title,result.row.title)
+        val artistRow=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        assertEquals(title,verifiedReferenceSearchRows("Artist OMG",listOf(artistRow,row),allowed).single().row.title)
         assertEquals(AriaCatalogConfidence.VERIFIED_SINGLE,ariaCatalogConfidence(result.proof.identity,result.proof.claims))
         assertTrue(verifiedReferenceSearchRows("OMG",listOf(row),
             appendVerifiedOfficialSourceEditions(AriaVerifiedReferenceGraph(emptyList()),listOf(exception))).isEmpty())

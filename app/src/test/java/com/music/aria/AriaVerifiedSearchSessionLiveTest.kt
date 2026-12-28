@@ -24,7 +24,7 @@ class AriaVerifiedSearchSessionLiveTest{
         val session=AriaContributionUiSession(this,{gate})
         val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
         val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks")
-        var exactArtistCases=0;var exactTrackCases=0
+        var exactArtistCases=0;var exactTrackCases=0;var officialVariant=false
         for((i,q) in corpus.withIndex()){
             val start=System.currentTimeMillis()
             session.start(q,CatalogSearchKind.entries.toSet())
@@ -42,6 +42,8 @@ class AriaVerifiedSearchSessionLiveTest{
             }else 0
             if(i<4&&targetArtist==1)exactArtistCases++
             if(i>=4&&targetTrack>0)exactTrackCases++
+            if(i==5)officialVariant=all.any{ariaSearchFold(it.title).contains("omg apple music version")&&
+                session.visibleProof(it)?.let{p->ariaCatalogConfidence(p.identity,p.claims)!=AriaCatalogConfidence.UNVERIFIED}==true}
             val counts=proof.map{ariaCatalogConfidence(it.identity,it.claims)}
             val duplicate=proof.map{it.identity}.size-proof.map{it.identity}.distinct().size
             val diagnostics=session.proofDiagnostics()
@@ -62,5 +64,6 @@ class AriaVerifiedSearchSessionLiveTest{
         File(dir,"verified-search-session.tsv").writeText(report.joinToString("\n")+"\n")
         assertEquals("All four known artist intents must appear exactly once",4,exactArtistCases)
         assertEquals("Both targeted official recording intents require actual confirmed results",2,exactTrackCases)
+        assertTrue("Previously observed official Apple Music version must remain visible with evidence",officialVariant)
     }
 }

@@ -100,7 +100,8 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
             val identity=artist.item.canonicalIdentity!!
             if(term.isBlank()||rows.none{work->work.item.type in setOf(AriaSearchType.TRACK,AriaSearchType.ALBUM)&&
                 work.item.official&&identity in work.item.artistIdentities&&
-                (work.title==term||work.work==term||tokenPrefix(work.title,term)||tokenPrefix(work.work,term))})null
+                (work.title==term||work.work==term||tokenPrefix(work.title,term)||tokenPrefix(work.work,term)||
+                    ariaSearchFold(work.item.title.replace(Regex("""(?i)\s+-\s+(single|ep)$"""),"").replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),""))==term)})null
             else identity to term
         }.distinct().singleOrNull()
     val exactLexical=rows.any{sameWork(it.title,q)||sameWork(it.work,q)}
@@ -125,6 +126,9 @@ internal fun rankAriaSearch(query:String,candidates:List<AriaSearchCandidate>,to
             val (artist,term)=verifiedCompound
             if(x.official&&artist in x.artistIdentities){
                 if(title==term||work==term)return hit(0,"verified_exact_work_and_artist")
+                val variantBase=ariaSearchFold(x.title.replace(Regex("""(?i)\s+-\s+(single|ep)$"""),"")
+                    .replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),""))
+                if(variantBase==term&&variantBase!=title)return hit(1,"verified_official_work_version")
                 if(tokenPrefix(title,term)||tokenPrefix(work,term))return hit(1,"verified_work_prefix_and_artist")
             }
             if(title==q)return hit(4,"literal_title_alternative")
