@@ -12,7 +12,6 @@ from catalog_recording_tag_global_eligibility import tables,ident,boolean
 from aria_source_index import require,digest,guid
 from aria_index_catalog_mb_evidence import decode_text
 
-SNAPSHOT="20261216-002810"
 WIDTH={"url":5,"link_type":16,"link":11,"link_attribute":3,"link_attribute_type":8,
  "l_artist_url":9,"l_release_url":9,"l_recording_url":9,"artist":19,"release":14,"recording":9,"release_status":6}
 KINDS=("artist","release","recording")
@@ -99,7 +98,7 @@ def summarize(db):
             "reverse_conflicts":db.execute("SELECT count(*) FROM reverse_conflicts WHERE kind=?",(kind,)).fetchone()[0],
             "entity_provider_conflicts":db.execute("SELECT count(*) FROM entity_conflicts WHERE kind=?",(kind,)).fetchone()[0]}
     return counts
-def run(core,out,scratch):
+def run(core,out,scratch,snapshot):
     require(not out.exists(),"output already exists")
     out.mkdir(parents=True);scratch.mkdir(parents=True)
     # One authenticated tar sweep; selected tables only. No external entity
@@ -156,11 +155,12 @@ def run(core,out,scratch):
     # Retain audit of link conflicts without exporting internal source rows.
     db.executescript("DROP TABLE raw_links; DROP TABLE entity_keys; DROP TABLE eligible_raw;")
     db.commit();db.execute("VACUUM");db.close()
-    meta={"schema":"aria-reference-url-candidates-v1","snapshot":SNAPSHOT,
+    meta={"schema":"aria-reference-url-candidates-v1","snapshot":snapshot,
         "scope":"unsigned_link_inventory_not_live_confirmation_not_public_admission",
         "counts":counts,"database_sha256":digest(out/"reference-links-candidate.sqlite")}
     (out/"summary.json").write_text(json.dumps(meta,indent=2,sort_keys=True))
     print("ARIA_REFERENCE_INVENTORY_COMPLETE",json.dumps(meta,sort_keys=True),flush=True)
 if __name__=="__main__":
-    ap=argparse.ArgumentParser();ap.add_argument("--core",type=Path,required=True);ap.add_argument("--out",type=Path,required=True);ap.add_argument("--scratch",type=Path,required=True);a=ap.parse_args()
-    run(a.core,a.out,a.scratch)
+    ap=argparse.ArgumentParser();ap.add_argument("--core",type=Path,required=True);ap.add_argument("--out",type=Path,required=True);ap.add_argument("--scratch",type=Path,required=True);ap.add_argument("--snapshot",required=True);a=ap.parse_args()
+    require(re.fullmatch(r"[0-9]{8}-[0-9]{6}",a.snapshot) is not None,"invalid verified snapshot date")
+    run(a.core,a.out,a.scratch,a.snapshot)

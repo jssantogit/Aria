@@ -13,7 +13,6 @@ jobs:
       ARIA_MB_BZIP2_DECODER: lbzip2
       ARIA_MB_BZIP2_THREADS: '2'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
-      SNAPSHOT: 20261216-002810
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +32,17 @@ jobs:
           export GNUPGHOME="$(mktemp -d)"
           trap 'rm -rf "$GNUPGHOME"' EXIT
           chmod 700 "$GNUPGHOME"
-          base="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          origin="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport"
+          # Dated snapshots expire. Resolve once, pin and validate the signed checksum.
+          if ! curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/LATEST" -o latest.txt; then
+            curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/" -o listings.html
+            grep -oE 'href="[0-9]{8}-[0-9]{6}/"' listings.html | cut -d'"' -f2 | tr -d '/' | sort -u | tail -1 > latest.txt
+          fi
+          snapshot="$(tr -d '\r\n' < latest.txt)"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          printf '%s\n' "$snapshot" > snapshot.txt
+          echo "ARIA_REFERENCE_SNAPSHOT_CANDIDATE $snapshot"
+          base="$origin/$snapshot"
           curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS" -o SHA256SUMS
           curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS.asc" -o SHA256SUMS.asc
           curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
@@ -53,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/reference-links"
-          python3 -u scripts/aria_reference_link_inventory.py --core "$root/mbdump.tar.bz2" --scratch "$root/scratch" --out "$root/candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -u scripts/aria_reference_link_inventory.py --core "$root/mbdump.tar.bz2" --snapshot "$(cat "$root/snapshot.txt")" --scratch "$root/scratch" --out "$root/candidate" | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e '.scope=="unsigned_link_inventory_not_live_confirmation_not_public_admission"' "$root/candidate/summary.json" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
