@@ -188,7 +188,27 @@ class AriaContributionUiSessionTest {
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
     }
-    @Test fun exactArtistLanesCanVerifyBeforeWorkLanesButFinalProofCanRevoke()=runTest{
+    @Test fun artistReadBudgetAlignsOppositeShelvesAndPreservesDistinctTitles(){
+        val a=AriaReferenceCatalog.AMS
+        val b=AriaReferenceCatalog.SPOTIFY
+        fun ref(id:String,title:String,year:Int)=AriaDirectReferenceReader.EditionRef(id,title,year)
+        fun anchor(c:AriaReferenceCatalog,refs:List<AriaDirectReferenceReader.EditionRef>)=
+            AriaDirectReferenceReader.Anchor(AriaDirectReferenceReader.Seed(c,"artist","Artist"),"Artist",refs,{true})
+        val common=(1..10).map{ref("id$it","Album $it",2000+it)}
+        val x=anchor(a,listOf(ref("old","Album 1",1970),ref("solo","Solo",2020))+common)
+        val y=anchor(b,common.reversed())
+        val reads=alignedArtistReads(listOf(x,y),setOf("album 10"),emptySet())
+        val first=reads.getValue(x.seed)
+        assertEquals(8,first.size)
+        assertEquals("id10",first.first().id)
+        assertEquals("id1",first[1].id)
+        assertEquals(first.map{it.title},reads.getValue(y.seed).map{it.title})
+        assertEquals(8,first.map{it.title}.distinct().size)
+        assertTrue(alignedArtistReads(listOf(x,x),emptySet(),emptySet()).getValue(x.seed).isEmpty())
+    }
+    @Test fun exactArtistLanesCanVerifyBeforeWorkLanesButFinalProofCanRevoke()=checkEarlyArtist(false)
+    @Test fun failedFinalReadWithdrawsEarlyArtist()=checkEarlyArtist(true)
+    private fun checkEarlyArtist(fail:Boolean)=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         fun providerAdapter(provider:ProviderKey)=object:CatalogSearchAdapter{
             override val key=provider
@@ -210,7 +230,7 @@ class AriaContributionUiSessionTest {
         val ui=AriaContributionUiSession(this,{gate},{listOf(providerAdapter(y),providerAdapter(s))},
             evidenceFactory={AriaReferenceSearchEvidence{_,_->
                 calls++
-                if(calls==1)AriaReferenceSearchProof{pairs}else AriaReferenceSearchProof{emptyList()}
+                if(calls==1)AriaReferenceSearchProof{pairs}else if(fail)error("unavailable")else AriaReferenceSearchProof{emptyList()}
             }})
         ui.start("Artist",CatalogSearchKind.entries.toSet());runCurrent()
         assertEquals(1,calls)

@@ -288,7 +288,8 @@ internal class AriaContributionUiSession(
                 // committed pagination proofs.
                 partialProof=proof?:partialProof
             }else{
-                val settled=proof?:partialProof
+                // A failed final read cannot promote provisional or partial facts.
+                val settled=proof
                 partialProof=null;memoProof=null
                 queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
