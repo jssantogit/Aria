@@ -1,0 +1,5 @@
+# Supplemental visual exploration — review only
+
+Twenty-four original editorial composition candidates, across Hip-hop, Rock, K-pop, R&B, electronic, Reggae, Soca, MPB, Blues and Classical. The five 2×2 art masters were generated specifically for Aria, with no third-party artwork or marks. Four supplemental procedural/photographic compositions demonstrate oblique physical lettering, pure type, procedural repeat and an approved exact-source licensed artist matte. The artist photo is CC0 John Petrucci, same source and matte as the reviewed Explore V3. The anonymous soul portrait is conceptual illustration, not a named artist.
+
+Logo: existing official Aria lockup; genuine native contrast, no text backing or scrim. Artwork can be title-free if the external catalogue label is enough. All candidates are square and separate from previously approved square art. No playlist membership, availability, or publication is asserted. No runtime changes, APK, signing or branch merge. Visual review gates scaling.
