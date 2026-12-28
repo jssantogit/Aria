@@ -55,7 +55,7 @@ jobs:
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest
-          test "$(find app/build/music-preview -name '*.png' | wc -l)" -ge 12
+          test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
       - name: Identify native runtime dependencies on failure
         if: failure()
         run: |

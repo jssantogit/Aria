@@ -46,21 +46,39 @@ class MusicExperiencePreviewTest {
         target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
     }
 
-    @Test fun panels() {
+    @Test fun darkPanels() = panels(true)
+
+    @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
+    fun compactLight() = panels(false)
+
+    private fun panels(dark:Boolean) {
         val page=androidx.compose.runtime.mutableStateOf(MusicPanel.ROOT)
+        val prefix=if(dark) "dark-" else "light-"
         ui.setContent {
             host=LocalView.current
-            AriaTheme(darkTheme=true) {
+            AriaTheme(darkTheme=dark) {
                 androidx.compose.runtime.key(page.value) { MusicExperiencePreview(page.value) }
             }
         }
         MusicPanel.entries.forEach { panel ->
             ui.runOnIdle { page.value=panel }
             ui.onNodeWithText(panel.title).assertExists()
-            save(panel.name)
-            if(panel==MusicPanel.LIBRARY || panel==MusicPanel.ADVANCED) {
-                ui.onNodeWithText(if(panel==MusicPanel.LIBRARY) "Opções de download" else "Downloads").performScrollTo()
-                save(panel.name+"-end")
+            if(panel==MusicPanel.ART) ui.onNodeWithTag("PORTRAITS").performScrollTo()
+            if(panel==MusicPanel.RADIO) ui.onNodeWithTag("CONTINUE").performScrollTo()
+            save(prefix+panel.name)
+            if(panel==MusicPanel.LIBRARY) {
+                ui.onNodeWithText("Opções de download").performScrollTo().performClick()
+                ui.onNodeWithTag("WIFI").assertExists()
+                save(prefix+"DOWNLOADS")
+            }
+            if(panel==MusicPanel.ADVANCED) {
+                ui.onNodeWithText("Automática").assertDoesNotExist()
+                ui.onNodeWithTag("AUTO").performClick()
+                ui.onNodeWithText("Busca").assertExists()
+                save(prefix+"CUSTOM")
+                ui.onNodeWithText("Discografia").performScrollTo().performClick()
+                ui.onNodeWithText("Spotify").performClick()
+                save(prefix+"ORDER")
             }
         }
     }
@@ -71,16 +89,9 @@ class MusicExperiencePreviewTest {
 
     private fun checkShortcut(option:String,page:String) {
         ui.setContent { AriaTheme(darkTheme=true) { MusicExperiencePreview() } }
-        ui.onNodeWithTag(option).assertIsOn().performClick()
+        ui.onNodeWithTag("quick-"+option).assertIsOn().performClick()
         ui.onNodeWithTag("open-"+page).performScrollTo().performClick()
         ui.onNodeWithTag(option).performScrollTo().assertIsOff()
     }
 
-    @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
-    fun compactLight() {
-        ui.setContent { host=LocalView.current; AriaTheme(darkTheme=false) { MusicExperiencePreview() } }
-        save("compact-light")
-        ui.onNodeWithTag("open-ADVANCED").performScrollTo().assertIsDisplayed()
-        save("compact-light-end")
-    }
 }
