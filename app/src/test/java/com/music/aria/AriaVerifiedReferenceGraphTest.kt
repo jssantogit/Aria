@@ -83,6 +83,26 @@ class AriaVerifiedReferenceGraphTest{
         assertNull(officialSourceEditionEvidence(row,artist,edition.copy(completeOfficialAudio=false)))
         assertNull(officialSourceEditionEvidence(row.copy(durationMs=210000),artist,edition))
     }
+    @Test fun recordingCodeConfirmsAcrossDifferentOfficialEditionsOnlyAfterArtistProof(){
+        val code="USABC2400001"
+        fun target(a:DirectReferenceArtist,title:String,trackTitle:String="Target",native:String="extra",
+            isrc:String=code):DirectReferenceArtist{
+            val track=DirectReferenceTrack(a.nativeId+native,trackTitle,180000,1,setOf(a.nativeId),recordingIsrc=isrc)
+            val ed=DirectReferenceEdition(a.catalog,a.nativeId+title,a.nativeId,title,2024,true,setOf(a.nativeId),listOf(track))
+            return a.copy(editions=a.editions+ed)
+        }
+        val a=target(artist(AriaReferenceCatalog.AMS,"a"),"Original")
+        val s=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),"Different edition")
+        val key=ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"aextra")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        assertEquals(2,graph.find(key)?.claims?.count{it.proof==AriaIdentityProof.CONCORDANT_RECORDING_ISRC})
+        val wrong=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),"Different edition","Target (Live)")
+        assertNull(buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,wrong))).find(key))
+        val ambiguous=target(s,"Another edition",native="second")
+        assertNull(buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,ambiguous))).find(key))
+        val weak=a.copy(editions=a.editions.takeLast(1))
+        assertNull(buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(weak,s))).find(key))
+    }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")
         val y=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"y")

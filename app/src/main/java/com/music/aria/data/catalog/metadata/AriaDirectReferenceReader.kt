@@ -153,7 +153,7 @@ internal class AriaDirectReferenceReader(
             val contextual=t.artistId==null&&credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title)
             val ids=t.artistId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
             val position=if((t.discNumber?:1)!=1)-1 else t.trackNumber?:if(official)index+1 else -1
-            DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,position,ids,contextual,t.kind==AppleMusicWebKind.SONG)
+            DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,position,ids,contextual,t.kind==AppleMusicWebKind.SONG,recordingIsrc=t.isrc)
         }
         val year=album.releaseDate?.take(4)?.toIntOrNull()
         val exactContext=album.kind==AppleMusicWebKind.ALBUM&&album.isCompilation!=true&&id in credits&&year!=null
@@ -253,7 +253,7 @@ internal class AriaDirectReferenceReader(
                 (t.albumNativeId==null||t.albumNativeId==ref.id)&&
                 (t.credit.isNullOrBlank()||ariaSearchFold(t.credit)==ariaSearchFold(anchor.title))
             val ids=t.artistNativeId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
-            DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,ids,contextual,t.key.kind==Kind.TRACK)
+            DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,ids,contextual,t.key.kind==Kind.TRACK,recordingIsrc=t.recordingIsrc)
         }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.key.id,id,album.title,year,
             complete&&members.all{it.key.kind==Kind.TRACK},credits,tracks,exactContext),explicitAudioRows=members.size,

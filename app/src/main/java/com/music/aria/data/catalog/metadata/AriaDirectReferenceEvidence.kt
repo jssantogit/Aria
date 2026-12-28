@@ -9,6 +9,7 @@ import kotlin.math.abs
 internal data class DirectReferenceTrack(
     val nativeId:String,val title:String,val durationMs:Long,val position:Int,
     val artistNativeIds:Set<String>,val contextualCredit:Boolean=false,val explicitAudio:Boolean=true,
+    val recordingIsrc:String?=null,
 )
 internal data class DirectReferenceEdition(
     val catalog:AriaReferenceCatalog,val nativeId:String,val artistNativeId:String,
@@ -30,6 +31,7 @@ internal data class DirectReferencePartialEditionPair(
 internal data class DirectReferenceArtistPair(
     val left:DirectReferenceArtist,val right:DirectReferenceArtist,
     val editions:List<DirectReferenceEditionPair>,val partialAnchors:List<DirectReferencePartialEditionPair> = emptyList(),
+    val codeRecordings:List<DirectReferenceTrackPair> = emptyList(),
 ){
     val identity:String get()="direct-artist:${left.catalog.name}:${left.nativeId}|${right.catalog.name}:${right.nativeId}"
     val claims:List<AriaReferenceClaim> get()=listOf(left,right).map{
@@ -49,10 +51,15 @@ private fun acceptedEdition(e:DirectReferenceEdition,a:DirectReferenceArtist):Bo
         e.tracks.all{it.nativeId.isNotBlank()&&ariaSearchFold(it.title).isNotBlank()&&
             it.durationMs in 15_000L..7_200_000L&&a.nativeId in it.artistNativeIds&&it.explicitAudio}
 }
+internal fun directReferenceIsrc(raw:String?):String?=raw?.trim()?.uppercase()?.takeIf{it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}"))}
+private fun codesCompatible(a:DirectReferenceTrack,b:DirectReferenceTrack):Boolean{
+    val x=directReferenceIsrc(a.recordingIsrc);val y=directReferenceIsrc(b.recordingIsrc)
+    return x==null||y==null||x==y
+}
 private fun editionMatches(a:DirectReferenceEdition,b:DirectReferenceEdition):Boolean=
     a.catalog!=b.catalog&&a.year==b.year&&directReferenceEditionTitle(a.title)==directReferenceEditionTitle(b.title)&&
         a.tracks.size==b.tracks.size&&a.tracks.zip(b.tracks).all{(x,y)->
-            x.position==y.position&&ariaSearchFold(x.title)==ariaSearchFold(y.title)&&abs(x.durationMs-y.durationMs)<=2_000L&&(!x.contextualCredit||!y.contextualCredit)
+            x.position==y.position&&ariaSearchFold(x.title)==ariaSearchFold(y.title)&&abs(x.durationMs-y.durationMs)<=2_000L&&codesCompatible(x,y)&&(!x.contextualCredit||!y.contextualCredit)
         }
 /** A source may omit videos from a catalog page. Such a page is not a
  * complete edition, but its explicitly audio-only occurrences can be
@@ -78,12 +85,35 @@ private fun matchPositiveAudio(a:DirectReferenceEdition,b:DirectReferenceEdition
         val y=byPosition[x.position]?:continue
         // Overlapping affirmative slots must agree; never use only the
         // convenient matching subset of a contradictory edition.
-        if(ariaSearchFold(x.title)!=ariaSearchFold(y.title)||abs(x.durationMs-y.durationMs)>2_000L)return emptyList()
+        if(ariaSearchFold(x.title)!=ariaSearchFold(y.title)||abs(x.durationMs-y.durationMs)>2_000L||!codesCompatible(x,y))return emptyList()
         if(x.contextualCredit&&y.contextualCredit)continue
         if(left.count{it.nativeId==x.nativeId}!=1||right.count{it.nativeId==y.nativeId}!=1)continue
         matches+=DirectReferenceTrackPair(x,y)
     }
     return matches
+}
+
+/** A recording can belong to different official editions. After the
+ * artist itself is proven, explicit matching codes, title/version, audio,
+ * credit and duration can establish the recording without album equality.
+ * Do not choose between competing native IDs or conflicting versions. */
+private fun matchCodeRecordings(a:DirectReferenceArtist,b:DirectReferenceArtist):List<DirectReferenceTrackPair>{
+    fun candidates(artist:DirectReferenceArtist):Map<String,DirectReferenceTrack>{
+        return artist.editions.filter{partialContext(it,artist)}.flatMap{it.tracks}
+            .filter{it.explicitAudio&&it.nativeId.isNotBlank()&&artist.nativeId in it.artistNativeIds&&
+                it.durationMs in 15_000L..7_200_000L&&ariaSearchFold(it.title).isNotBlank()&&directReferenceIsrc(it.recordingIsrc)!=null}
+            .groupBy{directReferenceIsrc(it.recordingIsrc)!!}.mapNotNull{(code,rows)->
+                val ids=rows.map{it.nativeId}.distinct()
+                val titles=rows.map{ariaSearchFold(it.title)}.distinct()
+                if(ids.size!=1||titles.size!=1||rows.maxOf{it.durationMs}-rows.minOf{it.durationMs}>2_000L)null
+                else code to rows.firstOrNull{!it.contextualCredit}.let{it?:rows.first()}
+            }.toMap()
+    }
+    val left=candidates(a);val right=candidates(b)
+    return left.mapNotNull{(code,x)->right[code]?.takeIf{y->
+        ariaSearchFold(x.title)==ariaSearchFold(y.title)&&abs(x.durationMs-y.durationMs)<=2_000L&&
+            (!x.contextualCredit||!y.contextualCredit)
+    }?.let{DirectReferenceTrackPair(x,it)}}
 }
 
 internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):List<DirectReferenceArtistPair>{
@@ -116,7 +146,7 @@ internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):Li
         // Two distinct official album contexts and >2 independently
         // concordant audio recordings corroborate artist identity. Only
         // full exact editions can be advertised as complete albums.
-        if(exact.size+partial.size>=2&&songs.size>=3)matches+=DirectReferenceArtistPair(a,b,exact,partial)
+        if(exact.size+partial.size>=2&&songs.size>=3)matches+=DirectReferenceArtistPair(a,b,exact,partial,matchCodeRecordings(a,b))
     }
     // Do not pick arbitrary homonyms or merge several native profiles from
     // the same catalog. Independent third-catalog pairs may coexist.
