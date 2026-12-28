@@ -25,6 +25,12 @@ class AriaDirectReferenceEvidenceTest {
         val a=artist(AriaReferenceCatalog.AMS,"a");val b=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"b")
         val match=matchDirectReferenceArtists(listOf(a,b)).single()
         assertEquals(2,match.editions.size)
+        val spotify=artist(AriaReferenceCatalog.SPOTIFY,"s")
+        val withSpotify=matchDirectReferenceArtists(listOf(a,spotify)).single()
+        assertEquals(AriaCatalogConfidence.CONSENSUS,ariaCatalogConfidence(withSpotify.identity,withSpotify.claims))
+        assertEquals(setOf(AriaReferenceCatalog.AMS,AriaReferenceCatalog.SPOTIFY),withSpotify.claims.map{it.catalog}.toSet())
+        val spotifyYtm=matchDirectReferenceArtists(listOf(spotify,b)).single()
+        assertEquals(AriaCatalogConfidence.CONSENSUS,ariaCatalogConfidence(spotifyYtm.identity,spotifyYtm.claims))
         assertEquals(AriaCatalogConfidence.CONSENSUS,ariaCatalogConfidence(match.identity,match.claims))
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.take(1)))).isEmpty())
         assertTrue(matchDirectReferenceArtists(listOf(a,b.copy(editions=b.editions.map{it.copy(completeOfficialAudio=false)}))).isEmpty())
@@ -53,10 +59,7 @@ class AriaDirectReferenceEvidenceTest {
             val result=bounded{reader.read(key,CatalogSearchRequest(CatalogSearchKind.ARTIST,q,"br",1,20))}
             return (result as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items
         }
-        fun <T> appleValue(r:ProviderCallResult<AppleMusicWebEditorialResult<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
-            is AppleMusicWebOutcome.Complete->o.value;is AppleMusicWebOutcome.Partial->o.value;else->null}
-        fun <T> ytValue(r:ProviderCallResult<YouTubeMusicCatalogResponse<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
-            is YouTubeMusicOutcome.Complete->o.value;is YouTubeMusicOutcome.Partial->o.value;else->null}
+        val reference=AriaDirectReferenceReader(gate,{gate},ams,yt)
         val report=mutableListOf("case\tams_artist_candidates\tytm_artist_candidates\tams_artist_details\tytm_artist_details\tcommon_titles\tams_album_details\tytm_album_details\tams_complete\tytm_complete\tconfirmed_artists\tconfirmed_editions\tpaired_track_occurrences\tytm_missing_header\tytm_missing_tracklist\tytm_other_failure\tytm_audio_tracks\tytm_tracks_with_duration\tytm_exact_album_credit")
         var searches=0
         for((i,q) in listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald").withIndex()){
@@ -64,80 +67,48 @@ class AriaDirectReferenceEvidenceTest {
             searches+=listOfNotNull(aRows,yRows).size
             val aCandidates=aRows.orEmpty().filter{ariaSearchFold(it.title)==ariaSearchFold(q)}.take(3)
             val yCandidates=yRows.orEmpty().filter{ariaSearchFold(it.title)==ariaSearchFold(q)}.take(3)
-            val aArtists=aCandidates.mapNotNull{row->appleValue(bounded{ams.artist(row.identity.nativeId,"br")})?.takeIf{
-                it.identity.id==row.identity.nativeId&&it.identity.storefront=="br"&&ariaSearchFold(it.identity.title)==ariaSearchFold(q)}}
-            val yArtists=yCandidates.mapNotNull{row->ytValue(bounded{yt.artist(row.identity.nativeId)})?.takeIf{
-                it.id==row.identity.nativeId&&it.market=="br"&&ariaSearchFold(it.name)==ariaSearchFold(q)}}
-            val aAll=aArtists.flatMap{it.albums+it.singlesAndEps}.distinctBy{it.id}
-            val yAll=yArtists.flatMap{it.albums+it.singlesAndEps}.distinctBy{it.id}
+            val aArtists=aCandidates.mapNotNull{row->reference.artist(AriaDirectReferenceReader.Seed(
+                AriaReferenceCatalog.AMS,row.identity.nativeId,row.title))}
+            val yArtists=yCandidates.mapNotNull{row->reference.artist(AriaDirectReferenceReader.Seed(
+                AriaReferenceCatalog.YOUTUBE_MUSIC,row.identity.nativeId,row.title))}
+            val aAll=aArtists.flatMap{it.refs}.distinctBy{it.id}
+            val yAll=yArtists.flatMap{it.refs}.distinctBy{it.id}
             val common=aAll.map{directReferenceEditionTitle(it.title)}.toSet().intersect(yAll.map{directReferenceEditionTitle(it.title)}.toSet()).filter{it.isNotBlank()}.take(8).toSet()
             var aDetails=0;var yDetails=0;var aComplete=0;var yComplete=0
             var yMissingHeader=0;var yMissingTracklist=0;var yOtherFailure=0;var yAudio=0;var yDuration=0;var yCredit=0
             val artistEvidence=mutableListOf<DirectReferenceArtist>()
-            for(artist in aArtists){
-                val id=artist.identity.id;val title=artist.identity.title
+            val yReasons=sortedMapOf<String,Int>()
+            for(anchor in aArtists+yArtists){
                 val editions=mutableListOf<DirectReferenceEdition>()
-                for(ref in (artist.albums+artist.singlesAndEps).distinctBy{it.id}.filter{directReferenceEditionTitle(it.title) in common}.take(8)){
-                    val result=bounded{ams.album(ref.id,"br")}
-                    val response=appleValue(result)?:continue
-                    aDetails++
-                    val sourceComplete=(result as? ProviderCallResult.Success)?.value?.outcome is AppleMusicWebOutcome.Complete
-                    val album=response.identity
-                    val credits=response.artists.filter{it.kind==AppleMusicWebKind.ARTIST}.map{it.id}.toSet()
-                    val official=sourceComplete&&!response.possiblyTruncated&&album.id==ref.id&&album.storefront=="br"&&
-                        album.isCompilation!=true&&album.trackCount==response.tracks.size&&
-                        response.tracks.isNotEmpty()&&response.tracks.all{it.kind==AppleMusicWebKind.SONG}
-                    if(official)aComplete++
-                    val tracks=response.tracks.mapIndexed{index,t->
-                        val ids=if(t.artistId!=null)setOf(t.artistId) else if(credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title))setOf(id)else emptySet()
-                        DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,index+1,
-                            ids.filterNotNull().toSet())
-                    }
-                    editions+=DirectReferenceEdition(AriaReferenceCatalog.AMS,album.id,id,album.title,album.releaseDate?.take(4)?.toIntOrNull(),
-                        official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks)
-                }
-                artistEvidence+=DirectReferenceArtist(AriaReferenceCatalog.AMS,id,title,editions)
-            }
-            for(artist in yArtists){
-                val editions=mutableListOf<DirectReferenceEdition>()
-                for(ref in (artist.albums+artist.singlesAndEps).distinctBy{it.id}.filter{directReferenceEditionTitle(it.title) in common}.take(8)){
-                    val result=bounded{yt.album(ref.id)}
-                    val response=ytValue(result)
-                    if(response==null){
-                        val cause=(result as? ProviderCallResult.Failed)?.cause
-                        when{
-                            cause is YouTubeMusicProtocolException&&cause.message=="Missing YouTube Music collection title"->yMissingHeader++
-                            cause is YouTubeMusicProtocolException&&cause.message?.contains("tracklist")==true->yMissingTracklist++
+                for(ref in anchor.refs.filter{directReferenceEditionTitle(it.title) in common}.take(8)){
+                    val read=reference.edition(anchor,ref)
+                    val e=read.edition
+                    if(anchor.seed.catalog==AriaReferenceCatalog.YOUTUBE_MUSIC)read.reasons.forEach{reason->yReasons[reason]=(yReasons[reason]?:0)+1}
+                    if(anchor.seed.catalog==AriaReferenceCatalog.AMS){
+                        if(e!=null)aDetails++
+                        if(e?.completeOfficialAudio==true)aComplete++
+                    }else{
+                        if(e!=null)yDetails++
+                        if(e?.completeOfficialAudio==true)yComplete++
+                        when(read.failure){
+                            AriaDirectReferenceReader.Failure.MISSING_HEADER->yMissingHeader++
+                            AriaDirectReferenceReader.Failure.MISSING_TRACKLIST->yMissingTracklist++
+                            null->Unit
                             else->yOtherFailure++
                         }
-                        continue
+                        yAudio+=read.explicitAudioRows;yDuration+=read.durationRows
+                        if(read.exactCredit)yCredit++
                     }
-                    yDetails++
-                    val sourceComplete=(result as? ProviderCallResult.Success)?.value?.outcome is YouTubeMusicOutcome.Complete
-                    val credits=response.artists.mapNotNull{it.browseId}.toSet()
-                    yAudio+=response.tracks.count{YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)}
-                    yDuration+=response.tracks.count{it.durationMs!=null}
-                    if(artist.id in credits)yCredit++
-                    val official=sourceComplete&&response.kind==YouTubeMusicKind.ALBUM&&response.id==ref.id&&response.market=="br"&&
-                        response.releaseType in setOf(YouTubeMusicReleaseType.ALBUM,YouTubeMusicReleaseType.EP,YouTubeMusicReleaseType.SINGLE)&&
-                        response.continuation==null&&response.filteredVideoCount==0&&response.rawPositionCount==response.tracks.size&&
-                        response.tracks.isNotEmpty()&&response.tracks.all{it.kind==YouTubeMusicKind.SONG&&YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)}
-                    if(official)yComplete++
-                    val tracks=response.tracks.map{t->
-                        val ids=t.artists.mapNotNull{it.browseId}.toSet().ifEmpty{
-                            if(credits==setOf(artist.id)&&t.artists.size==1&&ariaSearchFold(t.artists[0].name)==ariaSearchFold(artist.name))setOf(artist.id)else emptySet()
-                        }
-                        DirectReferenceTrack(t.id,t.title,t.durationMs?:-1,t.sourcePosition?:-1,ids)
-                    }
-                    editions+=DirectReferenceEdition(AriaReferenceCatalog.YOUTUBE_MUSIC,response.id,artist.id,response.title,response.releaseYear,official,credits,tracks)
+                    if(e!=null)editions+=e
                 }
-                artistEvidence+=DirectReferenceArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,artist.id,artist.name,editions)
+                if(anchor.current())artistEvidence+=DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions)
             }
             val matches=matchDirectReferenceArtists(artistEvidence)
             val row=listOf(i+1,aRows?.let{aCandidates.size}?:-1,yRows?.let{yCandidates.size}?:-1,aArtists.size,yArtists.size,common.size,
                 aDetails,yDetails,aComplete,yComplete,matches.size,matches.sumOf{it.editions.size},
                 matches.sumOf{m->m.editions.sumOf{it.left.tracks.size}},yMissingHeader,yMissingTracklist,yOtherFailure,yAudio,yDuration,yCredit).joinToString("\t")
             report+=row;println("ARIA_DIRECT_EVIDENCE "+row)
+            println("ARIA_DIRECT_REJECTIONS case=${i+1} "+yReasons.entries.joinToString(","){(k,v)->"$k=$v"})
         }
         val dir=File(System.getenv("ARIA_DIRECT_REFERENCE_REPORT")?:"build/direct-reference-observation")
         check(dir.exists()||dir.mkdirs())

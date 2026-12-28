@@ -1,0 +1,232 @@
+package com.music.aria.data.catalog.metadata
+
+import com.music.aria.data.catalog.provider.applemusicweb.*
+import com.music.aria.data.catalog.provider.spotify.*
+import com.music.aria.data.catalog.provider.youtubemusic.*
+import com.music.aria.data.providers.*
+import com.music.aria.data.spotify.SpotifyLibrary
+import com.music.aria.ui.AriaReferenceCatalog
+import com.music.aria.ui.ariaSearchFold
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The source-native evidence reader used by public search, not an offline
+ * title matcher. All metadata reads require the ORIGINAL provider's search
+ * and editorial lease, and Spotify's existing signed-in session. No audio. */
+internal class AriaDirectReferenceReader(
+    private val gate:ProviderPolicyGate,
+    private val currentGate:()->ProviderPolicyGate?,
+    private val apple:AppleMusicWebEditorialGateway=AppleMusicWebEditorialGateway(
+        AppleMusicWebCatalog(AppleMusicWebPolicyTransport(admission=RateLimitedProviderTransport{gate})),gate),
+    private val youtube:YouTubeMusicCatalogGateway=YouTubeMusicCatalogGateway(
+        YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{gate}),gate),
+    private val clock:()->Long={System.currentTimeMillis()},
+) {
+    internal data class Seed(val catalog:AriaReferenceCatalog,val nativeId:String,val title:String)
+    internal data class EditionRef(val id:String,val title:String,val year:Int?=null,val youtubeType:YouTubeMusicReleaseType?=null)
+    internal data class Anchor internal constructor(
+        val seed:Seed,val title:String,val refs:List<EditionRef>,internal val current:()->Boolean,
+    )
+    internal enum class Failure { UNAVAILABLE, MISSING_HEADER, MISSING_TRACKLIST, STALE }
+    internal data class EditionRead(val edition:DirectReferenceEdition?=null,val failure:Failure?=null,
+        val explicitAudioRows:Int=0,val durationRows:Int=0,val exactCredit:Boolean=false,val reasons:Set<String> = emptySet())
+    private data class Memo<T>(val value:T,val at:Long)
+    private val artistCache=LinkedHashMap<Seed,Memo<Anchor>>(64,.75f,true)
+    private val editionCache=LinkedHashMap<Pair<Seed,EditionRef>,Memo<Pair<Anchor,EditionRead>>>(128,.75f,true)
+    private val ttl=5*60_000L
+    private fun <K,V> remembered(cache:LinkedHashMap<K,Memo<V>>,key:K):V? = synchronized(cache){
+        val row=cache[key]?:return@synchronized null
+        row.value.takeIf{clock()-row.at in 0..ttl}?:run{cache.remove(key);null}
+    }
+    private fun <K,V> remember(cache:LinkedHashMap<K,Memo<V>>,key:K,value:V,max:Int)=synchronized(cache){
+        cache[key]=Memo(value,clock())
+        while(cache.size>max)cache.remove(cache.keys.first())
+    }
+    private val auth=SpotifyLibrary.auth
+    private val spotify by lazy {
+        val active={isCurrent(AriaReferenceCatalog.SPOTIFY)}
+        Discovery(SpotifyMetadataHttp(active,auth),active)
+    }
+    private fun provider(catalog:AriaReferenceCatalog)=when(catalog){
+        AriaReferenceCatalog.AMS->BuiltInProviderKeys.APPLE_MUSIC_WEB
+        AriaReferenceCatalog.SPOTIFY->BuiltInProviderKeys.SPOTIFY
+        AriaReferenceCatalog.YOUTUBE_MUSIC->BuiltInProviderKeys.YOUTUBE_MUSIC
+    }
+    private fun isCurrent(catalog:AriaReferenceCatalog):Boolean =
+        currentGate()===gate&&gate.open(ProviderCapability.CATALOG_SEARCH,provider(catalog))!=null&&
+            gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,provider(catalog))!=null&&
+            (catalog!=AriaReferenceCatalog.SPOTIFY||auth!=null&&SpotifyLibrary.auth===auth)
+    private fun lease(catalog:AriaReferenceCatalog):ProviderReadLease?=ProviderReadLease.acquire(gate,listOf(
+        ProviderCapability.CATALOG_SEARCH to provider(catalog),ProviderCapability.EDITORIAL_DISCOGRAPHY to provider(catalog)))
+    private suspend fun <T> bounded(block:suspend()->T):T?=withTimeoutOrNull(35_000L){
+        try{block()}catch(c:CancellationException){throw c}catch(_:Exception){null}
+    }
+    private fun <T> appleValue(r:ProviderCallResult<AppleMusicWebEditorialResult<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
+        is AppleMusicWebOutcome.Complete->o.value;is AppleMusicWebOutcome.Partial->o.value;else->null}
+    private fun <T> ytValue(r:ProviderCallResult<YouTubeMusicCatalogResponse<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
+        is YouTubeMusicOutcome.Complete->o.value;is YouTubeMusicOutcome.Partial->o.value;else->null}
+    suspend fun artist(seed:Seed):Anchor?{
+        val ticket=lease(seed.catalog)?:return null
+        fun current()=ticket.isCurrent()&&isCurrent(seed.catalog)
+        if(!current()||seed.title.isBlank()||seed.nativeId.isBlank())return null
+        remembered(artistCache,seed)?.takeIf{it.current()}?.let{return it}
+        val info:Pair<String,List<EditionRef>> = when(seed.catalog){
+            AriaReferenceCatalog.AMS->{
+                val r=appleValue(bounded{apple.artist(seed.nativeId,"br")})?:return null
+                if(r.identity.id!=seed.nativeId||r.identity.storefront!="br"||r.identity.kind!=AppleMusicWebKind.ARTIST)return null
+                r.identity.title to (r.albums+r.singlesAndEps).filter{it.kind==AppleMusicWebKind.ALBUM}.map{EditionRef(it.id,it.title,it.releaseDate?.take(4)?.toIntOrNull())}
+            }
+            AriaReferenceCatalog.YOUTUBE_MUSIC->{
+                val r=ytValue(bounded{youtube.artist(seed.nativeId)})?:return null
+                if(r.id!=seed.nativeId||r.market!="br")return null
+                r.name to (r.albums+r.singlesAndEps).filter{it.kind==YouTubeMusicKind.ALBUM}.map{EditionRef(it.id,it.title,it.releaseYear,it.releaseType)}
+            }
+            AriaReferenceCatalog.SPOTIFY->{
+                val key=runCatching{Key(Kind.ARTIST,seed.nativeId)}.getOrNull()?:return null
+                val r=(bounded{spotify.load(Query.forKey(key))} as? Outcome.Ready)?.page?:return null
+                val subject=r.subject?.takeIf{it.key==key}?:return null
+                subject.title to (r.groups[Section.ALBUMS].orEmpty()+r.groups[Section.SINGLES].orEmpty()+
+                    r.groups[Section.LATEST].orEmpty()+r.groups[Section.POPULAR].orEmpty())
+                    .filter{it.key.kind==Kind.ALBUM&&it.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true}
+                    .map{EditionRef(it.key.id,it.title,it.date?.take(4)?.toIntOrNull())}
+            }
+        }
+        if(!current()||ariaSearchFold(info.first)!=ariaSearchFold(seed.title))return null
+        val refs=info.second.distinct().groupBy{it.id}.values.mapNotNull{it.singleOrNull()}
+        return Anchor(seed,info.first,refs,::current).also{remember(artistCache,seed,it,96)}
+    }
+
+    suspend fun edition(anchor:Anchor,ref:EditionRef):EditionRead{
+        if(!anchor.current()||ref !in anchor.refs)return EditionRead(failure=Failure.STALE)
+        val cacheKey=anchor.seed to ref
+        remembered(editionCache,cacheKey)?.takeIf{it.first.current()}?.let{return it.second}
+        val result=when(anchor.seed.catalog){
+            AriaReferenceCatalog.AMS->appleEdition(anchor,ref)
+            AriaReferenceCatalog.YOUTUBE_MUSIC->ytEdition(anchor,ref)
+            AriaReferenceCatalog.SPOTIFY->spotifyEdition(anchor,ref)
+        }
+        if(!anchor.current())return EditionRead(failure=Failure.STALE)
+        if(result.edition!=null)remember(editionCache,cacheKey,anchor to result,256)
+        return result
+    }
+    private suspend fun appleEdition(anchor:Anchor,ref:EditionRef):EditionRead{
+        val id=anchor.seed.nativeId;val title=anchor.title
+        val result=bounded{apple.album(ref.id,"br")}
+        val response=appleValue(result)?:return EditionRead(failure=Failure.UNAVAILABLE)
+        val album=response.identity
+        if(album.id!=ref.id||album.storefront!="br"||directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))
+            return EditionRead(failure=Failure.UNAVAILABLE)
+        val credits=response.artists.filter{it.kind==AppleMusicWebKind.ARTIST}.map{it.id}.toSet()
+        val official=(result as? ProviderCallResult.Success)?.value?.outcome is AppleMusicWebOutcome.Complete&&
+            !response.possiblyTruncated&&album.isCompilation!=true&&album.trackCount==response.tracks.size&&
+            response.tracks.isNotEmpty()&&response.tracks.all{it.kind==AppleMusicWebKind.SONG}
+        val tracks=response.tracks.mapIndexed{index,t->
+            val ids=if(t.artistId!=null)setOf(t.artistId) else if(credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title))setOf(id)else emptySet()
+            DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,index+1,ids.filterNotNull().toSet())
+        }
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,album.releaseDate?.take(4)?.toIntOrNull(),
+            official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks),
+            explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits)
+    }
+    private suspend fun ytEdition(anchor:Anchor,ref:EditionRef):EditionRead{
+        val result=bounded{youtube.album(ref.id)}
+        val response=ytValue(result)?:run{
+            val cause=(result as? ProviderCallResult.Failed)?.cause
+            val reason=when{
+                cause is YouTubeMusicProtocolException&&cause.message=="Missing YouTube Music collection title"->Failure.MISSING_HEADER
+                cause is YouTubeMusicProtocolException&&cause.message?.contains("tracklist")==true->Failure.MISSING_TRACKLIST
+                else->Failure.UNAVAILABLE
+            }
+            return EditionRead(failure=reason)
+        }
+        val id=anchor.seed.nativeId
+        if(response.id!=ref.id||response.market!="br"||directReferenceEditionTitle(response.title)!=directReferenceEditionTitle(ref.title))
+            return EditionRead(failure=Failure.UNAVAILABLE)
+        val credits=response.artists.mapNotNull{it.browseId}.toSet()
+        val supported=setOf(YouTubeMusicReleaseType.ALBUM,YouTubeMusicReleaseType.EP,YouTubeMusicReleaseType.SINGLE)
+        // Album headers can omit the format/year that the same official
+        // artist's exact album-ID row stated. Reuse that explicit fact only
+        // for this exact ID/title; contradictory positive facts never merge.
+        val detailType=response.releaseType
+        val refType=ref.youtubeType?.takeUnless{it==YouTubeMusicReleaseType.UNKNOWN}
+        val effectiveType=if(detailType==YouTubeMusicReleaseType.UNKNOWN)refType else detailType
+        val yearConflict=response.releaseYear!=null&&ref.year!=null&&response.releaseYear!=ref.year
+        val typeConflict=detailType!=YouTubeMusicReleaseType.UNKNOWN&&refType!=null&&detailType!=refType
+        val year=response.releaseYear?:ref.year
+        val reasons=linkedSetOf<String>()
+        if((result as? ProviderCallResult.Success)?.value?.outcome !is YouTubeMusicOutcome.Complete)reasons+="partial"
+        if(response.kind!=YouTubeMusicKind.ALBUM)reasons+="kind"
+        if(effectiveType==null||effectiveType !in supported)reasons+="format"
+        if(typeConflict)reasons+="format_conflict"
+        if(yearConflict)reasons+="year_conflict"
+        if(response.continuation!=null)reasons+="continuation"
+        if(response.filteredVideoCount!=0)reasons+="video"
+        if(response.rawPositionCount!=response.tracks.size)reasons+="row_count"
+        if(response.tracks.isEmpty())reasons+="empty"
+        if(response.tracks.any{it.kind!=YouTubeMusicKind.SONG||!YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)})reasons+="audio"
+        val official=reasons.isEmpty()
+        if(year==null)reasons+="year_missing"
+        if(id !in credits)reasons+="album_credit"
+        val tracks=response.tracks.map{t->
+            val ids=t.artists.mapNotNull{it.browseId}.toSet().ifEmpty{
+                if(credits==setOf(id)&&t.artists.size==1&&ariaSearchFold(t.artists[0].name)==ariaSearchFold(anchor.title))setOf(id)else emptySet()
+            }
+            DirectReferenceTrack(t.id,t.title,t.durationMs?:-1,t.sourcePosition?:-1,ids)
+        }
+        if(tracks.any{id !in it.artistNativeIds})reasons+="track_credit"
+        if(tracks.any{it.durationMs<=0})reasons+="duration"
+        if(tracks.map{it.position}!=(1..tracks.size).toList())reasons+="position"
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,response.id,id,response.title,year,official,credits,tracks),
+            explicitAudioRows=response.tracks.count{YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)},
+            durationRows=response.tracks.count{it.durationMs!=null},exactCredit=id in credits,reasons=reasons)
+    }
+    private suspend fun spotifyEdition(anchor:Anchor,ref:EditionRef):EditionRead{
+        val key=runCatching{Key(Kind.ALBUM,ref.id)}.getOrNull()?:return EditionRead(failure=Failure.UNAVAILABLE)
+        val first=(bounded{spotify.load(Query.forKey(key))} as? Outcome.Ready)?.page?:return EditionRead(failure=Failure.UNAVAILABLE)
+        val album=first.subject?.takeIf{it.key==key}?:return EditionRead(failure=Failure.UNAVAILABLE)
+        if(directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))return EditionRead(failure=Failure.UNAVAILABLE)
+        val credits=first.groups[Section.ARTISTS].orEmpty().filter{it.key.kind==Kind.ARTIST}.map{it.key.id}.toSet()
+        val members=first.groups[Section.MEMBERS].orEmpty().toMutableList()
+        // Positive complete-edition proof only. No metadata inference from
+        // a truncated page; albums beyond the bounded 60 tracks stay pending.
+        val total=first.total
+        val complete=!first.partial&&first.next==null&&total==members.size&&first.raw==members.size&&
+            members.isNotEmpty()&&members.size<=60&&album.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true
+        val id=anchor.seed.nativeId
+        val tracks=members.map{t->DirectReferenceTrack(t.key.id,t.title,t.durationMs?:-1,t.position?:-1,
+            t.artistNativeId?.let{setOf(it)}?:if(credits==setOf(id)&&ariaSearchFold(t.credit.orEmpty())==ariaSearchFold(anchor.title))setOf(id)else emptySet())}
+        return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.key.id,id,album.title,album.date?.take(4)?.toIntOrNull(),
+            complete&&members.all{it.key.kind==Kind.TRACK},credits,tracks),explicitAudioRows=members.size,
+            durationRows=members.count{it.durationMs!=null},exactCredit=id in credits)
+    }
+    internal data class Resolution(val pairs:List<DirectReferenceArtistPair>,val anchors:List<Anchor>){
+        fun currentPairs():List<DirectReferenceArtistPair>{
+            val active=anchors.filter{it.current()}.map{it.seed.catalog to it.seed.nativeId}.toSet()
+            return pairs.filter{(it.left.catalog to it.left.nativeId) in active&&(it.right.catalog to it.right.nativeId) in active}
+        }
+    }
+    /** Only committed, bounded candidate seeds enter this work. Read at most
+     * two plausible artist-name groups, three native candidates per catalog
+     * and eight common edition names; never fetch a whole artist catalog. */
+    suspend fun resolve(seeds:List<Seed>,query:String):Resolution{
+        val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
+            .distinct().groupBy{ariaSearchFold(it.title)}.values
+            .filter{rows->rows.map{it.catalog}.distinct().size>=2}
+            .sortedWith(compareByDescending<List<Seed>>{ariaSearchFold(it.first().title)==ariaSearchFold(query)}
+                .thenByDescending{it.map{seed->seed.catalog}.distinct().size}).take(2)
+        val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
+        for(group in groups){
+            val anchors=group.groupBy{it.catalog}.values.flatMap{it.take(3)}.mapNotNull{artist(it)}
+            allAnchors+=anchors
+            val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
+                .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}.take(8).toSet()
+            if(shared.size<2)continue
+            for(anchor in anchors){
+                val editions=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}.take(8)
+                    .mapNotNull{edition(anchor,it).edition}
+                if(anchor.current())evidence+=DirectReferenceArtist(anchor.seed.catalog,anchor.seed.nativeId,anchor.title,editions)
+            }
+        }
+        return Resolution(matchDirectReferenceArtists(evidence),allAnchors)
+    }
+}
