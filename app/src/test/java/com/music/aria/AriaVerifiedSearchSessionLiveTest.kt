@@ -24,11 +24,13 @@ class AriaVerifiedSearchSessionLiveTest{
             choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
         val session=AriaContributionUiSession(this,{gate})
         val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
-        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks\tverified_official_labels")
+        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks\tverified_official_labels\tfirst_visible_ms")
         var exactArtistCases=0;var exactTrackCases=0;var officialVariant=false
         for((i,q) in corpus.withIndex()){
             val start=System.currentTimeMillis()
             session.start(q,CatalogSearchKind.entries.toSet())
+            val first=withTimeoutOrNull(180_000L){session.search.first{it.query==q&&(it.rows.isNotEmpty()||!it.loading)}}
+            val firstMs=if(first?.rows?.isNotEmpty()==true)System.currentTimeMillis()-start else -1L
             val settled=withTimeoutOrNull(180_000L){session.search.first{it.query==q&&!it.loading}}!=null
             val all=session.visibleVerifiedRows().take(20)
             val proof=all.mapNotNull{session.visibleProof(it)}
@@ -59,7 +61,7 @@ class AriaVerifiedSearchSessionLiveTest{
                 counts.count{it==AriaCatalogConfidence.CONSENSUS},counts.count{it==AriaCatalogConfidence.VERIFIED_SINGLE},
                 duplicate,System.currentTimeMillis()-start,diagnostics.rawRows,diagnostics.seeds,diagnostics.compoundHints,diagnostics.supplemental,diagnostics.graphArtists,diagnostics.graphTracks,all.count{!it.artworkUrl.isNullOrBlank()},diagnostics.graphTargetTracks,diagnostics.candidateTargetTracks,
                 all.filter{r->referenceSearchKey(r)?.let{officialSourceEditionLabel(it.catalog,r.title)}==true}
-                    .joinToString(" | "){it.title.replace(Regex("[\\t\\r\\n]")," ")}).joinToString("\t")
+                    .joinToString(" | "){it.title.replace(Regex("[\\t\\r\\n]")," ")},firstMs).joinToString("\t")
             report+=line
             assertEquals("Every displayed row retains current evidence",all.size,proof.size)
             assertTrue(counts.none{it==AriaCatalogConfidence.UNVERIFIED})

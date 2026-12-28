@@ -11,6 +11,7 @@ import com.music.aria.ui.AriaNativeDetailCursor
 import com.music.aria.ui.AriaNativeDetailChunk
 import com.music.aria.data.model.*
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.delay
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -160,6 +161,31 @@ class AriaContributionUiSessionTest {
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         admitted=true
         assertEquals(1,ui.visibleVerifiedRows().size)
+        ui.clear()
+    }
+    @Test fun partialBatchAlreadyVerifiedAndWithdrawnIfFinalProofDisagrees()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val count=mutableMapOf<ProviderKey,Int>()
+        val pairs=matchDirectReferenceArtists(listOf(
+            proofArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,"UCartist",true),
+            proofArtist(AriaReferenceCatalog.SPOTIFY,"z".repeat(22),false)))
+        val ui=AriaContributionUiSession(this,{gate},{listOf(adapter(y,count),adapter(s,count))},
+            evidenceFactory={object:AriaReferenceSearchEvidence{
+                override suspend fun verify(query:String,rows:List<CatalogSearchItem>)=AriaReferenceSearchProof{emptyList()}
+                override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
+                    onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof{
+                    onPartial(AriaReferenceSearchProof{pairs})
+                    delay(100)
+                    return AriaReferenceSearchProof{emptyList()}
+                }
+            }})
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));runCurrent()
+        assertTrue(ui.search.value.loading)
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        assertNotNull(ui.visibleProof(ui.visibleVerifiedRows().single()))
+        advanceUntilIdle()
+        assertFalse(ui.search.value.loading)
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
     }
     @Test fun identicalRawRowsWithoutProofNeverAppear()=runTest{

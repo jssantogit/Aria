@@ -52,6 +52,8 @@ internal class AriaContributionUiSession(
     private var cacheAuth:SpotifyLibrary.Auth?=null
     private var evidenceReader:AriaReferenceSearchEvidence?=null
     private val proofs=mutableListOf<AriaReferenceSearchProof>()
+    private var partialProof:AriaReferenceSearchProof?=null
+    private fun activeProofs()=proofs+listOfNotNull(partialProof)
     private data class GraphMemo(val owner:ProviderPolicyGate,val pairs:List<DirectReferenceArtistPair>,
         val official:List<AriaVerifiedOfficialSourceEdition>,val graph:AriaVerifiedReferenceGraph)
     private var graphMemo:GraphMemo?=null
@@ -112,8 +114,8 @@ internal class AriaContributionUiSession(
             return current.open(ProviderCapability.CATALOG_SEARCH,key)!=null&&
                 current.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key)!=null
         }
-        val pairs=proofs.flatMap{it.currentPairs()}.filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
-        val official=proofs.flatMap{it.currentOfficialEditions()}.filter{allowed(it.candidate.catalog)}
+        val pairs=activeProofs().flatMap{it.currentPairs()}.filter{allowed(it.left.catalog)&&allowed(it.right.catalog)}
+        val official=activeProofs().flatMap{it.currentOfficialEditions()}.filter{allowed(it.candidate.catalog)}
         graphMemo?.takeIf{it.owner===current&&it.pairs==pairs&&it.official==official}?.let{return it.graph}
         val compiled=mergeSearchProofs(listOf(object:AriaReferenceSearchProof{
             override fun currentPairs()=pairs
@@ -134,11 +136,11 @@ internal class AriaContributionUiSession(
         val targets=proof.groups.filter{g->g.type==AriaSearchType.TRACK&&g.titles.values.any(::target)&&
             proof.groups.any{artist->artist.type==AriaSearchType.ARTIST&&artist.identity in g.artists&&
                 artist.titles.values.any{title->hints.any{ariaSearchFold(it.artist)==ariaSearchFold(title)}}}}
-        val candidates=(rows+proofs.flatMap{it.currentRows()}).distinctBy{it.identity}.count{row->
+        val candidates=(rows+activeProofs().flatMap{it.currentRows()}).distinctBy{it.identity}.count{row->
             referenceSearchKey(row)?.let(proof::find) in targets&&target(row.title)
         }
         return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
-            proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
+            activeProofs().sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
     fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
         val key=directReferenceArtistTitle(title)
@@ -155,7 +157,7 @@ internal class AriaContributionUiSession(
         val prefix=_search.value.rows.take(_search.value.visibleLimit).mapNotNull{row->
             referenceSearchKey(row)?.let(current::find)?.let{"${it.type.name}|${it.identity}"}
         }
-        val rows=(rawRows()+proofs.flatMap{it.currentRows()}.filter{row->
+        val rows=(rawRows()+activeProofs().flatMap{it.currentRows()}.filter{row->
             owner?.open(ProviderCapability.CATALOG_SEARCH,row.identity.provider)!=null&&sourceKey(row)!=null
         })
         val gateOwner=owner?.takeIf{gate()===it}
@@ -205,15 +207,19 @@ internal class AriaContributionUiSession(
         lastProofInput=input
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;val page=pagePreferred;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{source.verify(query,raw,page)}catch(c:CancellationException){throw c}catch(_:Exception){null}
+            val proof=try{source.verify(query,raw,page){partial->
+                if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){partialProof=partial;publish()}
+            }}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
-            if(proof!=null)proofs+=proof // preserve verified prefix across user-driven pages; cleared on query change
+            val settled=proof?:partialProof
+            partialProof=null
+            if(settled!=null)proofs+=settled // preserve verified prefix across user-driven pages; cleared on query change
             proofPending=false;scheduleProof();publish()
         }
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null
+        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
@@ -269,7 +275,7 @@ internal class AriaContributionUiSession(
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
-            proofEpoch++;proofJob?.cancel();proofPending=false;lastProofInput=null
+            proofEpoch++;proofJob?.cancel();proofPending=false;lastProofInput=null;partialProof=null
         }
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
         reader=nextReader

@@ -15,6 +15,8 @@ internal fun interface AriaReferenceSearchEvidence{
     suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof
     suspend fun verify(query:String,rows:List<CatalogSearchItem>,
         pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows)
+    suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
+        onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof=verify(query,rows,pagePreferred)
 }
 internal fun referenceArtistSeeds(rows:List<CatalogSearchItem>,query:String):List<AriaDirectReferenceReader.Seed>{
     val folded=ariaSearchFold(query)
@@ -115,7 +117,9 @@ internal class DirectAriaReferenceSearchEvidence(
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
     private val memo=AriaReferenceCandidateMemo()
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof=verify(query,rows,emptySet())
-    override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
+    override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows,pagePreferred){}
+    override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
+        onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
         suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
             native.eligible(kind).map{provider->async{
@@ -147,7 +151,16 @@ internal class DirectAriaReferenceSearchEvidence(
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
         val hints=referenceCompoundHints(query,rows)
-        var resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints)
+        var resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints,
+            onPartial={early->
+                if(currentGate()===gate)onPartial(object:AriaReferenceSearchProof{
+                    override fun currentPairs()=early.currentPairs()
+                    override fun currentRows()=early.currentRows().map{row->
+                        val cap=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK
+                        if(gate.open(cap,row.identity.provider)==null)row.copy(artworkUrl=null)else row
+                    }
+                })
+            })
         var graph=buildVerifiedReferenceGraph(resolution.currentPairs())
         // Work search can return different official editions on different
         // catalogs. For an already-proved artist, follow the actual

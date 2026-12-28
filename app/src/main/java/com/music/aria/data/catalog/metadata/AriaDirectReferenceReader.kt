@@ -400,7 +400,7 @@ internal class AriaDirectReferenceReader(
      * and eight common edition names; never fetch a whole artist catalog. */
     suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet(),
         candidateRows:List<CatalogSearchItem> = emptyList(),
-        compoundHints:List<ReferenceCompoundHint> = emptyList()):Resolution{
+        compoundHints:List<ReferenceCompoundHint> = emptyList(),onPartial:((Resolution)->Unit)?=null):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{directReferenceArtistTitle(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
@@ -413,7 +413,7 @@ internal class AriaDirectReferenceReader(
             // Different providers can progress independently. Keep each
             // provider sequential under its existing transport policy.
             val anchors=coroutineScope{group.groupBy{it.catalog}.values.map{source->async{
-                source.take(3).mapNotNull{artist(it)}
+                source.distinctBy{it.nativeId}.take(3).mapNotNull{artist(it)}
             }}.awaitAll().flatten()}
             allAnchors+=anchors
             val preferredTitles=(anchors.flatMap{a->a.refs.filter{(a.seed.catalog to it.id) in preferred}.map{directReferenceEditionTitle(it.title)}}+
@@ -424,11 +424,34 @@ internal class AriaDirectReferenceReader(
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
                 .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys}.take(8).toSet()
+            fun sharedRefs(anchor:Anchor)=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
+                .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
+            // Publish a first verified artist batch only when the literal
+            // intent has no competing native artist IDs in any source.
+            // Every early row already passes the same independent full
+            // proof; the complete round can add or revoke it. Reuse reads
+            // in this round instead of fetching the initial editions twice.
+            val early=if(onPartial!=null&&preferred.isEmpty()&&compoundHints.isEmpty()&&
+                directReferenceArtistTitle(group.first().title)==directReferenceArtistTitle(query)&&
+                group.groupBy{it.catalog}.values.all{it.map{seed->seed.nativeId}.distinct().size==1}&&
+                anchors.map{it.seed.catalog}.distinct().size>=2){
+                coroutineScope{anchors.map{anchor->async{
+                    anchor.seed to sharedRefs(anchor).take(4).associateWith{edition(anchor,it)}
+                }}.awaitAll().toMap()}
+            }else emptyMap()
+            if(early.isNotEmpty()){
+                val active=anchors.filter{it.current()}
+                val facts=active.map{a->DirectReferenceArtist(a.seed.catalog,a.seed.nativeId,a.title,
+                    early[a.seed].orEmpty().values.mapNotNull{it.edition})}
+                val pairs=matchDirectReferenceArtists(facts)
+                if(pairs.isNotEmpty()){
+                    val rows=active.flatMap{a->(listOfNotNull(a.artistRow)+early[a.seed].orEmpty().values.flatMap{it.rows}).map{a to it}}
+                    onPartial?.invoke(Resolution(pairs,active,rows,facts))
+                }
+            }
             var observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
                 source.mapNotNull{anchor->
-                    val reads=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
-                        .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
-                        .map{edition(anchor,it)}.toMutableList()
+                    val reads=sharedRefs(anchor).map{ref->early[anchor.seed]?.get(ref)?:edition(anchor,ref)}.toMutableList()
                     val editions=reads.mapNotNull{it.edition}.toMutableList()
                     // A requested exact track/album can be absent from the
                     // artist's first discography shelf. Its native owning
