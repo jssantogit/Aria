@@ -51,6 +51,32 @@ class AriaContributionUiSessionTest {
             AriaReferenceSearchProof{pairs}
         }
     }
+    @Test fun onlyReciprocalConfirmedLinksMayBindAnIndexArtist()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val id="01010101-0101-4101-a101-010101010101"
+        val spotify=AriaReferenceCatalog.SPOTIFY
+        val youtube=AriaReferenceCatalog.YOUTUBE_MUSIC
+        val a=AriaIndexArtist(id,"Artist",mapOf(spotify to "z".repeat(22),youtube to "UCartist"))
+        var now=0L
+        var active=true
+        val index=AriaIndexEngine({listOf(a)},{active},{now})
+        val seed=AriaDirectReferenceReader.Seed(spotify,"z".repeat(22),"Artist")
+        assertEquals(youtube,index.seeds("Artist",listOf(seed)).single().catalog)
+        assertTrue(index.seeds("Artist",listOf(seed,seed.copy(nativeId="other"))).isEmpty())
+        assertNull(index.read("Artist",gate))
+        val proof=evidenceFactory(gate).verify("Artist",emptyList())
+        index.commit("Artist",gate,proof)
+        assertEquals(id,index.confirmedMbid("Artist",gate))
+        val p=checkNotNull(index.read("Artist",gate))
+        active=false;assertTrue(p.currentPairs().isEmpty())
+        active=true;now=300001;assertNull(index.read("Artist",gate))
+        val ambiguous=AriaIndexEngine({listOf(a,a.copy(mbid=id.reversed()))})
+        ambiguous.commit("Artist",gate,proof)
+        assertNull(ambiguous.confirmedMbid("Artist",gate))
+        index.commit("Artist",gate,proof)
+        gate.replace(policy(setOf(y)))
+        assertNull(index.read("Artist",gate))
+    }
     @Test fun committedResultsCollapseVerifiedIdentitiesAndRevocationRemovesUnconfirmed()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

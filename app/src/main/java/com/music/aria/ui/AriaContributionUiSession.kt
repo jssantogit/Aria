@@ -18,10 +18,18 @@ internal class AriaContributionUiSession(
     private val gate:()->ProviderPolicyGate?,
     private val adapterFactory:(ProviderPolicyGate)->List<CatalogSearchAdapter> = { nativeCatalogContributionAdapters(it) },
     private val detailFactory:((ProviderPolicyGate)->List<AriaNativeDetailSource>)?=null,
-    private val evidenceFactory:(ProviderPolicyGate)->AriaReferenceSearchEvidence={g->DirectAriaReferenceSearchEvidence(g,gate)},
+    private val evidenceFactory:((ProviderPolicyGate)->AriaReferenceSearchEvidence)?=null,
     private val openVerifiedAms:((CatalogSearchItem,()->Boolean)->Boolean)?=null,
     private val clock:()->Long={System.currentTimeMillis()},
 ) {
+    private var indexJob:Job?=null
+    private var index=AriaIndexEngine(now=clock)
+    // Attach only complete, already loaded lookup pages. No disk/network
+    // access is performed by the synchronous projection on the UI thread.
+    fun attachIndex(value:AriaIndexEngine){
+        if(index===value)return
+        clear();queryMemo.clear();cacheOwner=null;index=value
+    }
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
         val page:Int=0,val cursor:CatalogSearchContinuation?=null,val exhausted:Boolean=false,
@@ -187,6 +195,11 @@ internal class AriaContributionUiSession(
         return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
             activeProofs().sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
+    fun verifiedIndexArtistId(title:String):String?{
+        val g=owner?:return null
+        if(gate()!==g||sourceNameKey(title)!=sourceNameKey(searchKey)||exactVerifiedArtist(title)==null)return null
+        return index.confirmedMbid(title,g)
+    }
     fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
         val key=directReferenceArtistTitle(title)
         if(key.isBlank())return null
@@ -271,8 +284,8 @@ internal class AriaContributionUiSession(
         val page=pagePreferred+albumPreferred
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
         if(!provisional&&input==lastProofInput)return
-        if(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
-            if(!loading){memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
+        if((input.first+index.seeds(searchKey,input.first)).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
+            if(!loading){index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
             return
         }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
@@ -293,6 +306,7 @@ internal class AriaContributionUiSession(
                 partialProof=null;memoProof=null
                 queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
+                if(_search.value.visibleLimit==20)index.commit(query,current,proof)
                 if(proof!=null)rememberQueryMemo(current)
             }
             proofPending=false;scheduleProof();publish()
@@ -300,7 +314,7 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
+        indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
@@ -353,14 +367,18 @@ internal class AriaContributionUiSession(
             .intersect(setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.YOUTUBE_MUSIC,BuiltInProviderKeys.SPOTIFY))
         val editorialKeys=current.ordered(ProviderCapability.EDITORIAL_DISCOGRAPHY).map{it.key}.toSet().intersect(keys)
         val auth=SpotifyLibrary.auth
-        if(cacheOwner!==current){evidenceReader=evidenceFactory(current)}
+        if(cacheOwner!==current){evidenceReader=evidenceFactory?.invoke(current)?:DirectAriaReferenceSearchEvidence(current,gate,index)}
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
             proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
             queryMemo.clear()
         }
-        if(newQuery)restoreQueryMemo()
+        if(newQuery){
+            restoreQueryMemo()
+            if(memoProof==null)memoProof=index.read(text,current)
+            if(index.confirmedMbid(text,current)==null)indexJob=index.prefetch(scope,text,current)
+        }
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
         reader=nextReader
         // The hidden artist lane supplies identity evidence for title-only

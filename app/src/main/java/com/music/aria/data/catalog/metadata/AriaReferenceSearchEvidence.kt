@@ -118,6 +118,7 @@ internal fun referenceCompoundHints(query:String,rows:List<CatalogSearchItem>):L
 
 internal class DirectAriaReferenceSearchEvidence(
     private val gate:ProviderPolicyGate,private val currentGate:()->ProviderPolicyGate?,
+    private val index:AriaIndexEngine?=null,
 ):AriaReferenceSearchEvidence{
     private val reader=AriaDirectReferenceReader(gate,currentGate)
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
@@ -157,7 +158,9 @@ internal class DirectAriaReferenceSearchEvidence(
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
         val hints=referenceCompoundHints(query,rows)
-        var resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints,
+        val nativeSeeds=referenceArtistSeeds(candidates,query)
+        val requested=nativeSeeds+index?.seeds(query,nativeSeeds).orEmpty()
+        var resolution=reader.resolve(requested,query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints,
             onPartial={early->
                 if(currentGate()===gate)onPartial(object:AriaReferenceSearchProof{
                     override fun currentPairs()=early.currentPairs()
