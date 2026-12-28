@@ -120,43 +120,43 @@ def tone(im,matte,base,shadow,highlight_mix):
 def head_boxes(tag,proof):
     x0,y0,_,_=proof["bbox"];iw,ih=proof["input_size"]
     return [(a*iw-x0,b*ih-y0,c*iw-x0,d*ih-y0) for a,b,c,d in HEADS[tag]]
-def composition(subject,base,tag,size,heads):
+def compositions(subject,base,tag,size,heads):
     w,h=size;ratio,cap,center,top=(WIDE if w>h else SQUARE)[tag]
     nominal=min(w*cap/subject.width,h*ratio/subject.height)
-    # A small discrete search chooses an art-directed scale under strict
-    # in-frame head and matte-boundary constraints. A whole group may
-    # occupy less width than a close solo portrait; keep all nine heads.
-    scales=[nominal*f for f in (1,.97,.94,.91,.88,.85,.82,.79,.76,.70,1.05,1.10,1.17,1.25)]
+    scales=[nominal*f for f in (1,.97,1.05,.94,1.10,.91,1.17,.88,1.25,.85,.82,.79,.76,.70,1.35)]
     scales.append(w/subject.width)
     mx=max(8,round(w*.018));my=max(8,round(h*.023))
+    seen=set()
     for scale in scales:
         sw=max(1,round(subject.width*scale));sh=max(1,round(subject.height*scale));sx=sw/subject.width;sy=sh/subject.height
         s=subject.resize((sw,sh),Image.Resampling.LANCZOS)
         boxes=[(a*sx,b*sy,c*sx,d*sy) for a,b,c,d in heads]
-        xl,xr=(0,w-sw) if sw<=w else (w-sw,0)
-        yl=h-sh;yr=min(h-sh+max(0,sh-h),round(h*.09)) if sh>=h else h-sh
-        # Tall portraits ideally have a small top gap; keep bottom at/after
-        # picture boundary, but allow a head-safe vertical offset.
-        if sh>=h:yr=round(h*.10)
+        xl0,xr0=(0,w-sw) if sw<=w else (w-sw,0)
+        yl=h-sh;yr=round(h*.10) if sh>=h else h-sh
         if boxes:
-            xl=max(xl,math.ceil(mx-min(b[0] for b in boxes)));xr=min(xr,math.floor(w-mx-max(b[2] for b in boxes)))
+            xl0=max(xl0,math.ceil(mx-min(b[0] for b in boxes)));xr0=min(xr0,math.floor(w-mx-max(b[2] for b in boxes)))
             yl=max(yl,math.ceil(my-min(b[1] for b in boxes)));yr=min(yr,math.floor(h-my-max(b[3] for b in boxes)))
-        if xl>xr or yl>yr:continue
-        y=min(yr,max(yl,round(h*top) if sh>=h else h-sh))
-        a=np.asarray(s.getchannel("A"));lo=max(0,-y);hi=min(sh,h-y)
-        if hi<=lo:continue
-        cut=max(8,round(h*.018))
-        left=int((a[lo:hi,0]>180).sum())>=cut;right=int((a[lo:hi,-1]>180).sum())>=cut
-        if left:xr=min(xr,0)
-        if right:xl=max(xl,w-sw)
-        if xl>xr:continue
-        x=min(xr,max(xl,round(w*center-sw/2)))
-        placed=[(round(a+x),round(b+y),round(c+x),round(d+y)) for a,b,c,d in boxes]
-        assert all(a>=mx-1 and b>=my-1 and c<=w-mx+1 and d<=h-my+1 for a,b,c,d in placed)
-        assert y+sh>=h and not(left and x>0) and not(right and x+sw<w)
-        im=Image.new("RGB",size,base);im.paste(s,(x,y),s)
-        return im,dict(subject_bounds=[x,y,x+sw,y+sh],head_boxes=placed,all_annotated_heads_inside_tile=True,source_edge_outside=True,solid_background=base)
-    raise AssertionError(("could not preserve all heads and edges",tag,size))
+        if xl0>xr0 or yl>yr:continue
+        ideal_y=min(yr,max(yl,round(h*top) if sh>=h else h-sh))
+        alpha=np.asarray(s.getchannel("A"))
+        for y in dict.fromkeys((ideal_y,yl,yr,(yl+yr)//2)):
+            lo=max(0,-y);hi=min(sh,h-y)
+            if hi<=lo:continue
+            cut=max(8,round(h*.018))
+            left=int((alpha[lo:hi,0]>180).sum())>=cut;right=int((alpha[lo:hi,-1]>180).sum())>=cut
+            xl=max(xl0,w-sw) if right else xl0
+            xr=min(xr0,0) if left else xr0
+            if xl>xr:continue
+            ideal_x=min(xr,max(xl,round(w*center-sw/2)))
+            for x in dict.fromkeys((ideal_x,xr,xl,(xl+xr)//2)):
+                key=(x,y,sw,sh)
+                if key in seen:continue
+                seen.add(key)
+                placed=[(round(a+x),round(b+y),round(c+x),round(d+y)) for a,b,c,d in boxes]
+                assert all(a>=mx-1 and b>=my-1 and c<=w-mx+1 and d<=h-my+1 for a,b,c,d in placed)
+                assert y+sh>=h and not(left and x>0) and not(right and x+sw<w)
+                im=Image.new("RGB",size,base);im.paste(s,(x,y),s)
+                yield im,dict(subject_bounds=[x,y,x+sw,y+sh],head_boxes=placed,all_annotated_heads_inside_tile=True,source_edge_outside=True,solid_background=base)
 def labeled(im,title,proof):
     w,h=im.size;p=im.copy();d=ImageDraw.Draw(p);boxes=proof["head_boxes"]
     cores=[(a+(c-a)*.22,b+(d-b)*.21,c-(c-a)*.22,d-(d-b)*.22) for a,b,c,d in boxes]
@@ -186,10 +186,13 @@ def render(subject,matte,proof,tag,size,base,shadow,title):
     heads=head_boxes(tag,proof)
     for amount in (.32,.24,.16,.08,0):
         col=tone(subject,matte,base,shadow,amount)
-        card,layout=composition(col,base,tag,size,heads)
-        label=labeled(card,title,layout)
-        if label:
-            preview,c,bounds=label;return card,preview,dict(layout,highlight_mix=amount,label_contrast=c,label_bounds=bounds,shadow=False,outline=False,scrim=False)
+        tried=0
+        for card,layout in compositions(col,base,tag,size,heads):
+            tried+=1
+            label=labeled(card,title,layout)
+            if label:
+                preview,c,bounds=label;return card,preview,dict(layout,highlight_mix=amount,label_contrast=c,label_bounds=bounds,shadow=False,outline=False,scrim=False,placement_attempts=tried)
+        print("ARIA_EXPLORE_NO_SAFE_PLACEMENT",tag,size,amount,tried,flush=True)
     raise AssertionError(("no real contrast, face-safe title",tag,size))
 def main():
     p=argparse.ArgumentParser();p.add_argument("--out",type=Path,required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=False)
