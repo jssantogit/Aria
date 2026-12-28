@@ -148,6 +148,8 @@ internal class AriaContributionUiSession(
         return publishedArtists.filter{snapshot->gate()===snapshot.owner&&snapshot.lease.isCurrent()&&
             snapshot.group.titles.values.all{title->directReferenceArtistTitle(title)==key}}.singleOrNull()?.group
     }
+    internal fun diagnosticAlbumLabels():List<String> = graph().groups.filter{it.type==AriaSearchType.ALBUM}
+        .flatMap{it.titles.values}.distinct()
     internal fun diagnosticArtistLabels():List<String> = publishedArtists.filter{it.lease.isCurrent()&&gate()===it.owner}
         .flatMap{it.group.titles.values}.distinct()
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()

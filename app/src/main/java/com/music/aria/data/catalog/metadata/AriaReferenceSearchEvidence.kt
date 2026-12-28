@@ -37,11 +37,17 @@ internal fun referenceArtistSeeds(rows:List<CatalogSearchItem>,query:String):Lis
         AriaDirectReferenceReader.Seed(key.catalog,id,name)
     }.distinct()
 }
+private fun albumTitlePhrase(title:String,work:String)=work.isNotBlank()&&" ${ariaSearchFold(title)} ".contains(" $work ")
 internal fun preferredReferenceEditions(rows:List<CatalogSearchItem>,query:String):Set<Pair<AriaReferenceCatalog,String>>{
     val q=ariaSearchFold(query)
     return rows.filter{r->
         val title=ariaSearchFold(r.title);val credit=ariaSearchFold(r.subtitle.orEmpty())
-        title==q||"$title $credit"==q||"$credit $title"==q
+        title==q||"$title $credit"==q||"$credit $title"==q||
+            r.identity.kind==CatalogSearchKind.ALBUM&&credit.isNotBlank()&&when{
+                q.startsWith("$credit ")->albumTitlePhrase(r.title,q.removePrefix("$credit "))
+                q.endsWith(" $credit")->albumTitlePhrase(r.title,q.removeSuffix(" $credit"))
+                else->false
+            }
     }.mapNotNull{r->
         val key=referenceSearchKey(r)?:return@mapNotNull null
         val id=when(key.type){AriaSearchType.ALBUM->key.id;AriaSearchType.TRACK->r.albumNativeId;else->null}
@@ -144,7 +150,7 @@ internal class DirectAriaReferenceSearchEvidence(
                 extra+=read(kind,hint.work).filter{(_,row)->
                     val ids=byProvider[row.identity.provider].orEmpty()
                     val sourceTitle=ariaSearchFold(row.title)
-                    (sourceTitle==workKey||workBase(row.title)==workKey)&&
+                    (sourceTitle==workKey||workBase(row.title)==workKey||kind==CatalogSearchKind.ALBUM&&albumTitlePhrase(row.title,workKey))&&
                         (row.artistNativeId?.let{it in ids}?: (ariaSearchFold(row.subtitle.orEmpty())==artistKey))
                 }
             }

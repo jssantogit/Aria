@@ -423,9 +423,11 @@ internal class AriaDirectReferenceReader(
             val workKeys=compoundHints.map{ariaSearchFold(it.work)}.toSet()
             val shared=anchors.flatMap{a->a.refs.map{directReferenceEditionTitle(it.title) to a.seed.catalog}}
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
-                .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys}.take(8).toSet()
+                .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys||
+                    workKeys.any{work->work.isNotBlank()&&" $it ".contains(" $work ")}}.take(8).toSet()
             fun sharedRefs(anchor:Anchor)=anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
-                .sortedByDescending{(anchor.seed.catalog to it.id) in preferred}.take(8)
+                .sortedByDescending{(anchor.seed.catalog to it.id) in preferred||workKeys.any{work->
+                    work.isNotBlank()&&" ${directReferenceEditionTitle(it.title)} ".contains(" $work ")}}.take(8)
             // Publish a first verified artist batch only when the literal
             // intent has no competing native artist IDs in any source.
             // Every early row already passes the same independent full

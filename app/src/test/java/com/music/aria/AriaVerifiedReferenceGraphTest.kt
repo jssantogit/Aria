@@ -157,6 +157,24 @@ class AriaVerifiedReferenceGraphTest{
         assertEquals(listOf("Song 0 1"),verifiedReferenceSearchRows("Song 0 Artist",rows,graph).map{it.row.title})
         assertTrue(verifiedReferenceSearchRows("Artist unknown",rows,graph).isEmpty())
     }
+    @Test fun confirmedAlbumEditorialPrefixCanMatchCompoundWithoutGrantingIdentity(){
+        fun source(c:AriaReferenceCatalog,id:String):DirectReferenceArtist{
+            val base=artist(c,id)
+            return base.copy(editions=base.editions.mapIndexed{index,e->
+                if(index==0)e.copy(title="Artist 2nd EP Get Up") else e
+            })
+        }
+        val a=source(AriaReferenceCatalog.AMS,"a");val s=source(AriaReferenceCatalog.SPOTIFY,"s")
+        val graph=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(a,s)))
+        val artist=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
+        val album=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ALBUM,"a-e0","Artist 2nd EP Get Up","a")
+        val unrelated=album.copy(identity=album.identity.copy(nativeId="unknown"))
+        val rows=listOf(artist,album,unrelated)
+        assertEquals(listOf(album),verifiedReferenceSearchRows("Artist Get Up",rows,graph).map{it.row})
+        assertEquals(listOf(album),verifiedReferenceSearchRows("Get Up Artist",rows,graph).map{it.row})
+        assertTrue(verifiedReferenceSearchRows("Artist Get",rows,AriaVerifiedReferenceGraph(emptyList())).isEmpty())
+        assertTrue(referenceSearchKey(album)!!.let{it.catalog to it.id} in preferredReferenceEditions(rows,"Artist Get Up"))
+    }
     @Test fun differentDiscographyLayoutsCanCorroborateArtistOnly(){
         fun source(c:AriaReferenceCatalog,id:String,year:Int,qualifier:String)=DirectReferenceArtist(c,id,"Artist",
             listOf("Blue","Red").mapIndexed{n,name->

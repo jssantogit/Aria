@@ -33,7 +33,7 @@ class AriaVerifiedTypedSearchLiveTest{
             Case("NewJeans Ditto",CatalogSearchKind.TRACK,"Ditto","NewJeans",true),
             Case("Metallica",CatalogSearchKind.ARTIST,"Metallica","Metallica",true)
         )
-        val lines=mutableListOf("case\tkind\tsettled\tvisible\ttarget\tartwork\tduplicate\tms\tmatched_labels\tproof_types")
+        val lines=mutableListOf("case\tkind\tsettled\tvisible\ttarget\tartwork\tduplicate\tms\tmatched_labels\tproof_types\tconfirmed_album_labels")
         var errors=0;var missed=0
         for((i,c) in cases.withIndex()){
             val start=System.currentTimeMillis()
@@ -52,7 +52,8 @@ class AriaVerifiedTypedSearchLiveTest{
             fun safe(s:String)=s.replace(Regex("[\\t\\r\\n]")," ")
             lines+=listOf(i+1,c.kind,settled,rows.size,target.size,rows.count{!it.artworkUrl.isNullOrBlank()},duplicate,
                 System.currentTimeMillis()-start,target.joinToString(" | "){safe(it.title)},
-                target.flatMap{r->session.visibleProof(r)?.claims.orEmpty().map{it.proof.name}}.distinct().joinToString(",")).joinToString("\t")
+                target.flatMap{r->session.visibleProof(r)?.claims.orEmpty().map{it.proof.name}}.distinct().joinToString(","),
+                session.diagnosticAlbumLabels().joinToString(" | "){safe(it)}).joinToString("\t")
         }
         session.start("NewJeans",CatalogSearchKind.entries.toSet())
         val initial=withTimeoutOrNull(180_000L){session.search.first{it.query=="NewJeans"&&!it.loading}}!=null
