@@ -1,6 +1,12 @@
 import sqlite3,unittest
 from aria_reference_link_inventory import exact_native,relation_allowed,init,summarize,APPLE_ARTIST,YT_ARTIST
 class ReferenceLinkInventoryTest(unittest.TestCase):
+    def test_apple_artist_storefront_and_slug_are_optional(self):
+        base=b"https://music.apple.com/"
+        for path in (b"artist/123",b"artist/example/123",b"us/artist/id123",b"br/artist/beyonc%C3%A9/123"):
+            self.assertEqual(exact_native(base+path),("artist","ams","123"))
+        for path in (b"artist/0123",b"artist/123?i=456",b"artist/a%2fb/123",b"artist/a/b/123",b"artist/%zz/123",b"artist/abc"):
+            self.assertIsNone(exact_native(base+path))
     def test_typed_links_only(self):
         self.assertEqual(exact_native(b"https://open.spotify.com/track/"+b"a"*22),("recording","spotify","a"*22))
         self.assertEqual(exact_native(b"https://music.apple.com/br/album/test/123?i=456"),("recording","ams","456"))

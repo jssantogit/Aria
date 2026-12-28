@@ -5,6 +5,7 @@ on:
     paths: ['scripts/aria_reference_link_inventory.py','scripts/test_aria_reference_link_inventory.py','.github/workflows/aria-reference-link-inventory.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   inventory:
     runs-on: ubuntu-latest
@@ -64,6 +65,29 @@ jobs:
           root="$RUNNER_TEMP/reference-links"
           python3 -u scripts/aria_reference_link_inventory.py --core "$root/mbdump.tar.bz2" --snapshot "$(cat "$root/snapshot.txt")" --scratch "$root/scratch" --out "$root/candidate" | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e '.scope=="unsigned_link_inventory_not_live_confirmation_not_public_admission"' "$root/candidate/summary.json" >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52314378417
+          name: aria-coverage-research
+          path: ${{ runner.temp }}/baseline
+      - name: Compare identical artists to the original inventory
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os,json,sqlite3,collections,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          rows=json.loads((root/"baseline/coverage.json").read_text())["rows"]
+          assert len({r["mbid"] for r in rows})==len(rows)==1600
+          db=sqlite3.connect((root/"reference-links/candidate/reference-links-candidate.sqlite").as_uri()+"?mode=ro",uri=True)
+          counts=collections.Counter()
+          for row in rows:
+              ids=[r[0] for r in db.execute("SELECT provider FROM candidate_links WHERE kind='artist' AND mbid=?",(row["mbid"],))]
+              counts["+".join(sorted(ids)) or "none"]+=1
+              counts["before_multi"]+=int(len(row["providers"])>=2)
+              counts["after_multi"]+=int(len(ids)>=2)
+          print("SAME_SAMPLE",dict(counts))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: aria-reference-link-candidate-inventory

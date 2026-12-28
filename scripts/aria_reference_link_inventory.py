@@ -32,9 +32,20 @@ def rows(scratch,name):
 def exact_native(raw):
     try:
         u=urlsplit(decode_text(raw));path=u.path.strip("/").split("/")
-        if u.scheme not in {"http","https"} or u.username or u.password or u.port or u.fragment or "%" in u.path:return None
+        if u.scheme not in {"http","https"} or u.username or u.password or u.port or u.fragment:return None
         pairs=parse_qsl(u.query);query=dict(pairs);host=u.hostname
         if len(pairs)!=len(query):return None
+        if host in {"music.apple.com","itunes.apple.com"}:
+            parts=path[1:] if re.fullmatch("[a-z]{2}",path[0]) else path
+            if parts and parts[0]=="artist":
+                # Optional storefront and human-readable slug, never infer an
+                # identity from either. Only the terminal numeric ID counts.
+                if len(parts) not in (2,3) or set(query)-{"uo","at","ct","app","itsct","itscg"}:return None
+                if len(parts)==3 and (parts[1] in ("",".","..") or
+                    re.search(r"(?i)%(?![0-9a-f]{2})|%(?:2f|5c|00|25|2e)|\\",parts[1])):return None
+                nid=parts[-1].removeprefix("id")
+                return ("artist","ams",nid) if re.fullmatch("[1-9][0-9]{0,17}",nid) else None
+        if "%" in u.path:return None
         if host=="open.spotify.com" and len(path)==2 and re.fullmatch("[A-Za-z0-9]{22}",path[1]):
             kind={"artist":"artist","album":"release","track":"recording"}.get(path[0])
             return (kind,"spotify",path[1]) if kind and not query else None
@@ -108,9 +119,13 @@ def run(core,out,scratch,snapshot):
         print("ARIA_REFERENCE_SPOOL",name,flush=True)
     require(all((scratch/n).is_file() for n in WIDTH),"missing source relation table")
     urls={}
+    shapes=collections.Counter()
     for r in rows(scratch,"url"):
         parsed=exact_native(r[2])
         if parsed:urls[ident(r[0])]=parsed
+        if parsed and parsed[:2]==("artist","ams"):
+            shapes["storefront_free" if re.search(rb"apple.com/artist/",r[2]) else "regional"]+=1
+    print("AMS_ARTIST_PATHS",dict(shapes),flush=True)
     types={}
     for r in rows(scratch,"link_type"):
         gid=r[3].decode("ascii");kind=r[4].decode("ascii")
