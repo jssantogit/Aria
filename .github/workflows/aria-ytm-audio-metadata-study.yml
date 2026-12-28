@@ -1,0 +1,48 @@
+name: Aria — YTM audio metadata safety study
+on:
+  push:
+    branches: [research/ytm-audio-streaming-20261228]
+    paths:
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/youtubemusic/**'
+      - 'app/src/test/java/com/music/aria/YouTubeMusicAudioMetadataCheckTest.kt'
+      - '.github/workflows/aria-ytm-audio-metadata-study.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Synthetic metadata checks and catalog regression (no media)
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.YouTubeMusicAudioMetadataCheckTest' --tests 'com.music.aria.YouTubeMusicCatalogProviderTest'
+      - name: Verify targeted tests executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = [t for p in Path('app/build/test-results/testDevDebugUnitTest').glob('TEST-*.xml') for t in ET.parse(p).iter('testcase') if t.find('skipped') is None]
+          for family, minimum in [('YouTubeMusicAudioMetadataCheckTest', 13), ('YouTubeMusicCatalogProviderTest', 1)]:
+              count = sum(family in t.get('classname', '') for t in cases)
+              print('ARIA_YTM_METADATA_STUDY', family, count)
+              assert count >= minimum, family
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-ytm-audio-metadata-study
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14
