@@ -6085,6 +6085,22 @@ private fun AriaApp(
                         }
                         TAB_SEARCH -> {
                           val staticSearch = com.music.aria.ui.rememberAriaStaticSearchPresentation(viewModel,query,filter,detail==null && searchSource==SearchSource.CANONICAL)
+                          val ownSearch=com.music.aria.ui.rememberAriaOwnCollectionSearch(query,filter,
+                              selectedTab==TAB_SEARCH&&searchSource==SearchSource.CANONICAL&&contributionSearchCommitted,
+                              discoveredGenres.map{com.music.aria.ui.AriaOwnSearchGenre(it.tag,it.title)})
+                          val verifiedSearch=com.music.aria.ui.rememberVerifiedSearchWithOwnCollections(
+                              ariaContribution.supplement,ownSearch,query,filter,
+                              onPlaylist={handle->if(handle.current()&&selectedTab==TAB_SEARCH){detailActiveShelf=null;authorialOpened=selectedTab to handle}},
+                              onStation={request,key->
+                                  if(ownSearch.contains(key)&&selectedTab==TAB_SEARCH&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
+                                      val generation=++playRequestGeneration
+                                      executeAriaStation(request,{generation==playRequestGeneration&&selectedTab==TAB_SEARCH&&
+                                          ownSearch.contains(key)&&!showSettings&&!CastController.state.value.casting&&
+                                          !ListenTogether.state.value.inParty&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()}){
+                                          Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                                      }
+                                  }
+                              })
                           SearchScreen(
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
@@ -6280,7 +6296,7 @@ private fun AriaApp(
                             searchingCanonical = searchSource == SearchSource.CANONICAL,
                             canonicalResults = staticSearch.results,
                             indexedCatalogSupplement = staticSearch.supplement,
-                            nativeCatalogSupplement = ariaContribution.supplement,
+                            nativeCatalogSupplement = verifiedSearch,
                             verifiedPublicCatalog = searchSource == SearchSource.CANONICAL,
                             catalogSearchMusicBrainzVisible =
                                 viewModel.catalogSearchMusicBrainzVisible.collectAsStateWithLifecycle().value,

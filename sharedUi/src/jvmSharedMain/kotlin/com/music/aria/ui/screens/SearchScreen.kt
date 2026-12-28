@@ -985,7 +985,8 @@ fun SearchScreen(
                 }
             }
             if(searchingCanonical&&searchCommitted&&canonicalDetail==null&&query.isNotBlank()&&
-                filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.ALBUMS,SearchFilter.SONGS)){
+                (filter in setOf(SearchFilter.ALL,SearchFilter.ARTISTS,SearchFilter.ALBUMS,SearchFilter.SONGS)||
+                    verifiedPublicCatalog&&filter==SearchFilter.PLAYLISTS)){
                 nativeCatalogSupplement?.let{source->
                     itemsIndexed(source.rows,key={_,row->"catalog-native:"+row.key}){_,row->
                         NativeSearchResultRow(
