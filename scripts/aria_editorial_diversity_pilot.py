@@ -23,6 +23,26 @@ def plate(name,i):
         w,h=im.size;assert w==h and w%2==0 and w>=1200
         side=w//2;x=i%2*side;y=i//2*side
         return im.convert("RGB").crop((x+1,y+1,x+side-1,y+side-1)).resize((1024,1024),Image.Resampling.LANCZOS),dict(path=str(p),quadrant=i,sha256=v5.sha(p.read_bytes()))
+def type_art(im,text,info,rects,start,minsize,inks=(v5.WHITE,v5.BLACK),align="left"):
+    # Some static display fonts return fractional FreeType text bounds.
+    # Round outward for raster mask dimensions, never truncate glyph ink.
+    import math
+    for size in range(start,minsize-1,-3):
+        f=v5.font(info,size);d=ImageDraw.Draw(im)
+        q=d.multiline_textbbox((0,0),text,font=f,spacing=round(size*.05),align=align)
+        b=(math.floor(q[0]),math.floor(q[1]),math.ceil(q[2]),math.ceil(q[3]))
+        tw,th=b[2]-b[0],b[3]-b[1]
+        if tw<=0 or th<=0:continue
+        mask=Image.new("L",(tw,th));ImageDraw.Draw(mask).multiline_text((-b[0],-b[1]),text,font=f,fill=255,spacing=round(size*.05),align=align)
+        for x,y,w,h in rects:
+            if tw>w or th>h:continue
+            xx=x+(w-tw)//2 if align=="center" else x;yy=y+h-th
+            for ink in inks:
+                c=v5.measured(im,mask,xx,yy,ink)
+                if c<4.5:continue
+                im.paste(Image.new("RGB",mask.size,ink),(xx,yy),mask)
+                return dict(text=text,font=info["source"],size=size,bounds=[xx,yy,xx+tw,yy+th],contrast=round(c,3),shadow=False)
+    raise AssertionError(("no native contrast placement",text))
 def mark(im):
     # Normally upper right. On piano artwork, an intentional left signature
     # is valid only if no upper-right position has real glyph contrast.
@@ -124,26 +144,26 @@ def main():
         entries.append(dict(id=id,title=title,art=master,layout=layout,text=text,logo=logo,files=files))
         cards.append((title,"Aria",im));print("ARIA_JAZZ_EDITORIAL",id,layout,json.dumps(dict(text=len(text),logo=logo["contrast"])))
     im,m=plate("jazz-plates-a.png",0)
-    t=[v5.type_art(im,"Jazz\ntranquilo",fonts["hand"],[(563,206,420,338),(566,305,420,290),(580,374,403,245)],155,100,(v5.BLACK,))]
+    t=[type_art(im,"Jazz\ntranquilo",fonts["hand"],[(563,206,420,338),(566,305,420,290),(580,374,403,245)],155,100,(v5.BLACK,))]
     compose("jazz-tranquilo","Jazz tranquilo",im,m,t,"handwritten-right-photo-inset")
     im,m=plate("jazz-plates-a.png",1)
     compose("jazz-improviso","Jazz em movimento",im,m,[],"pure-ink-art-no-title")
     im,m=plate("jazz-plates-a.png",2)
-    t=[v5.type_art(im,"Jazz ao\namanhecer",fonts["morning"],[(45,45,660,308),(45,80,620,230),(68,112,580,214)],148,78,(v5.BLACK,))]
+    t=[type_art(im,"Jazz ao\namanhecer",fonts["morning"],[(45,45,660,308),(45,80,620,230),(68,112,580,214)],148,78,(v5.BLACK,))]
     compose("jazz-amanhecer","Jazz ao amanhecer",im,m,t,"handwritten-upper-left")
     im,m=plate("jazz-plates-a.png",3)
     t=[vertical(im,"PIANO NO JAZZ",fonts["piano"])]
     compose("piano-jazz","Piano no jazz",im,m,t,"rotated-side-title-monochrome-photo")
     im,m=plate("jazz-plates-b.png",0)
-    t=[v5.type_art(im,"JAZZ",fonts["headline"],[(78,286,910,330),(108,330,840,282),(132,375,800,253)],340,170,(v5.WHITE,),"center"),
-       v5.type_art(im,"atual",fonts["headline"],[(555,815,420,137),(445,866,520,100),(590,860,380,110)],111,72,(v5.BLACK,),"center")]
+    t=[type_art(im,"JAZZ",fonts["headline"],[(78,286,910,330),(108,330,840,282),(132,375,800,253)],340,170,(v5.WHITE,),"center"),
+       type_art(im,"atual",fonts["headline"],[(555,815,420,137),(445,866,520,100),(590,860,380,110)],111,72,(v5.BLACK,),"center")]
     compose("jazz-atual","Jazz atual",im,m,t,"oversize-type-as-art")
     im,m=plate("jazz-plates-b.png",1)
-    t=[v5.type_art(im,"JAZZ",fonts["border"],[(43,70,545,160),(46,95,500,125)],130,86,(v5.BLACK,)),
-       v5.type_art(im,"SEM FRONTEIRAS",fonts["border"],[(45,340,910,140),(42,388,870,116),(42,405,840,110)],115,65,(v5.WHITE,))]
+    t=[type_art(im,"JAZZ",fonts["border"],[(43,70,545,160),(46,95,500,125)],130,86,(v5.BLACK,)),
+       type_art(im,"SEM FRONTEIRAS",fonts["border"],[(45,340,910,140),(42,388,870,116),(42,405,840,110)],115,65,(v5.WHITE,))]
     compose("jazz-fronteiras","Jazz sem fronteiras",im,m,t,"distributed-type-torn-paper")
     im,m=plate("jazz-plates-b.png",2)
-    t=[v5.type_art(im,"JAZZ CAFÉ",fonts["cafe"],[(126,708,772,145),(110,756,804,122),(110,810,804,114)],87,65,(v5.BLACK,),"center")]
+    t=[type_art(im,"JAZZ CAFÉ",fonts["cafe"],[(126,708,772,145),(110,756,804,122),(110,810,804,114)],87,65,(v5.BLACK,),"center")]
     compose("jazz-cafe","Jazz café",im,m,t,"small-centered-serif-caption")
     im,m=plate("jazz-plates-b.png",3)
     compose("jazz-instrumental","Jazz instrumental",im,m,[],"pure-paint-art-no-title")
