@@ -21,11 +21,40 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aria-framework
+          key: aria-preview-android-14-10818077-16-13921718-i7-v1
+      - name: Verify Robolectric runtime and resource frameworks before tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aria-framework"
+          cd "$RUNNER_TEMP/aria-framework"
+          verify_jar() {
+            test -s "$1" && test -s "$1.sha512" || return 1
+            local hash
+            hash=$(awk 'NR==1{print $1}' "$1.sha512")
+            [[ $hash =~ ^[0-9a-fA-F]{128}$ ]] || return 1
+            printf '%s  %s\n' "$hash" "$1" | sha512sum --check --strict
+          }
+          for version in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+            file="android-all-instrumented-$version.jar"
+            if verify_jar "$file"; then continue; fi
+            for host in maven-central.storage-download.googleapis.com repo.maven.apache.org repo1.maven.org; do
+              url="https://$host/maven2/org/robolectric/android-all-instrumented/$version/$file"
+              opts=(--fail --silent --show-error --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 45)
+              curl "${opts[@]}" "$url.sha512" -o "$file.sha512" || continue
+              curl "${opts[@]}" "$url" -o "$file" || continue
+              if verify_jar "$file"; then break; fi
+            done
+            verify_jar "$file" || exit 1
+          done
       - name: Render Compose screens and exercise shortcuts
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest
           test "$(find app/build/music-preview -name '*.png' | wc -l)" -ge 12
       - name: Identify native runtime dependencies on failure
         if: failure()
