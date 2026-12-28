@@ -96,6 +96,19 @@ class MusicExperiencePreviewTest {
         check(visible is UiState.Success && visible.data.single().catalogRole==CatalogShelfRole.HOME_RELEASES)
     }
 
+    @Test fun downloadSettingsUseNativeRoute() {
+        var destination:String?=null
+        ui.setContent {
+            AriaTheme(darkTheme=true) {
+                MusicExperienceContent(MusicPanel.ROOT,emptySet(),{},{},MusicChoice.entries.toSet(),
+                    emptyList(),onNavigate={destination=it;true}) { _,_ -> error("Unexpected nested page") }
+            }
+        }
+        ui.onNodeWithTag("open-LIBRARY").performScrollTo().performClick()
+        ui.onNodeWithText("Opções de download").performScrollTo().performClick()
+        ui.runOnIdle { check(destination=="Opções de download") }
+    }
+
     @Test fun darkPanels() = panels(true)
 
     @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")

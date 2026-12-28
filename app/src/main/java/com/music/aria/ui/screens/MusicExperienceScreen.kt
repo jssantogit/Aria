@@ -116,7 +116,11 @@ internal fun MusicExperienceScreen(
                     rows.forEachIndexed{i,row->
                         if(i>0)HorizontalDivider(Modifier.padding(start=ROW_INSET),thickness=0.5.dp)
                         SettingsRow(title=row.displayName,reserveIconSpace=false,enabled=!saving,
-                            onClick={save { session.prioritize(capability,row.key) }},
+                            onClick={save {
+                                session.prioritize(capability,row.key).also { committed ->
+                                    if(committed) publishCompatibility(capability)
+                                }
+                            }},
                             trailing={Text((i+1).toString()+"º",color=appleMusicKeyColor())})
                     }
                 }

@@ -247,34 +247,7 @@ fun ProvidersScreen(
         }
     }
 
-    fun publishCompatibility(capability: ProviderCapability) {
-        if (capability == ProviderCapability.LYRICS_LOOKUP) {
-            ProviderRuntime.authorityOrNull()?.currentLyricsProjection(
-                AppSettings.lyricsSourceOrder.value, AppSettings.lyricsSources.value,
-            )?.let { projected ->
-                AppSettings.lyricsSourceOrder.value = projected.order
-                AppSettings.lyricsSources.value = projected.enabled
-            }
-        }
-        if (capability == ProviderCapability.LISTENING_STATISTICS) {
-            // Legacy scrobblers still read AppSettings; mirror ONLY after a
-            // confirmed canonical preference commit, never on optimistic tap.
-            val saved = ProviderRuntime.state?.value?.configured?.get(capability).orEmpty()
-            val lastfm = saved.any { it.key.providerId == "lastfm" && it.enabled }
-            val listenBrainz = saved.any { it.key.providerId == "listenbrainz" && it.enabled }
-            AppSettings.setLastfmEnabled(lastfm)
-            AppSettings.setLastfmScrobbleEnabled(lastfm)
-            AppSettings.setListenBrainzEnabled(listenBrainz)
-        }
-        if (capability == ProviderCapability.EXTENSION_PLAYBACK) {
-            ProviderRuntime.authorityOrNull()?.currentExtensionsProjection(configs)
-                ?.let { projected ->
-                    SourceRegistry.applyProviderProjection(projected + configs.filterNot {
-                        it.kind == SourceKind.ADDON || it.kind == SourceKind.CUSTOM_MODULE
-                    })
-                }
-        }
-    }
+
 
     fun toggle(entry: ProviderInventoryEntry, enabled: Boolean) {
         if (saving || snapshot.status == ProviderSessionStatus.BOOTING) return
@@ -1131,4 +1104,34 @@ private fun ProviderSettingsTab.providerIcon() = when (this) {
     ProviderSettingsTab.STATISTICS_AND_CHARTS -> Icons.Rounded.Tune
     ProviderSettingsTab.AUDIO_AND_EXTENSIONS -> Icons.Rounded.Headphones
     ProviderSettingsTab.DOWNLOADS -> Icons.Rounded.Download
+}
+
+internal fun publishCompatibility(capability: ProviderCapability) {
+    if (capability == ProviderCapability.LYRICS_LOOKUP) {
+        ProviderRuntime.authorityOrNull()?.currentLyricsProjection(
+            AppSettings.lyricsSourceOrder.value, AppSettings.lyricsSources.value,
+        )?.let { projected ->
+            AppSettings.lyricsSourceOrder.value = projected.order
+            AppSettings.lyricsSources.value = projected.enabled
+        }
+    }
+    if (capability == ProviderCapability.LISTENING_STATISTICS) {
+        // Legacy scrobblers still read AppSettings; mirror ONLY after a
+        // confirmed canonical preference commit, never on optimistic tap.
+        val saved = ProviderRuntime.state?.value?.configured?.get(capability).orEmpty()
+        val lastfm = saved.any { it.key.providerId == "lastfm" && it.enabled }
+        val listenBrainz = saved.any { it.key.providerId == "listenbrainz" && it.enabled }
+        AppSettings.setLastfmEnabled(lastfm)
+        AppSettings.setLastfmScrobbleEnabled(lastfm)
+        AppSettings.setListenBrainzEnabled(listenBrainz)
+    }
+    if (capability == ProviderCapability.EXTENSION_PLAYBACK) {
+        val configs = SourceRegistry.configs.value
+        ProviderRuntime.authorityOrNull()?.currentExtensionsProjection(configs)
+            ?.let { projected ->
+                SourceRegistry.applyProviderProjection(projected + configs.filterNot {
+                    it.kind == SourceKind.ADDON || it.kind == SourceKind.CUSTOM_MODULE
+                })
+            }
+    }
 }

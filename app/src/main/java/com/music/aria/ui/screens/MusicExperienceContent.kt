@@ -53,8 +53,8 @@ internal enum class MusicChoice(val label:String) {
     AUTO("Modo automático"), STATIONS("Estações de rádio"), DISCOVERY("Descobertas musicais"),
     RELEASES("Lançamentos e novidades"), CHARTS("Em alta e rankings"), LISTS("Playlists e curadoria"),
     PERSONAL("Recomendações pessoais"), PORTRAITS("Imagens de artistas"),
-    CONTINUE("Continuar descobrindo"), FETCH("Busca automática"),
-    SYNC("Preferir sincronizadas"), HISTORY("Histórico de escuta local"),
+    CONTINUE("Tocar similares após a fila"), FETCH("Busca automática"),
+    SYNC("Letras sincronizadas"), HISTORY("Histórico de escuta local"),
     BLUR("Desfoque de fundo"), WIFI("Somente Wi-Fi"), EXPORT("Exportar downloads"),
     STATS("Estatísticas pessoais"), LOCAL("Biblioteca local"), PREVIEW("Prévias de 30 segundos")
 }
