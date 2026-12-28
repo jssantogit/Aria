@@ -1,0 +1,33 @@
+name: Aria — bounded Spotify public anonymous metadata
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_spotify_anonymous_public_probe.py','.github/workflows/aria-spotify-anonymous-public.yml']
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned core library, no browser or media extras
+        run: |
+          python -m pip install 'httpx==0.28.1' 'git+https://github.com/AliAkhtari78/SpotifyScraper.git@9cbf05aa4963bac3684bb941270dcb62fc851ab7'
+      - name: Observe only authorized public metadata capability
+        env:
+          ARIA_SPOTIFY_ANON_REPORT: spotify-anon-observation.json
+        run: |
+          python -u scripts/aria_spotify_anonymous_public_probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spotify-public-anonymous-observation
+          path: spotify-anon-observation.json
+          if-no-files-found: error
+          retention-days: 7
