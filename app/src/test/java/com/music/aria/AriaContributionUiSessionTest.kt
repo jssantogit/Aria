@@ -223,6 +223,44 @@ class AriaContributionUiSessionTest {
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
     }
+    @Test fun exactQueryMemoShowsOnlyCurrentProofAndRefreshCanWithdrawIt()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val count=mutableMapOf<ProviderKey,Int>()
+        val pairs=matchDirectReferenceArtists(listOf(
+            proofArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,"UCartist",true),
+            proofArtist(AriaReferenceCatalog.SPOTIFY,"z".repeat(22),false)))
+        var strong=true
+        var now=1000L
+        val ui=AriaContributionUiSession(this,{gate},{listOf(adapter(y,count),adapter(s,count))},
+            evidenceFactory={AriaReferenceSearchEvidence{_,_->AriaReferenceSearchProof{if(strong)pairs else emptyList()}}},
+            clock={now})
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        ui.start("Other query",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK))
+        // No current native query has completed; only memoized proof rows.
+        assertEquals(1,ui.visibleVerifiedRows().size)
+        assertNotNull(ui.visibleProof(ui.visibleVerifiedRows().single()))
+        advanceUntilIdle()
+        ui.start("Other query",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        strong=false
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        // Rebuild a valid cache, then verify clock expiry and source revocation.
+        strong=true
+        ui.start("Other query",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        ui.start("Other query",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        now+=300_001L
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK))
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        advanceUntilIdle()
+        gate.replace(policy(setOf(s)));gate.replace(policy(setOf(y,s)))
+        ui.start("Other query",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK))
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        ui.clear()
+    }
     @Test fun identicalRawRowsWithoutProofNeverAppear()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

@@ -20,6 +20,7 @@ internal class AriaContributionUiSession(
     private val detailFactory:((ProviderPolicyGate)->List<AriaNativeDetailSource>)?=null,
     private val evidenceFactory:(ProviderPolicyGate)->AriaReferenceSearchEvidence={g->DirectAriaReferenceSearchEvidence(g,gate)},
     private val openVerifiedAms:((CatalogSearchItem,()->Boolean)->Boolean)?=null,
+    private val clock:()->Long={System.currentTimeMillis()},
 ) {
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
@@ -53,7 +54,50 @@ internal class AriaContributionUiSession(
     private var evidenceReader:AriaReferenceSearchEvidence?=null
     private val proofs=mutableListOf<AriaReferenceSearchProof>()
     private var partialProof:AriaReferenceSearchProof?=null
-    private fun activeProofs()=proofs+listOfNotNull(partialProof)
+    // Short-lived in-memory exact-query facts, never a disk index or a raw
+    // search cache. A previous definitive snapshot may be shown while
+    // refreshing the same query/filter; it cannot be committed by a failed
+    // or contradictory refresh, and all original policy tickets must match.
+    private data class QueryMemoKey(val query:String,val kinds:Set<CatalogSearchKind>)
+    private data class QueryMemo(val owner:ProviderPolicyGate,val at:Long,
+        val tickets:List<ProviderRequestTicket?>,val proof:AriaReferenceSearchProof)
+    private val queryMemo=LinkedHashMap<QueryMemoKey,QueryMemo>(16,.75f,true)
+    private var memoProof:AriaReferenceSearchProof?=null
+    private fun memoTickets(g:ProviderPolicyGate)=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,
+        BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC).flatMap{provider->
+        listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK).map{g.open(it,provider)}
+    }
+    private fun memoCurrent(m:QueryMemo)=owner===m.owner&&gate()===m.owner&&
+        clock()-m.at in 0..300_000L&&memoTickets(m.owner)==m.tickets&&
+        m.tickets.all{it==null||m.owner.accept(it)}
+    private fun restoreQueryMemo(){
+        val key=QueryMemoKey(searchKey,kinds.toSet())
+        val m=queryMemo[key]?:return
+        if(!memoCurrent(m)){queryMemo.remove(key);return}
+        memoProof=object:AriaReferenceSearchProof{
+            override fun currentPairs()=if(memoCurrent(m))m.proof.currentPairs()else emptyList()
+            override fun currentOfficialEditions()=if(memoCurrent(m))m.proof.currentOfficialEditions()else emptyList()
+            override fun currentRows()=if(memoCurrent(m))m.proof.currentRows()else emptyList()
+        }
+    }
+    private fun rememberQueryMemo(g:ProviderPolicyGate){
+        if(proofs.isEmpty()||gate()!==g||owner!==g||_search.value.visibleLimit!=20)return
+        val facts=proofs.toList()
+        // Only rows already admitted by the current proof graph are stored
+        // as display candidates; on restore the graph re-admits them anew.
+        val rows=verifiedRows().take(20)
+        val pairs=facts.flatMap{it.currentPairs()}
+        if(rows.isEmpty()||pairs.isEmpty())return
+        val snapshot=object:AriaReferenceSearchProof{
+            override fun currentPairs()=facts.flatMap{it.currentPairs()}
+            override fun currentOfficialEditions()=facts.flatMap{it.currentOfficialEditions()}
+            override fun currentRows()=rows+facts.flatMap{it.currentRows()}
+        }
+        queryMemo[QueryMemoKey(searchKey,kinds.toSet())]=QueryMemo(g,clock(),memoTickets(g),snapshot)
+        while(queryMemo.size>12)queryMemo.remove(queryMemo.keys.first())
+    }
+    private fun activeProofs()=proofs+listOfNotNull(memoProof,partialProof)
     private data class GraphMemo(val owner:ProviderPolicyGate,val pairs:List<DirectReferenceArtistPair>,
         val official:List<AriaVerifiedOfficialSourceEdition>,val graph:AriaVerifiedReferenceGraph)
     private var graphMemo:GraphMemo?=null
@@ -213,7 +257,7 @@ internal class AriaContributionUiSession(
         val exact=all.filter{it.identity.kind==CatalogSearchKind.ARTIST&&
             directReferenceArtistTitle(it.title)==directReferenceArtistTitle(searchKey)}
         val artistLanes=lanes.filter{(l,_)->admitted(l)&&l.kind==CatalogSearchKind.ARTIST}
-        val provisional=loading&&!initialArtistProofAttempted&&kinds.size>1&&proofs.isEmpty()&&
+        val provisional=loading&&!initialArtistProofAttempted&&kinds.size>1&&proofs.isEmpty()&&memoProof==null&&
             artistLanes.size>=2&&artistLanes.values.none{it.loading||it.page==0}&&
             exact.groupBy{it.identity.provider}.let{groups->groups.size>=2&&groups.values.all{items->items.map{it.identity.nativeId}.distinct().size==1}}
         if(loading&&!provisional)return
@@ -226,12 +270,16 @@ internal class AriaContributionUiSession(
             referencePageEditionCandidates(raw,raw,searchKey) else emptySet()
         val page=pagePreferred+albumPreferred
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
-        if((!provisional&&input==lastProofInput)||(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()))return
+        if(!provisional&&input==lastProofInput)return
+        if(input.first.map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
+            if(!loading){memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
+            return
+        }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
             val proof=try{source.verify(query,raw,page){partial->
-                if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){partialProof=partial;publish()}
+                if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
             if(provisional){
@@ -241,15 +289,17 @@ internal class AriaContributionUiSession(
                 partialProof=proof?:partialProof
             }else{
                 val settled=proof?:partialProof
-                partialProof=null
+                partialProof=null;memoProof=null
+                queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
+                if(proof!=null)rememberQueryMemo(current)
             }
             proofPending=false;scheduleProof();publish()
         }
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null
+        publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
@@ -290,7 +340,8 @@ internal class AriaContributionUiSession(
         val current=gate()
         val text=query.trim()
         if(text.isBlank()||requested.isEmpty()||current==null){if(searchKey.isNotEmpty())clear();return}
-        if(current!==owner||text!=searchKey){
+        val newQuery=current!==owner||text!=searchKey
+        if(newQuery){
             clear();owner=current;kinds=requested
             _search.value=SearchView(query=text)
         }else if(requested!=kinds){
@@ -305,8 +356,10 @@ internal class AriaContributionUiSession(
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
-            proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null
+            proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
+            queryMemo.clear()
         }
+        if(newQuery)restoreQueryMemo()
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
         reader=nextReader
         // The hidden artist lane supplies identity evidence for title-only

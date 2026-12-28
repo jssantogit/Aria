@@ -67,6 +67,19 @@ class AriaVerifiedSearchSessionLiveTest{
             assertTrue(counts.none{it==AriaCatalogConfidence.UNVERIFIED})
             assertEquals(0,duplicate)
         }
+        // Return to the exact first query within the short memo lifetime.
+        // Measure instant proven display separately from the live refresh.
+        val repeatStart=System.currentTimeMillis()
+        session.start(corpus.first(),CatalogSearchKind.entries.toSet())
+        val immediate=session.visibleVerifiedRows().take(20)
+        val immediateProof=immediate.mapNotNull{session.visibleProof(it)}
+        val memoMs=System.currentTimeMillis()-repeatStart
+        assertEquals("Cached visible rows must still have current proof",immediate.size,immediateProof.size)
+        assertTrue(immediateProof.none{ariaCatalogConfidence(it.identity,it.claims)==AriaCatalogConfidence.UNVERIFIED})
+        val repeatSettled=withTimeoutOrNull(180_000L){session.search.first{it.query==corpus.first()&&!it.loading}}!=null
+        val repeated=session.visibleVerifiedRows().take(20)
+        assertTrue(repeatSettled&&repeated.count{it.identity.kind==CatalogSearchKind.ARTIST&&ariaSearchFold(it.title)=="newjeans"}==1)
+        report+="repeat\t$repeatSettled\t${repeated.size}\tinstant_proven=${immediate.size}\tmemo_ms=$memoMs\trefresh_ms=${System.currentTimeMillis()-repeatStart}"
         session.clear()
         val dir=File(System.getenv("ARIA_VERIFIED_SESSION_REPORT")?:"build/verified-session")
         check(dir.exists()||dir.mkdirs())
