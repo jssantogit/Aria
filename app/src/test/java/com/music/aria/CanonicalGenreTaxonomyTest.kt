@@ -73,6 +73,31 @@ class CanonicalGenreTaxonomyTest {
         assertTrue(canonicalExploreGenreSearchHits("fabricated-tag").isEmpty())
     }
 
+    @Test fun exactTaxonomyRoutesIncludingEverySubgenreAreSearchable() {
+        for (genre in canonicalAllExploreGenres) {
+            val result = canonicalExploreGenreSearchHits(genre.tag, limit = 12)
+            assertTrue("Missing exact route: ${genre.tag}",
+                result.any { it.browseId == canonicalGenreBrowseId(genre) })
+            assertEquals(result.map { it.browseId }.distinct(), result.map { it.browseId })
+            assertTrue(result.all { it.videoId == null && it.subtitle == "Categoria" })
+            assertEquals(genre, canonicalExploreGenreForBrowseId(canonicalGenreBrowseId(genre)))
+        }
+    }
+
+    @Test fun familiarSpellingsFindTheSameCategoryWithoutProviderNames() {
+        val terms = mapOf("Kpop" to "k-pop", "K–pop" to "k-pop",
+            "k pop" to "k-pop", "hiphop" to "hip-hop",
+            "R&B" to "rnb", "rhythm and blues" to "rnb",
+            "vocal jazz" to "vocal jazz", "progressive-metal" to "progressive metal",
+            "alternative country" to "alt-country")
+        for ((query, tag) in terms) {
+            val result = canonicalExploreGenreSearchHits(query).first()
+            assertEquals("catalog:GENRE:$tag", result.browseId)
+            assertEquals("Categoria", result.subtitle)
+        }
+        assertTrue(canonicalExploreGenreSearchHits("invented jazz artist").isEmpty())
+    }
+
     @Test fun relatedEdgesAreDirectAndAcyclicAtEveryDepth() {
         val byTag = canonicalAllExploreGenres.associateBy { it.tag }
         assertEquals(canonicalAllExploreGenres.size, byTag.size)

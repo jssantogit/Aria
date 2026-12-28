@@ -500,7 +500,7 @@ fun SearchScreen(
                 !searchingLibrary && !searchingAddons &&
                 (!searchingCanonical || canonicalDetail == null) &&
                 (results != null || (searchingCanonical &&
-                    (canonicalResults != null || appleResults != null ||
+                    (categorySearchResults.isNotEmpty() || canonicalResults != null || appleResults != null ||
                         appleArtistResults != null || appleTrackResults != null ||
                         discogsArtistResults != null ||
                         discogsReleaseResults != null)))
