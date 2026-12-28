@@ -24,11 +24,11 @@ internal class AriaIndexEngine(
         listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
             ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK).map{g.open(it,p)}
     }
-    private data class Loaded(val artist:AriaIndexArtist,val session:AriaStaticMetadataSession,val valid:()->Boolean)
+    private data class Loaded(val artists:List<AriaIndexArtist>,val session:AriaStaticMetadataSession,val valid:()->Boolean)
     private val loaded=LinkedHashMap<String,Loaded>()
-    @Synchronized fun install(query:String,artist:AriaIndexArtist,session:AriaStaticMetadataSession,valid:()->Boolean){
+    @Synchronized fun install(query:String,artists:List<AriaIndexArtist>,session:AriaStaticMetadataSession,valid:()->Boolean){
         if(!valid())return
-        loaded[sourceNameKey(query)]=Loaded(artist,session,valid)
+        loaded[sourceNameKey(query)]=Loaded(artists.toList(),session,valid)
         while(loaded.size>32)loaded.remove(loaded.keys.first())
     }
     /** Only follow children present on the parent page. Root-bound cursors
@@ -36,25 +36,33 @@ internal class AriaIndexEngine(
     suspend fun discography(query:String,g:ProviderPolicyGate):AriaIndexDiscography?{
         val uid=confirmedMbid(query,g)?:return null
         val page=synchronized(this){loaded[sourceNameKey(query)]}?:return null
-        if(uid!=page.artist.mbid)return null
+        if(page.artists.none{it.mbid==uid})return null
         return AriaIndexDiscography(page.session,uid){
-            page.valid()&&confirmedMbid(query,g)==uid
+            synchronized(this){loaded[sourceNameKey(query)]===page}&&page.valid()&&confirmedMbid(query,g)==uid
         }
     }
-    @Synchronized private fun candidate(query:String):AriaIndexArtist?{
-        if(!current())return null
-        val page=lookup(query)
-        val a=if(page.isEmpty())loaded[sourceNameKey(query)]?.takeIf{it.valid()}?.artist?:return null
-            else page.singleOrNull()?:return null
-        return a.takeIf{ariaSearchFold(a.name)==ariaSearchFold(query)&&
+    // Keep all claimants until the native graph can disambiguate them.
+    // A complete page may include namesakes with no eligible links.
+    @Synchronized private fun candidates(query:String):List<AriaIndexArtist>{
+        if(!current())return emptyList()
+        val rows=lookup(query).ifEmpty{
+            loaded[sourceNameKey(query)]?.takeIf{it.valid()}?.artists.orEmpty()
+        }
+        if(rows.size !in 1..8||rows.distinctBy{it.mbid}.size!=rows.size)return emptyList()
+        return rows.takeIf{page->page.all{a->
             runCatching{UUID.fromString(a.mbid).toString()==a.mbid}.getOrDefault(false)&&
-            a.ids.size>=2&&a.ids.values.all{it.isNotBlank()}}
+                a.name.isNotBlank()&&a.ids.values.all{it.isNotBlank()}
+        }}.orEmpty()
     }
     fun seeds(query:String,observed:List<AriaDirectReferenceReader.Seed>):List<AriaDirectReferenceReader.Seed>{
-        val a=candidate(query)?:return emptyList()
+        val page=candidates(query)
         val literal=observed.filter{directReferenceArtistTitle(it.title)==directReferenceArtistTitle(query)}
-        if(literal.none{a.ids[it.catalog]==it.nativeId}||
-            literal.any{it.catalog in a.ids&&a.ids[it.catalog]!=it.nativeId})return emptyList()
+        val a=page.singleOrNull{row->
+            row.ids.size>=2&&sourceNameKey(row.name)==sourceNameKey(query)&&
+                literal.any{row.ids[it.catalog]==it.nativeId}&&
+                literal.none{it.catalog in row.ids&&row.ids[it.catalog]!=it.nativeId}
+        }?:return emptyList()
+        if(page.any{other->other!==a&&other.ids.any{(c,id)->a.ids[c]==id}})return emptyList()
         return a.ids.map{(c,id)->AriaDirectReferenceReader.Seed(c,id,a.name)}
             .filter{seed->literal.none{it.catalog==seed.catalog}}
     }
@@ -86,11 +94,15 @@ internal class AriaIndexEngine(
     }
     @Synchronized fun confirmedMbid(query:String,g:ProviderPolicyGate):String?=
         read(query,g)?.let{proof->
-            val a=candidate(query)?:return null
+            val page=candidates(query)
             val group=exact(query,proof)?:return null
-            if(group.keys.any{it.catalog in a.ids&&a.ids[it.catalog]!=it.id})return null
-            verifiedReferenceArtistMbid(group,query,mapOf(a.mbid to a.name),
-                mapOf(a.mbid to a.ids.map{ReferenceArtistLink(it.key,it.value)}))
+            val links=page.associate{a->a.mbid to a.ids.map{ReferenceArtistLink(it.key,it.value)}}
+            val id=verifiedReferenceArtistMbid(group,query,page.associate{it.mbid to it.name},links)?:return null
+            val a=page.single{it.mbid==id}
+            if(sourceNameKey(a.name)!=sourceNameKey(query)||
+                group.keys.any{it.catalog in a.ids&&a.ids[it.catalog]!=it.id}||
+                page.any{other->other!==a&&other.ids.any{(c,n)->a.ids[c]==n}})return null
+            id
         }
 }
 

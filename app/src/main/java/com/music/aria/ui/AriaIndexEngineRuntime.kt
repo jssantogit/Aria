@@ -19,18 +19,29 @@ internal fun AriaIndexEngine.prefetch(scope:CoroutineScope,query:String,g:Provid
             withTimeoutOrNull(30_000L){
                 val session=cfg.prepareStaticMetadata(::allowed)?:return@withTimeoutOrNull
                 val hits=session.exact("name",sourceNameKey(query))?:return@withTimeoutOrNull
-                if(hits.next!=null)return@withTimeoutOrNull
-                val row=hits.rows.singleOrNull()?:return@withTimeoutOrNull
-                val uid=row["identity"]?.jsonObject?.get("id")?.jsonPrimitive?.content?:return@withTimeoutOrNull
-                val artist=session.byUuid("musicbrainz_artist",uid)?:return@withTimeoutOrNull
-                val name=artist["title"]?.jsonPrimitive?.content?:return@withTimeoutOrNull
-                if(sourceNameKey(query)!=sourceNameKey(name)||!session.isCurrent())return@withTimeoutOrNull
-                val raw=MusicBrainzClient(admission={g}).get("artist/$uid",mapOf("fmt" to "json","inc" to "url-rels"),
-                    ProviderCapability.IDENTITY)?:return@withTimeoutOrNull
-                val urls=referenceArtistLinks(uid,raw)
-                if(urls.size<2||urls.distinctBy{it.catalog}.size!=urls.size)return@withTimeoutOrNull
+                if(hits.next!=null||hits.rows.size !in 1..8)return@withTimeoutOrNull
+                val mb=MusicBrainzClient(admission={g})
+                val page=mutableListOf<AriaIndexArtist>()
+                for(row in hits.rows){
+                    ensureActive()
+                    if(!session.isCurrent())return@withTimeoutOrNull
+                    val uid=row["identity"]?.jsonObject?.get("id")?.jsonPrimitive?.content?:return@withTimeoutOrNull
+                    val name=row["name"]?.jsonPrimitive?.content?:return@withTimeoutOrNull
+                    val raw=mb.get("artist/$uid",mapOf("fmt" to "json","inc" to "url-rels"),
+                        ProviderCapability.IDENTITY)?:return@withTimeoutOrNull
+                    val response=Json.parseToJsonElement(raw).jsonObject
+                    if(response["id"]?.jsonPrimitive?.content!=uid||response["relations"] !is JsonArray||
+                        response.getValue("relations").jsonArray.size>250)return@withTimeoutOrNull
+                    val urls=referenceArtistLinks(uid,raw).distinct()
+                    if(urls.distinctBy{it.catalog}.size!=urls.size)return@withTimeoutOrNull
+                    if(urls.size>=2&&sourceNameKey(name)==sourceNameKey(query)){
+                        val artist=session.byUuid("musicbrainz_artist",uid)?:return@withTimeoutOrNull
+                        if(artist["title"]?.jsonPrimitive?.content!=name)return@withTimeoutOrNull
+                    }
+                    page+=AriaIndexArtist(uid,name,urls.associate{it.catalog to it.nativeId})
+                }
                 ensureActive()
-                install(query,AriaIndexArtist(uid,name,urls.associate{it.catalog to it.nativeId}),session){
+                install(query,page,session){
                     allowed()&&session.isCurrent()
                 }
             }

@@ -47,7 +47,7 @@ class AriaIndexEngineLiveTest{
         val apple=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
             admission=RateLimitedProviderTransport{gate})),gate)
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         for(element in cases){
             val c=element.jsonObject;val q=c.field("query")
@@ -69,7 +69,12 @@ class AriaIndexEngineLiveTest{
             val ids=rows.map{checkNotNull(ui.visibleProof(it)).identity}
             val prefix=rows.map{it.identity.kind to ariaSearchFold(it.title)}
             assertEquals(ids.distinct().size,ids.size)
+            val candidates=data.getValue(sourceNameKey(q))
+            val linked=candidates.count{it.ids.size>=2}
+            val overlap=candidates.maxOfOrNull{a->group?.keys.orEmpty().count{a.ids[it.catalog]==it.id}}?:0
+            val sources=group?.keys.orEmpty().map{it.catalog.name}.sorted().joinToString("+")
             val mb=ui.verifiedIndexArtistId(q)
+            if(mb!=null)assertTrue(overlap>=2)
             if(mb!=null){assertTrue(data.getValue(sourceNameKey(q)).any{it.mbid==mb});bound++}
             val artist=rows.singleOrNull{it.identity.kind==CatalogSearchKind.ARTIST&&ui.visibleProof(it)?.identity==group?.identity}
             val fresh=AriaContributionUiSession(this,{gate})
@@ -135,9 +140,10 @@ class AriaIndexEngineLiveTest{
             }
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources).joinToString("\t")+"\n")
             ui.clear()
         }
+        assertEquals("Every planned case must be reported",cases.size,report.readLines().size-1)
         assertTrue("No confirmed reciprocal identity",bound>0)
         assertTrue("No independently restored query",restored>0)
         assertTrue("No stable page advance",paged>0)
