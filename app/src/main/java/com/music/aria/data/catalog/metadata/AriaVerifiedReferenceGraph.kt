@@ -1,0 +1,135 @@
+package com.music.aria.data.catalog.metadata
+
+import com.music.aria.data.providers.*
+import com.music.aria.ui.*
+
+/** Typed native proof graph. A connected component with more than one
+ * ID from the same catalog is a conflict and is never visible. */
+internal data class ReferenceNativeKey(val type:AriaSearchType,val catalog:AriaReferenceCatalog,val id:String)
+internal data class VerifiedReferenceGroup(
+    val type:AriaSearchType,val keys:Set<ReferenceNativeKey>,val artists:Set<String> = emptySet(),
+    val titles:Map<ReferenceNativeKey,String> = emptyMap(),
+) {
+    val identity:String get()="reference:${type.name}:"+keys.sortedWith(compareBy({it.catalog.ordinal},{it.id}))
+        .joinToString("|"){"${it.catalog.name}:${it.id}"}
+    val claims:List<AriaReferenceClaim> get()=keys.map{key->
+        val proof=when(type){
+            AriaSearchType.ARTIST->AriaIdentityProof.CONCORDANT_OFFICIAL_DISCOGRAPHY
+            AriaSearchType.ALBUM->AriaIdentityProof.CONCORDANT_OFFICIAL_EDITION
+            AriaSearchType.TRACK->AriaIdentityProof.CONCORDANT_OFFICIAL_RECORDING_OCCURRENCE
+            else->error("Unsupported reference music identity")
+        }
+        AriaReferenceClaim(key.catalog,key.id,identity,proof)
+    }
+}
+internal class AriaVerifiedReferenceGraph internal constructor(
+    val groups:List<VerifiedReferenceGroup>,
+) {
+    private val byKey=groups.flatMap{g->g.keys.map{it to g}}.toMap()
+    fun find(key:ReferenceNativeKey):VerifiedReferenceGroup?=byKey[key]
+}
+private data class ReferenceEdge(val x:ReferenceNativeKey,val y:ReferenceNativeKey,val xTitle:String,val yTitle:String,val artist:String?=null)
+private fun proofTitle(type:AriaSearchType,title:String)=if(type==AriaSearchType.ALBUM)directReferenceEditionTitle(title)else ariaSearchFold(title)
+private fun components(edges:List<ReferenceEdge>):List<VerifiedReferenceGroup>{
+    val adj=linkedMapOf<ReferenceNativeKey,MutableSet<ReferenceNativeKey>>()
+    for(e in edges){
+        if(e.x.type!=e.y.type||e.x.catalog==e.y.catalog||e.x.id.isBlank()||e.y.id.isBlank())continue
+        adj.getOrPut(e.x){linkedSetOf()}.add(e.y)
+        adj.getOrPut(e.y){linkedSetOf()}.add(e.x)
+    }
+    val seen=mutableSetOf<ReferenceNativeKey>();val out=mutableListOf<VerifiedReferenceGroup>()
+    for(start in adj.keys){
+        if(start in seen)continue
+        val queue=ArrayDeque<ReferenceNativeKey>();val group=linkedSetOf<ReferenceNativeKey>()
+        queue.add(start)
+        while(queue.isNotEmpty()){
+            val k=queue.removeFirst()
+            if(!seen.add(k))continue
+            group+=k;adj[k].orEmpty().filterNot{it in seen}.forEach{queue.add(it)}
+        }
+        if(group.size<2||group.map{it.catalog}.distinct().size!=group.size)continue
+        val related=edges.filter{it.x in group&&it.y in group}
+        val names=related.flatMap{listOf(it.x to it.xTitle,it.y to it.yTitle)}.groupBy({it.first},{it.second})
+        if(names.any{(key,titles)->titles.map{proofTitle(key.type,it)}.distinct().size!=1||
+            titles.any{proofTitle(key.type,it).isBlank()}})continue
+        val artists=related.mapNotNull{it.artist}.toSet()
+        out+=VerifiedReferenceGroup(start.type,group,artists,names.mapValues{it.value.first()})
+    }
+    return out
+}
+internal fun buildVerifiedReferenceGraph(provenPairs:List<DirectReferenceArtistPair>):AriaVerifiedReferenceGraph{
+    // Validate again at the admission boundary; never accept an arbitrary caller-supplied pair.
+    val pairs=matchDirectReferenceArtists(provenPairs.flatMap{listOf(it.left,it.right)}).filter{it in provenPairs}
+    fun artist(a:DirectReferenceArtist)=ReferenceNativeKey(AriaSearchType.ARTIST,a.catalog,a.nativeId)
+    fun album(a:DirectReferenceEdition)=ReferenceNativeKey(AriaSearchType.ALBUM,a.catalog,a.nativeId)
+    val artists=components(pairs.map{ReferenceEdge(artist(it.left),artist(it.right),it.left.title,it.right.title)})
+    val byArtist=artists.flatMap{g->g.keys.map{it to g}}.toMap()
+    val editionEdges=mutableListOf<ReferenceEdge>()
+    val trackEdges=mutableListOf<ReferenceEdge>()
+    for(pair in pairs){
+        val group=byArtist[artist(pair.left)]?:continue
+        if(byArtist[artist(pair.right)]!=group)continue
+        for(edition in pair.editions){
+            if(edition.left.artistNativeId!=pair.left.nativeId||edition.right.artistNativeId!=pair.right.nativeId)continue
+            if(edition.left.catalog!=pair.left.catalog||edition.right.catalog!=pair.right.catalog)continue
+            editionEdges+=ReferenceEdge(album(edition.left),album(edition.right),edition.left.title,edition.right.title,group.identity)
+        }
+    }
+    val editions=components(editionEdges)
+    val byAlbum=editions.flatMap{g->g.keys.map{it to g}}.toMap()
+    for(pair in pairs){
+        val group=byArtist[artist(pair.left)]?:continue
+        if(byArtist[artist(pair.right)]!=group)continue
+        for(edition in pair.editions){
+            val editionGroup=byAlbum[album(edition.left)]?:continue
+            if(byAlbum[album(edition.right)]!=editionGroup||group.identity !in editionGroup.artists)continue
+            for((a,b) in edition.left.tracks.zip(edition.right.tracks)){
+                if(a.position!=b.position)continue
+                trackEdges+=ReferenceEdge(ReferenceNativeKey(AriaSearchType.TRACK,edition.left.catalog,a.nativeId),
+                    ReferenceNativeKey(AriaSearchType.TRACK,edition.right.catalog,b.nativeId),a.title,b.title,group.identity)
+            }
+        }
+    }
+    return AriaVerifiedReferenceGraph(artists+editions+components(trackEdges))
+}
+
+internal fun referenceSearchKey(item:CatalogSearchItem):ReferenceNativeKey?{
+    val catalog=when(item.identity.provider){
+        BuiltInProviderKeys.APPLE_MUSIC_WEB->AriaReferenceCatalog.AMS
+        BuiltInProviderKeys.SPOTIFY->AriaReferenceCatalog.SPOTIFY
+        BuiltInProviderKeys.YOUTUBE_MUSIC->AriaReferenceCatalog.YOUTUBE_MUSIC
+        else->return null
+    }
+    val kind=when(item.identity.kind){
+        CatalogSearchKind.ARTIST->AriaSearchType.ARTIST
+        CatalogSearchKind.ALBUM->AriaSearchType.ALBUM
+        CatalogSearchKind.TRACK->AriaSearchType.TRACK
+    }
+    return ReferenceNativeKey(kind,catalog,item.identity.nativeId)
+}
+internal data class VerifiedReferenceSearchRow(
+    val row:CatalogSearchItem,val proof:VerifiedReferenceGroup,
+)
+/** Strict public projection. Native rows only, no invented media or
+ * fallback to unverified source results. Exact group claims guide ranking. */
+internal fun verifiedReferenceSearchRows(
+    query:String,rows:List<CatalogSearchItem>,graph:AriaVerifiedReferenceGraph,topResults:Boolean=true,
+):List<VerifiedReferenceSearchRow>{
+    val admitted=rows.mapIndexedNotNull{index,row->
+        val key=referenceSearchKey(row)?:return@mapIndexedNotNull null
+        val proof=graph.find(key)?:return@mapIndexedNotNull null
+        if(proofTitle(key.type,proof.titles[key].orEmpty())!=proofTitle(key.type,row.title))return@mapIndexedNotNull null
+        if(key.type!=AriaSearchType.ARTIST&&row.artistNativeId!=null){
+            val credited=graph.find(ReferenceNativeKey(AriaSearchType.ARTIST,key.catalog,row.artistNativeId))
+            if(credited==null||credited.identity !in proof.artists)return@mapIndexedNotNull null
+        }
+        val item=AriaSearchCandidate(key="${key.catalog.name}:${key.type.name}:${key.id}",type=key.type,
+            title=row.title,credit=row.subtitle.orEmpty(),canonicalIdentity=proof.identity,
+            artistIdentities=proof.artists,official=true,verifiedArtist=key.type==AriaSearchType.ARTIST,
+            sourceRank=index,precisionAnchor=key.type==AriaSearchType.ARTIST,catalogClaims=proof.claims)
+        item to VerifiedReferenceSearchRow(row,proof)
+    }
+    val byKey=admitted.associate{it.first.key to it.second}
+    val ranking=rankAriaSearch(query,admitted.map{it.first},topResults=topResults,requireCatalogConsensus=true)
+    return ranking.ranked.mapNotNull{byKey[it.item.key]}
+}
