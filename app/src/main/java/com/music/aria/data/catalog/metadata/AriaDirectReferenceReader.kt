@@ -225,10 +225,11 @@ internal class AriaDirectReferenceReader(
         val official=(result as? ProviderCallResult.Success)?.value?.outcome is AppleMusicWebOutcome.Complete&&
             !response.possiblyTruncated&&album.isCompilation!=true&&album.trackCount==response.tracks.size&&
             response.tracks.isNotEmpty()&&response.tracks.all{it.kind==AppleMusicWebKind.SONG}
+        val physical=referencePhysicalPositions(response.tracks.map{it.discNumber to it.trackNumber},official)
         val tracks=response.tracks.mapIndexed{index,t->
             val contextual=t.artistId==null&&credits==setOf(id)&&ariaSearchFold(t.artistName.orEmpty())==ariaSearchFold(title)
             val ids=t.artistId?.let{setOf(it)}?:if(contextual)setOf(id)else emptySet()
-            val position=if((t.discNumber?:1)!=1)-1 else t.trackNumber?:if(official)index+1 else -1
+            val position=physical?.get(index)?:if((t.discNumber?:1)==1)t.trackNumber?:-1 else -1
             DirectReferenceTrack(t.id,t.title,t.durationMillis?:-1,position,ids,contextual,t.kind==AppleMusicWebKind.SONG,recordingIsrc=t.isrc)
         }
         val year=album.releaseDate?.take(4)?.toIntOrNull()
@@ -240,7 +241,7 @@ internal class AriaDirectReferenceReader(
                     t.artworkUrl?:album.artworkUrl,id.takeIf{proof.artistNativeIds==setOf(id)},album.id,album.releaseDate,t.durationMillis,t.isrc,proof.position)
             }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,year,
-            official&&response.tracks.withIndex().all{(index,t)->(t.discNumber?:1)==1&&(t.trackNumber?:index+1)==index+1},credits,tracks,exactContext),
+            official&&physical!=null,credits,tracks,exactContext),
             explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits,rows=display)
     }
     private suspend fun ytEdition(anchor:Anchor,ref:EditionRef):EditionRead{
@@ -319,12 +320,12 @@ internal class AriaDirectReferenceReader(
         val album=first.subject?.takeIf{it.key==key}?:return EditionRead(failure=Failure.UNAVAILABLE)
         if(ref.title.isNotBlank()&&directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))return EditionRead(failure=Failure.UNAVAILABLE)
         val credits=first.groups[Section.ARTISTS].orEmpty().filter{it.key.kind==Kind.ARTIST}.map{it.key.id}.toSet()
-        // Positive complete-edition proof only; at most 60 tracks and
+        // Positive complete-edition proof only; at most 100 tracks and
         // two exact source pages, no inference from truncated membership.
         val total=first.total
         var full=first
         val next=first.next
-        if(!first.partial&&next!=null&&total!=null&&total<=60&&anchor.current()){
+        if(!first.partial&&next!=null&&total!=null&&total<=100&&anchor.current()){
             val second=(bounded{spotify.load(next)} as? Outcome.Ready)?.page
             if(second!=null&&!second.partial)full=runCatching{first.append(next,second)}.getOrDefault(first)
         }
@@ -332,7 +333,7 @@ internal class AriaDirectReferenceReader(
         val detailYear=album.date?.take(4)?.toIntOrNull()
         val yearConflict=detailYear!=null&&ref.year!=null&&detailYear!=ref.year
         val complete=!first.partial&&!full.partial&&full.next==null&&total==members.size&&full.raw==members.size&&
-            members.isNotEmpty()&&members.size<=60&&!yearConflict&&album.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true
+            members.isNotEmpty()&&members.size<=100&&!yearConflict&&album.albumType?.uppercase()?.let{type->type in setOf("ALBUM","SINGLE","EP")}==true
         val id=anchor.seed.nativeId
         val year=detailYear?:ref.year
         val exactContext=album.key==key&&id in credits&&year!=null&&!yearConflict&&

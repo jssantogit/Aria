@@ -21,6 +21,14 @@ class AriaDirectReferenceEvidenceTest {
         }
         return DirectReferenceArtist(source,id,"Artist",editions)
     }
+    @Test fun multiDiscPhysicalPositionProofIsCompleteAndContiguous(){
+        assertEquals(listOf(1,2,3,4),referencePhysicalPositions(listOf(1 to 1,1 to 2,2 to 1,2 to 2),true))
+        assertNull(referencePhysicalPositions(listOf(1 to 1,2 to 2),true))
+        assertNull(referencePhysicalPositions(listOf(1 to 1,3 to 1),true))
+        assertNull(referencePhysicalPositions(listOf(1 to 1,2 to null),true))
+        assertNull(referencePhysicalPositions(listOf(1 to 1,2 to 1),false))
+        assertEquals(listOf(1,2),referencePhysicalPositions(listOf(null to null,null to null),true))
+    }
     @Test fun fullCreditedEditionsCanConfirmWithoutMusicBrainz(){
         val a=artist(AriaReferenceCatalog.AMS,"a");val b=artist(AriaReferenceCatalog.YOUTUBE_MUSIC,"b")
         val match=matchDirectReferenceArtists(listOf(a,b)).single()

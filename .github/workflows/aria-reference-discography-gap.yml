@@ -1,0 +1,42 @@
+name: Aria — exact discography gap diagnosis
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/test/java/com/music/aria/AriaReferenceDiscographyGapLiveTest.kt','.github/workflows/aria-reference-discography-gap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnosis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_REFERENCE_GAP_LIVE: '1'
+      ARIA_REFERENCE_GAP_REPORT: ${{ github.workspace }}/reference-gap
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe exact artist and edition gaps
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaReferenceDiscographyGapLiveTest'
+      - name: Show metadata-only diagnosis
+        if: always()
+        run: |
+          if test -f reference-gap/gap.txt; then
+            cat reference-gap/gap.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-reference-gap-diagnosis
+          path: reference-gap/
+          if-no-files-found: error
+          retention-days: 7

@@ -46,10 +46,24 @@ internal data class DirectReferenceArtistPair(
 internal fun directReferenceArtistTitle(s:String)=ariaSearchFold(s).removePrefix("the ").replace(" ","")
 internal fun directReferenceEditionTitle(s:String)=ariaSearchFold(s.replace(
     Regex("""(?i)\s+-\s+(single|ep)$"""),""))
+/** Exact physical ordinal for a complete official album. A multidisc
+ * release requires explicit, contiguous disc and track positions. Partial
+ * multidisc pages cannot infer global ordinals from track numbers. */
+internal fun referencePhysicalPositions(positions:List<Pair<Int?,Int?>>,complete:Boolean):List<Int>?{
+    if(!complete||positions.isEmpty()||positions.size>100)return null
+    val multi=positions.any{(disc,_) -> (disc?:1)>1}
+    if(multi&&positions.any{(disc,track)->disc==null||track==null})return null
+    val actual=positions.mapIndexed{i,(disc,track)->(disc?:1) to (track?:i+1)}
+    if(actual.first()!=(1 to 1))return null
+    for((a,b) in actual.zipWithNext()){
+        if(!((b.first==a.first&&b.second==a.second+1)||(b.first==a.first+1&&b.second==1)))return null
+    }
+    return positions.indices.map{it+1}
+}
 private fun acceptedEdition(e:DirectReferenceEdition,a:DirectReferenceArtist):Boolean{
     if(e.catalog!=a.catalog||e.artistNativeId!=a.nativeId||e.nativeId.isBlank()||
         !e.completeOfficialAudio||e.year==null||e.year !in 1900..2100||directReferenceEditionTitle(e.title).isBlank()||
-        a.nativeId !in e.creditedArtistIds||e.tracks.isEmpty()||e.tracks.size>60)return false
+        a.nativeId !in e.creditedArtistIds||e.tracks.isEmpty()||e.tracks.size>100)return false
     return e.tracks.map{it.position}==(1..e.tracks.size).toList()&&
         e.tracks.map{it.nativeId}.distinct().size==e.tracks.size&&
         e.tracks.all{it.nativeId.isNotBlank()&&ariaSearchFold(it.title).isNotBlank()&&
@@ -74,7 +88,7 @@ private fun partialContext(e:DirectReferenceEdition,a:DirectReferenceArtist):Boo
     e.catalog==a.catalog&&e.artistNativeId==a.nativeId&&e.nativeId.isNotBlank()&&
         e.officialArtistAlbumContext&&e.year!=null&&e.year in 1900..2100&&
         directReferenceEditionTitle(e.title).isNotBlank()&&a.nativeId in e.creditedArtistIds&&
-        e.tracks.isNotEmpty()&&e.tracks.size<=60&&e.tracks.map{it.position}.distinct().size==e.tracks.size
+        e.tracks.isNotEmpty()&&e.tracks.size<=100&&e.tracks.map{it.position}.distinct().size==e.tracks.size
 
 private fun matchPositiveAudio(a:DirectReferenceEdition,b:DirectReferenceEdition):List<DirectReferenceTrackPair>{
     if(a.catalog==b.catalog||a.year!=b.year||directReferenceEditionTitle(a.title)!=directReferenceEditionTitle(b.title))return emptyList()
