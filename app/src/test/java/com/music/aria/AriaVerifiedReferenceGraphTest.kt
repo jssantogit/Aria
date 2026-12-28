@@ -203,7 +203,28 @@ class AriaVerifiedReferenceGraphTest{
         val graph=buildVerifiedReferenceGraph(listOf(pair))
         assertNotNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"amix2")))
         assertNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"amix3")))
-        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.ALBUM,AriaReferenceCatalog.AMS,"amix")))
+        val album=graph.find(ReferenceNativeKey(AriaSearchType.ALBUM,AriaReferenceCatalog.AMS,"amix"))!!
+        assertTrue(album.claims.all{it.proof==AriaIdentityProof.CONCORDANT_OFFICIAL_ALBUM_AUDIO})
+    }
+    @Test fun identicalCompleteAlbumAudioPermitsDateConflictWithAmsRepresentative(){
+        fun target(a:DirectReferenceArtist,year:Int,wrong:Boolean=false)=a.copy(editions=a.editions+DirectReferenceEdition(
+            a.catalog,a.nativeId+"album",a.nativeId,"Exact album",year,true,setOf(a.nativeId),
+            (1..8).map{p->DirectReferenceTrack(a.nativeId+"album"+p,if(wrong&&p==8)"Other version"else "Track $p",
+                180000L+p,p,if(p==1)setOf(a.nativeId)else emptySet())}))
+        val a=target(artist(AriaReferenceCatalog.AMS,"a"),1971)
+        val s=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982)
+        val pair=matchDirectReferenceArtists(listOf(a,s)).single()
+        assertEquals(1,pair.audioAlbumPairs.size)
+        val graph=buildVerifiedReferenceGraph(listOf(pair))
+        val album=graph.find(ReferenceNativeKey(AriaSearchType.ALBUM,AriaReferenceCatalog.AMS,"aalbum"))!!
+        assertTrue(album.claims.all{it.proof==AriaIdentityProof.CONCORDANT_OFFICIAL_ALBUM_AUDIO})
+        val ams=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ALBUM,"aalbum","Exact album","a").copy(releaseDate="1971")
+        val spotify=row(BuiltInProviderKeys.SPOTIFY,CatalogSearchKind.ALBUM,"salbum","Exact album","s").copy(releaseDate="1982")
+        assertEquals("1971",verifiedReferenceSearchRows("Exact album",listOf(spotify,ams),graph).single().row.releaseDate)
+        assertNotNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"aalbum1")))
+        assertNull(graph.find(ReferenceNativeKey(AriaSearchType.TRACK,AriaReferenceCatalog.AMS,"aalbum2")))
+        val differing=target(artist(AriaReferenceCatalog.SPOTIFY,"s"),1982,true)
+        assertTrue(matchDirectReferenceArtists(listOf(a,differing)).single().audioAlbumPairs.isEmpty())
     }
     @Test fun noSingleSourceOrConflictingHomonymsAreAdmitted(){
         val a=artist(AriaReferenceCatalog.AMS,"a")

@@ -6,7 +6,7 @@ import com.music.aria.data.catalog.metadata.applePublicAlbumWorkKey
 
 internal enum class AriaSearchType { ARTIST, ALBUM, TRACK, PLAYLIST, CATEGORY }
 internal enum class AriaReferenceCatalog { AMS, SPOTIFY, YOUTUBE_MUSIC }
-internal enum class AriaIdentityProof { EXACT_NATIVE_LINK, CONCORDANT_RECORDING_ISRC, EXACT_EDITION_UPC, CONCORDANT_OFFICIAL_DISCOGRAPHY, CONCORDANT_OFFICIAL_EDITION, CONCORDANT_OFFICIAL_RECORDING_OCCURRENCE, OFFICIAL_SOURCE_EDITION, NAME_ONLY }
+internal enum class AriaIdentityProof { EXACT_NATIVE_LINK, CONCORDANT_RECORDING_ISRC, EXACT_EDITION_UPC, CONCORDANT_OFFICIAL_DISCOGRAPHY, CONCORDANT_OFFICIAL_EDITION, CONCORDANT_OFFICIAL_ALBUM_AUDIO, CONCORDANT_OFFICIAL_RECORDING_OCCURRENCE, OFFICIAL_SOURCE_EDITION, NAME_ONLY }
 internal data class AriaReferenceClaim(
     val catalog:AriaReferenceCatalog,val nativeId:String,val canonicalIdentity:String,
     val proof:AriaIdentityProof,val officialCreditAndEdition:Boolean=false,

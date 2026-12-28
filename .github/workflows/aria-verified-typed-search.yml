@@ -1,0 +1,45 @@
+name: Aria — real typed search filters and page advance
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/test/java/com/music/aria/AriaVerifiedTypedSearchLiveTest.kt','.github/workflows/aria-verified-typed-search.yml']
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  typed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_TYPED_SEARCH_LIVE: '1'
+      ARIA_TYPED_SEARCH_REPORT: ${{ github.workspace }}/typed-search
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify typed filters and deliberate next page
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaVerifiedTypedSearchLiveTest'
+      - name: Report measured typed search
+        if: always()
+        run: |
+          if test -f typed-search/typed.tsv; then
+            cat typed-search/typed.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-verified-typed-search
+          path: typed-search/
+          if-no-files-found: error
+          retention-days: 7

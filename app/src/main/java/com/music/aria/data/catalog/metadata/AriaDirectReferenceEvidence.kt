@@ -35,6 +35,7 @@ internal data class DirectReferenceArtistPair(
     val codeRecordings:List<DirectReferenceTrackPair> = emptyList(),
     val artistContexts:List<DirectReferenceArtistContext> = emptyList(),
     val layoutOccurrences:List<DirectReferencePartialEditionPair> = emptyList(),
+    val audioAlbumPairs:List<DirectReferenceEditionPair> = emptyList(),
 ){
     val identity:String get()="direct-artist:${left.catalog.name}:${left.nativeId}|${right.catalog.name}:${right.nativeId}"
     val claims:List<AriaReferenceClaim> get()=listOf(left,right).map{
@@ -266,8 +267,22 @@ internal fun matchDirectReferenceArtists(artists:List<DirectReferenceArtist>):Li
         val codes=matchCodeRecordings(a,b)
         val standard=exact.size+partial.size>=2&&songs.size>=3||codeArtistProof(a,b,codes)
         val contexts=if(standard)emptyList()else matchArtistContexts(a,b)
-        if(standard||contexts.isNotEmpty())matches+=DirectReferenceArtistPair(a,b,exact,partial,codes,contexts,
-            matchCompleteLayoutOccurrences(a,b,exact))
+        if(standard||contexts.isNotEmpty()){
+            val layout=matchCompleteLayoutOccurrences(a,b,exact)
+            // Same exact version label and IDENTICAL complete audio order
+            // can identify the digital album collection even when dates
+            // differ or some unrelated track credits are absent. This is
+            // not a claim about physical UPC editions; never merge a
+            // divergent slot, different version, or ambiguous counterpart.
+            val audioAlbums=layout.filter{p->
+                p.left.tracks.size==p.right.tracks.size&&
+                    p.left.tracks.zip(p.right.tracks).all{(l,r)->
+                        l.position==r.position&&ariaSearchFold(l.title)==ariaSearchFold(r.title)&&
+                            abs(l.durationMs-r.durationMs)<=2_000L&&codesCompatible(l,r)
+                    }
+            }.map{DirectReferenceEditionPair(it.left,it.right)}
+            matches+=DirectReferenceArtistPair(a,b,exact,partial,codes,contexts,layout,audioAlbums)
+        }
     }
     // Do not pick arbitrary homonyms or merge several native profiles from
     // the same catalog. Independent third-catalog pairs may coexist.
