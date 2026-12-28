@@ -125,6 +125,12 @@ internal class AriaContributionUiSession(
         return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
             proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
+    fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
+        val key=ariaSearchFold(title)
+        if(key.isBlank())return null
+        return graph().groups.filter{it.type==AriaSearchType.ARTIST&&!it.singleOfficial&&
+            it.titles.values.all{title->ariaSearchFold(title)==key}}.singleOrNull()
+    }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
         item.takeIf{it in verifiedRows()}?.let(::referenceSearchKey)?.let(graph()::find)

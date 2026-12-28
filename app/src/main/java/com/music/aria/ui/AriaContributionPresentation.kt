@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.model.SearchFilter
 import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.catalog.metadata.VerifiedReferenceGroup
 import com.music.aria.data.providers.CatalogSearchKind
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.ui.screens.NativeCatalogSearchSupplement
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.collect
 internal data class AriaContributionPresentation(
     val supplement:NativeCatalogSearchSupplement?,
     val detail:AriaContributionUiSession.DetailView?,
+    val artistProof:VerifiedReferenceGroup?=null,
 )
 
 /** Collect independently of the legacy search priority. A real committed
@@ -41,9 +43,10 @@ internal data class AriaContributionPresentation(
                 SearchFilter.ARTISTS->setOf(CatalogSearchKind.ARTIST)
                 SearchFilter.ALBUMS->setOf(CatalogSearchKind.ALBUM)
                 SearchFilter.SONGS->setOf(CatalogSearchKind.TRACK)
+                SearchFilter.PLAYLISTS->if(ariaOwnArtistIntent(query)!=null)setOf(CatalogSearchKind.ARTIST)else emptySet()
                 else->emptySet()
             }
-            session.start(query,kinds)
+            session.start(if(filter==SearchFilter.PLAYLISTS)ariaOwnArtistIntent(query).orEmpty()else query,kinds)
         }else session.leaveSearch(editorialSurface)
     }
     val supplement=if(active&&committed&&query.isNotBlank()&&filter!=SearchFilter.PLAYLISTS){
@@ -57,7 +60,9 @@ internal data class AriaContributionPresentation(
             },hasMore=matching&&state.hasMore,loading=!matching||state.loading,onOpen=session::open,onLoadMore=session::more,
         )
     }else null
+    val artistProof=if(active&&committed&&filter in setOf(SearchFilter.ALL,SearchFilter.PLAYLISTS)&&!state.loading)
+        ariaOwnArtistIntent(query)?.let(session::exactVerifiedArtist) else null
     return AriaContributionPresentation(supplement,detail?.takeIf{d->
         if(d.origin==null)active&&committed else !active&&d.origin==editorialSurface
-    })
+    },artistProof)
 }

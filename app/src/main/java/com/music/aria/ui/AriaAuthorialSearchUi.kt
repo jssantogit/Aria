@@ -18,6 +18,18 @@ private fun ownSearchWords(s:String):List<String>{
     }
     return folded.split(' ').filter{it.isNotBlank()&&it !in setOf("de","da","do","dos","das","em","playlist","playlists")}
 }
+/** Strip only the own editorial format/period tokens, not arbitrary
+ * words in an artist name. These strings are lookup hints, not identity. */
+internal fun ariaOwnArtistIntent(query:String):String?{
+    val raw=query.trim()
+    if(raw.isEmpty()||raw.length>160)return null
+    val recipe=Regex("""(?i)^(?:panorama|colaborações|colaboracoes|descobertas|estação|estacao|playlists?)\s*[:\-]?\s*(?:de\s+)?""")
+    val suffix=Regex("""(?i)\s*[:\-]?\s+(?:panorama|colaborações|colaboracoes|descobertas|playlists?)$""")
+    val period=Regex("""(?i)\s*[:\-]?\s+(?:(?:dos\s+)?anos\s+\d{2,4}|em\s+(?:19|20)\d{2})$""")
+    val name=raw.replace(recipe,"").replace(suffix,"").replace(period,"").trim().trim(':','-').trim()
+    if(name.isBlank()||ownSearchWords(name).isEmpty()||name.all{it.isDigit()})return null
+    return name
+}
 internal fun ariaOwnCollectionTitleMatches(query:String,title:String):Boolean{
     val q=ownSearchWords(query);val t=ownSearchWords(title).toSet()
     return q.isEmpty()||q.all{it in t}

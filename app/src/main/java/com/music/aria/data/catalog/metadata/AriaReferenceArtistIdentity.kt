@@ -54,3 +54,22 @@ internal fun referenceArtistClaims(
             .let{matches->matches.isNotEmpty()&&matches.all{ariaSearchFold(it.title)==folded}}
     }.map{AriaReferenceClaim(it.catalog,it.nativeId,mbid,AriaIdentityProof.EXACT_NATIVE_LINK)}
 }
+
+/** A MusicBrainz identity is a bridge into Aria's own signed catalog, never
+ * a new reference vote. Every accepted link must point to an independently
+ * corroborated artist in the current native proof graph. */
+internal fun verifiedReferenceArtistMbid(group:VerifiedReferenceGroup,title:String,
+    candidates:Map<String,String>,links:Map<String,List<ReferenceArtistLink>>):String?{
+    if(group.type!=com.music.aria.ui.AriaSearchType.ARTIST||group.singleOfficial||group.keys.size<2||
+        group.keys.any{it.type!=com.music.aria.ui.AriaSearchType.ARTIST}||
+        group.keys.map{it.catalog}.distinct().size!=group.keys.size||
+        group.titles.values.any{ariaSearchFold(it)!=ariaSearchFold(title)}||
+        candidates.isEmpty()||candidates.keys!=links.keys||candidates.size>8)return null
+    val details=group.keys.mapNotNull{k->group.titles[k]?.let{ReferenceArtistDetail(k.catalog,k.id,it)}}
+    return candidates.filter{(id,name)->
+        runCatching{java.util.UUID.fromString(id).toString()==id}.getOrDefault(false)&&
+            ariaSearchFold(name)==ariaSearchFold(title)&&
+            com.music.aria.ui.ariaCatalogConfidence(id,referenceArtistClaims(id,name,links,details))==
+                com.music.aria.ui.AriaCatalogConfidence.CONSENSUS
+    }.keys.singleOrNull()
+}
