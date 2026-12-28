@@ -134,7 +134,8 @@ internal class DirectAriaReferenceSearchEvidence(
                 val key=AriaReferenceCandidateMemo.Key(provider,kind,q,"br")
                 memo.get(key)?.let{cached->return@async cached.rows.map{cached.lease to it}}
                 val lease=ProviderReadLease.acquire(gate,listOf(ProviderCapability.CATALOG_SEARCH to provider))?:return@async emptyList()
-                val response=withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}
+                val response=try{withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}}
+                    catch(c:CancellationException){throw c}catch(_:Exception){return@async emptyList()}
                 if(!lease.isCurrent()||currentGate()!==gate)return@async emptyList()
                 val rows=(response as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items.orEmpty()
                 memo.remember(key,lease,rows)

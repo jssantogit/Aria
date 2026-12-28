@@ -22,6 +22,33 @@ internal class AriaContributionUiSession(
     private val openVerifiedAms:((CatalogSearchItem,()->Boolean)->Boolean)?=null,
     private val clock:()->Long={System.currentTimeMillis()},
 ) {
+    private var diskJob:Job?=null
+    private fun storeArtist(query:String,proof:AriaReferenceSearchProof?){
+        diskJob?.cancel();diskJob=null
+        val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
+        val at=clock()
+        if(SpotifyLibrary.auth!=null)return
+        scope.launch(Dispatchers.IO){
+            try{cfg.artistCache().save(query,proof,at)}
+            catch(c:CancellationException){throw c}catch(_:Exception){ /* Cache misses never fail the session. */ }
+        }
+    }
+    private fun restoreArtist(query:String,g:ProviderPolicyGate){
+        val cfg=MusicBrainzIndexAndroidRuntime.current()?:return
+        val epoch=generation
+        if(SpotifyLibrary.auth!=null)return
+        val tickets=memoTickets(g)
+        diskJob=scope.launch{
+            val cached=try{withContext(Dispatchers.IO){cfg.artistCache().read(query,g,clock)}}
+                catch(c:CancellationException){throw c}catch(_:Exception){null}
+            if(cached==null||SpotifyLibrary.auth!=null||epoch!=generation||gate()!==g||memoTickets(g)!=tickets||
+                searchKey!=query||proofs.isNotEmpty()||partialProof!=null||memoProof!=null||
+                MusicBrainzIndexAndroidRuntime.current()!==cfg)return@launch
+            val snapshot=QueryMemo(g,clock(),tickets,cached)
+            memoProof=guarded(snapshot)
+            publish()
+        }
+    }
     private var indexJob:Job?=null
     private var index=AriaIndexEngine(now=clock)
     // Attach only complete, already loaded lookup pages. No disk/network
@@ -83,7 +110,10 @@ internal class AriaContributionUiSession(
         val key=QueryMemoKey(searchKey,kinds.toSet())
         val m=queryMemo[key]?:return
         if(!memoCurrent(m)){queryMemo.remove(key);return}
-        memoProof=object:AriaReferenceSearchProof{
+        memoProof=guarded(m)
+    }
+    private fun guarded(m:QueryMemo):AriaReferenceSearchProof{
+        return object:AriaReferenceSearchProof{
             override fun currentPairs()=if(memoCurrent(m))m.proof.currentPairs()else emptyList()
             override fun currentOfficialEditions()=if(memoCurrent(m))m.proof.currentOfficialEditions()else emptyList()
             override fun currentRows()=if(memoCurrent(m))m.proof.currentRows()else emptyList()
@@ -291,7 +321,7 @@ internal class AriaContributionUiSession(
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
         if(!provisional&&input==lastProofInput)return
         if((input.first+index.seeds(searchKey,input.first)).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
-            if(!loading){index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
+            if(!loading){storeArtist(searchKey,null);index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
             return
         }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
@@ -312,7 +342,7 @@ internal class AriaContributionUiSession(
                 partialProof=null;memoProof=null
                 queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
-                if(_search.value.visibleLimit==20)index.commit(query,current,proof)
+                if(_search.value.visibleLimit==20){index.commit(query,current,proof);storeArtist(query,proof)}
                 if(proof!=null)rememberQueryMemo(current)
             }
             proofPending=false;scheduleProof();publish()
@@ -320,7 +350,7 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     private fun resetProof(){
-        indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
+        diskJob?.cancel();diskJob=null;indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
     fun clear(){
@@ -377,12 +407,13 @@ internal class AriaContributionUiSession(
         if(cacheOwner!==current||cacheKeys!=keys||cacheEditorialKeys!=editorialKeys||cacheAuth!==auth){
             cachedAdapters=adapterFactory(current)
             cacheOwner=current;cacheKeys=keys;cacheEditorialKeys=editorialKeys;cacheAuth=auth
-            proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
+            diskJob?.cancel();proofEpoch++;proofJob?.cancel();proofPending=false;initialArtistProofAttempted=false;lastProofInput=null;partialProof=null;memoProof=null
             queryMemo.clear()
         }
         if(newQuery){
             restoreQueryMemo()
             if(memoProof==null)memoProof=index.read(text,current)
+            if(memoProof==null)restoreArtist(text,current)
             if(index.confirmedMbid(text,current)==null)indexJob=index.prefetch(scope,text,current)
         }
         val nextReader=AriaCatalogContributionReader({gate()},cachedAdapters)
@@ -405,7 +436,8 @@ internal class AriaContributionUiSession(
         val request=CatalogSearchRequest(lane.kind,searchKey,"br",old.page+1,20,old.cursor)
         lanes[lane]=old.copy(loading=true);publish()
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val result=source.read(lane.provider,request)
+            val result=try{withTimeoutOrNull(30_000L){source.read(lane.provider,request)}}
+                catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||!admitted(lane)||lanes[lane]?.loading!=true)return@launch
             when(result){
                 is ProviderCallResult.Success->{

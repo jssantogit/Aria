@@ -39,6 +39,7 @@ internal object MusicBrainzIndexAndroidRuntime {
 
     internal class Configuration(context: Context, val pinnedKey: PublicKey) {
         private val app = context.applicationContext
+        internal fun artistCache()=AriaArtistProofCache(java.io.File(app.cacheDir,"aria-proof-v1"))
         val source = MusicBrainzIndexPackageSource { name ->
             app.assets.open("musicbrainz-index/$name")
         }

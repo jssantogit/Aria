@@ -6,17 +6,20 @@ import kotlin.math.abs
 /** Current provider-owned metadata, not an inferred MusicBrainz title match.
  * An edition is eligible only after exact native artist membership and a
  * complete official audio-only tracklist have been verified by its adapter. */
+@kotlinx.serialization.Serializable
 internal data class DirectReferenceTrack(
     val nativeId:String,val title:String,val durationMs:Long,val position:Int,
     val artistNativeIds:Set<String>,val contextualCredit:Boolean=false,val explicitAudio:Boolean=true,
     val recordingIsrc:String?=null,
 )
+@kotlinx.serialization.Serializable
 internal data class DirectReferenceEdition(
     val catalog:AriaReferenceCatalog,val nativeId:String,val artistNativeId:String,
     val title:String,val year:Int?,val completeOfficialAudio:Boolean,
     val creditedArtistIds:Set<String>,val tracks:List<DirectReferenceTrack>,
     val officialArtistAlbumContext:Boolean=completeOfficialAudio,
 )
+@kotlinx.serialization.Serializable
 internal data class DirectReferenceArtist(
     val catalog:AriaReferenceCatalog,val nativeId:String,val title:String,
     val editions:List<DirectReferenceEdition>,

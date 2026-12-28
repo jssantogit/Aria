@@ -51,6 +51,59 @@ class AriaContributionUiSessionTest {
             AriaReferenceSearchProof{pairs}
         }
     }
+    @Test fun artistCacheRebuildsProofAfterRestartAndRejectsStaleOrRevokedInputs()=runTest{
+        val dir=java.nio.file.Files.createTempDirectory("aria-proof").toFile()
+        try{
+            var time=System.currentTimeMillis()
+            val gate=ProviderPolicyGate(policy(setOf(y,s)))
+            val facts=evidenceFactory(gate).verify("Artist",emptyList())
+            val proof=object:AriaReferenceSearchProof{
+                override fun currentPairs()=facts.currentPairs()
+                override fun currentRows()=listOf(CatalogSearchItem(
+                    CatalogNativeIdentity(s,CatalogSearchKind.ARTIST,"z".repeat(22),null),
+                    "Artist",null,artworkUrl="https://example.org/image?token=private"))
+            }
+            AriaArtistProofCache(dir).save("Artist",proof,time)
+            assertFalse(dir.listFiles()!!.single().readText().contains("private"))
+            val reopened=AriaArtistProofCache(dir)
+            val p=checkNotNull(reopened.read("Artist",gate){time})
+            assertEquals(1,p.currentPairs().size)
+            assertEquals("Artist",p.currentRows().single().title)
+            assertNull(p.currentRows().single().artworkUrl)
+            assertNull(reopened.read("Other",gate){time})
+            gate.replace(policy(setOf(y)))
+            assertTrue(p.currentPairs().isEmpty())
+            assertNull(reopened.read("Artist",gate){time})
+            gate.replace(policy(setOf(y,s)))
+            time+=300001L
+            assertNull(reopened.read("Artist",gate){time})
+            reopened.save("Artist",proof,time)
+            dir.listFiles()!!.single().writeText("{")
+            assertNull(reopened.read("Artist",gate){time})
+            reopened.save("Artist",null,time+1)
+            assertNull(reopened.read("Artist",gate){time+1})
+        }finally{dir.deleteRecursively()}
+        Unit
+    }
+    @Test fun aStalledProviderCannotKeepSearchLoading()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val stalled=object:CatalogSearchAdapter{
+            override val key=y
+            override val kinds=setOf(CatalogSearchKind.TRACK)
+            override suspend fun search(request:CatalogSearchRequest):ProviderCallResult<CatalogSearchPage>{
+                delay(120000)
+                error("late")
+            }
+        }
+        val count=mutableMapOf<ProviderKey,Int>()
+        val ui=AriaContributionUiSession(this,{gate},{listOf(stalled,adapter(s,count))},evidenceFactory=evidenceFactory)
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK))
+        advanceUntilIdle()
+        assertEquals(1,count[s])
+        assertFalse(ui.search.value.loading)
+        assertTrue(testScheduler.currentTime<120000)
+        ui.clear()
+    }
     @Test fun indexPagesFollowParentIdentitiesAndExpireTogether()=kotlinx.coroutines.runBlocking{
         var valid=true
         val artist="01010101-0101-4101-a101-010101010101"

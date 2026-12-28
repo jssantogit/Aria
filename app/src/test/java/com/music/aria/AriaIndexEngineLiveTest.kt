@@ -55,6 +55,8 @@ class AriaIndexEngineLiveTest{
         val signed=AriaStaticMetadataSession(input.field("generation"),access,access,access){true}
         val index=AriaIndexEngine()
         data.forEach{(name,artists)->index.install(name,artists,signed){true}}
+        val cacheDir=File(folder,"private-proof-cache")
+        var diskHits=0
         var indexPaths=0
         var indexPages=0
         val providers=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)
@@ -72,7 +74,7 @@ class AriaIndexEngineLiveTest{
             choices=mapOf(identity to listOf(ProviderChoice(mbKey,true,0)))))
         val client=MusicBrainzClient(admission={mbGate})
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         for(element in cases){
             val c=element.jsonObject;val q=c.field("query")
@@ -98,6 +100,18 @@ class AriaIndexEngineLiveTest{
             val linked=candidates.count{it.ids.size>=2}
             val overlap=candidates.maxOfOrNull{a->group?.keys.orEmpty().count{a.ids[it.catalog]==it.id}}?:0
             val sources=group?.keys.orEmpty().map{it.catalog.name}.sorted().joinToString("+")
+            val now=System.currentTimeMillis()
+            AriaArtistProofCache(cacheDir).save(q,index.read(q,gate),now)
+            val diskStart=System.nanoTime()
+            val disk=AriaArtistProofCache(cacheDir).read(q,gate){System.currentTimeMillis()}
+            val replay=if(disk==null)emptyList() else verifiedReferenceSearchRows(q,disk.currentRows(),
+                mergeSearchProofs(listOf(disk))).take(20)
+            val diskMs=if(replay.isEmpty())-1L else (System.nanoTime()-diskStart)/1_000_000
+            if(replay.isNotEmpty()){
+                assertNotNull(group)
+                assertTrue(replay.all{it.proof.identity==group?.identity||group?.identity in it.proof.artists})
+                diskHits++
+            }
             val mb=ui.verifiedIndexArtistId(q)
             val firstGroup=ui.indexDiscography(q)
             var trackTotal=0
@@ -216,9 +230,11 @@ class AriaIndexEngineLiveTest{
             val checkMs=(System.nanoTime()-checkStart)/1_000_000
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format,diskMs,replay.size).joinToString("\t")+"\n")
             ui.clear()
         }
+        cacheDir.deleteRecursively()
+        assertTrue("No durable proof restored",diskHits>0)
         assertEquals("Every planned case must be reported",cases.size,report.readLines().size-1)
         assertEquals("Each confirmed Index artist must reach an edition and tracks",bound,indexPaths)
         assertTrue("No signed Index page advance",indexPages>0)
