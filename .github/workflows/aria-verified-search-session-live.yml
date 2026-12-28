@@ -2,7 +2,7 @@ name: Aria — real verified Android search session
 on:
   push:
     branches: [feat/aria-composed-engine-20261227]
-    paths: ['app/src/test/java/com/music/aria/AriaVerifiedSearchSessionLiveTest.kt','.github/workflows/aria-verified-search-session-live.yml','app/src/main/java/com/music/aria/ui/AriaContributionUiSession.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaReferenceSearchEvidence.kt']
+    paths: ['app/src/test/java/com/music/aria/AriaVerifiedSearchSessionLiveTest.kt','.github/workflows/aria-verified-search-session-live.yml','app/src/main/java/com/music/aria/ui/AriaContributionUiSession.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaReferenceSearchEvidence.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceReader.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceEvidence.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaVerifiedReferenceGraph.kt']
 permissions:
   contents: read
 jobs:
