@@ -141,8 +141,52 @@ internal class DirectAriaReferenceSearchEvidence(
             }
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
-        val resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,referenceCompoundHints(query,rows))
-        val graph=buildVerifiedReferenceGraph(resolution.currentPairs())
+        val hints=referenceCompoundHints(query,rows)
+        var resolution=reader.resolve(referenceArtistSeeds(candidates,query),query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints)
+        var graph=buildVerifiedReferenceGraph(resolution.currentPairs())
+        // Work search can return different official editions on different
+        // catalogs. For an already-proved artist, follow the actual
+        // source-observed owning album title to a counterpart. Album
+        // title here schedules a read, never proves an identity.
+        val recover=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
+        for(hint in hints){
+            val work=ariaSearchFold(hint.work)
+            fun workMatches(title:String):Boolean{
+                val text=ariaSearchFold(title)
+                return text==work||workBase(title)==work||work.length>=4&&text.startsWith("$work ")
+            }
+            val groups=graph.groups.filter{g->g.type==AriaSearchType.ARTIST&&
+                g.titles.values.all{directReferenceArtistTitle(it)==directReferenceArtistTitle(hint.artist)}}
+            val observed=resolution.currentRows()
+            val ownerTitles=groups.flatMap{group->
+                if(graph.groups.any{it.type==AriaSearchType.TRACK&&group.identity in it.artists&&it.titles.values.any(::workMatches)})
+                    return@flatMap emptyList()
+                val tracks=observed.filter{r->
+                    val key=referenceSearchKey(r)
+                    key?.type==AriaSearchType.TRACK&&workMatches(r.title)&&r.albumNativeId!=null&&
+                        group.keys.any{it.catalog==key.catalog&&it.id==r.artistNativeId}
+                }
+                val owned=tracks.mapNotNull{r->referenceSearchKey(r)?.let{it.catalog to r.albumNativeId!!}}.toSet()
+                observed.filter{r->val key=referenceSearchKey(r)
+                    key?.type==AriaSearchType.ALBUM&&(key.catalog to key.id) in owned
+                }
+            }.sortedWith(compareByDescending<CatalogSearchItem>{directReferenceEditionTitle(it.title)==work}
+                .thenByDescending{it.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB}).distinctBy{directReferenceEditionTitle(it.title)}.take(2)
+            for(album in ownerTitles){
+                val title=directReferenceEditionTitle(album.title)
+                if(title.isBlank())continue
+                recover+=read(CatalogSearchKind.ALBUM,album.title).filter{(_,r)->
+                    directReferenceEditionTitle(r.title)==title&&
+                        (r.artistNativeId==null||groups.any{g->g.keys.any{k->
+                            k.catalog==referenceSearchKey(r)?.catalog&&k.id==r.artistNativeId
+                        }})
+                }
+            }
+        }
+        if(recover.isNotEmpty()){
+            resolution=reader.extendTargetAlbums(resolution,recover.map{it.second}.distinctBy{it.identity})
+            extra+=recover;graph=buildVerifiedReferenceGraph(resolution.currentPairs())
+        }
         val unique=mutableListOf<Pair<AriaDirectReferenceReader.Anchor,AriaVerifiedOfficialSourceEdition>>()
         val singleCandidates=candidates.filter{row->
             val key=referenceSearchKey(row)

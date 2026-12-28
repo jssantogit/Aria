@@ -134,7 +134,7 @@ internal class AriaDirectReferenceReader(
     /** Exact native artist credit and same-source album relationship supplied
      * by a current candidate, never a title search. For a missing candidate
      * artist ID, require the artist's own exact album reference. */
-    suspend fun candidateEdition(anchor:Anchor,row:CatalogSearchItem):EditionRead{
+    suspend fun candidateEdition(anchor:Anchor,row:CatalogSearchItem,verifiedAlbumHint:Boolean=false):EditionRead{
         val key=referenceSearchKey(row)?:return EditionRead(failure=Failure.UNAVAILABLE)
         if(!anchor.current()||key.catalog!=anchor.seed.catalog||
             (row.artistNativeId!=null&&row.artistNativeId!=anchor.seed.nativeId))return EditionRead(failure=Failure.STALE)
@@ -144,7 +144,8 @@ internal class AriaDirectReferenceReader(
             else->null
         }?.takeIf{it.isNotBlank()}?:return EditionRead(failure=Failure.UNAVAILABLE)
         val ref=anchor.refs.singleOrNull{it.id==albumId}
-        if(ref==null&&row.artistNativeId!=anchor.seed.nativeId&&ariaSearchFold(row.subtitle.orEmpty())!=ariaSearchFold(anchor.title))
+        if(ref==null&&row.artistNativeId!=anchor.seed.nativeId&&ariaSearchFold(row.subtitle.orEmpty())!=ariaSearchFold(anchor.title)&&
+            !(verifiedAlbumHint&&key.type==com.music.aria.ui.AriaSearchType.ALBUM))
             return EditionRead(failure=Failure.UNAVAILABLE)
         // Native detail must verify its own album ID and credit. A track
         // row's title is never mistaken for an album title.
@@ -162,7 +163,7 @@ internal class AriaDirectReferenceReader(
     /** Exact requested song -> owning album relationship. A search result
      * alone is never enough; the source's native song and owning album
      * must corroborate its actual membership, audio, credit and title. */
-    private suspend fun targetedSongEditions(anchor:Anchor,row:CatalogSearchItem):List<EditionRead>{
+    internal suspend fun targetedSongEditions(anchor:Anchor,row:CatalogSearchItem):List<EditionRead>{
         val key=referenceSearchKey(row)?:return emptyList()
         if(key.catalog!=anchor.seed.catalog||key.type!=com.music.aria.ui.AriaSearchType.TRACK||!anchor.current()||
             (row.artistNativeId?.let{it!=anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())!=ariaSearchFold(anchor.title))))return emptyList()
@@ -356,12 +357,43 @@ internal class AriaDirectReferenceReader(
             durationRows=members.count{it.durationMs!=null},exactCredit=id in credits,rows=display)
     }
     internal data class Resolution(val pairs:List<DirectReferenceArtistPair>,val anchors:List<Anchor>,
-        private val rows:List<Pair<Anchor,CatalogSearchItem>> = emptyList()){
-        fun currentRows()=rows.filter{it.first.current()}.map{it.second}.distinctBy{it.identity}
+        private val rows:List<Pair<Anchor,CatalogSearchItem>> = emptyList(),
+        internal val evidence:List<DirectReferenceArtist> = emptyList()){
+        fun currentObserved()=rows.filter{it.first.current()}
+        fun currentRows()=currentObserved().map{it.second}.distinctBy{it.identity}
         fun currentPairs():List<DirectReferenceArtistPair>{
             val active=anchors.filter{it.current()}.map{it.seed.catalog to it.seed.nativeId}.toSet()
             return pairs.filter{(it.left.catalog to it.left.nativeId) in active&&(it.right.catalog to it.right.nativeId) in active}
         }
+    }
+    /** A current independently confirmed artist supplies the exact source
+     * credit anchor. An album title observed from a real owning-track
+     * relationship can request a counterpart, but only its exact native
+     * album detail and credit enter the proof. */
+    suspend fun extendTargetAlbums(before:Resolution,candidates:List<CatalogSearchItem>):Resolution{
+        val graph=buildVerifiedReferenceGraph(before.currentPairs())
+        val prior=before.evidence.associateBy{it.catalog to it.nativeId}
+        val anchors=before.anchors.filter{a->a.current()&&
+            graph.find(ReferenceNativeKey(com.music.aria.ui.AriaSearchType.ARTIST,a.seed.catalog,a.seed.nativeId))!=null}
+        val additions=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
+            source.mapNotNull{anchor->
+                val old=prior[anchor.seed.catalog to anchor.seed.nativeId]?:return@mapNotNull null
+                val known=old.editions.map{it.nativeId}.toSet()
+                val rows=candidates.filter{row->
+                    val key=referenceSearchKey(row)
+                    key?.type==com.music.aria.ui.AriaSearchType.ALBUM&&key.catalog==anchor.seed.catalog&&
+                        key.id !in known&&(row.artistNativeId==null||row.artistNativeId==anchor.seed.nativeId)
+                }.distinctBy{it.identity}.take(2)
+                val reads=rows.map{candidateEdition(anchor,it,verifiedAlbumHint=true)}
+                val confirmed=reads.mapNotNull{it.edition}
+                if(!anchor.current()||confirmed.isEmpty())null else
+                    old.copy(editions=(old.editions+confirmed).distinctBy{it.nativeId}) to reads.flatMap{it.rows}.map{anchor to it}
+            }
+        }}.awaitAll().flatten()}
+        if(additions.isEmpty())return before
+        val replaced=additions.associateBy{it.first.catalog to it.first.nativeId}
+        val evidence=before.evidence.map{e->replaced[e.catalog to e.nativeId]?.first?:e}
+        return Resolution(matchDirectReferenceArtists(evidence),before.anchors,before.currentObserved()+additions.flatMap{it.second},evidence)
     }
     /** Only committed, bounded candidate seeds enter this work. Read at most
      * two plausible artist-name groups, three native candidates per catalog
@@ -422,8 +454,7 @@ internal class AriaDirectReferenceReader(
                             key?.catalog==anchor.seed.catalog&&key.type==com.music.aria.ui.AriaSearchType.TRACK&&
                                 (ariaSearchFold(row.title) in workHints||
                                     ariaSearchFold(row.title.replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),"")) in workHints)&&
-                                (row.artistNativeId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())==ariaSearchFold(anchor.title)))&&
-                                editions.none{ed->ed.tracks.any{it.nativeId==key.id}}
+                                (row.artistNativeId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())==ariaSearchFold(anchor.title)))
                         }.distinctBy{it.identity}.sortedByDescending{ariaSearchFold(it.title) in workHints}.take(2)
                         for(row in songs)for(read in targetedSongEditions(anchor,row)){
                             val ed=read.edition?:continue
@@ -460,6 +491,6 @@ internal class AriaDirectReferenceReader(
             }
             evidence+=observed.map{it.first};display+=observed.flatMap{it.second}
         }
-        return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display)
+        return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display,evidence)
     }
 }
