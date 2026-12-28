@@ -22,6 +22,7 @@ internal class AriaContributionUiSession(
     private val openVerifiedAms:((CatalogSearchItem,()->Boolean)->Boolean)?=null,
     private val clock:()->Long={System.currentTimeMillis()},
 ) {
+    private val trace=scope.coroutineContext[AriaSearchTrace]
     private var diskJob:Job?=null
     private fun storeArtist(query:String,proof:AriaReferenceSearchProof?){
         diskJob?.cancel();diskJob=null
@@ -320,16 +321,16 @@ internal class AriaContributionUiSession(
         val page=pagePreferred+albumPreferred
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
         if(!provisional&&input==lastProofInput)return
-        if((input.first+index.seeds(searchKey,input.first)).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
+        if((input.first+trace.timedSearch("index","-","seeds"){index.seeds(searchKey,input.first)}).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
             if(!loading){storeArtist(searchKey,null);index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
             return
         }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{source.verify(query,raw,page){partial->
+            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verify(query,raw,page){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
-            }}catch(c:CancellationException){throw c}catch(_:Exception){null}
+            }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
             if(provisional){
                 // This may show already-corroborated artist/works, but a
@@ -412,7 +413,7 @@ internal class AriaContributionUiSession(
         }
         if(newQuery){
             restoreQueryMemo()
-            if(memoProof==null)memoProof=index.read(text,current)
+            if(memoProof==null)memoProof=trace.timedSearch("index","-","memo"){index.read(text,current)}
             if(memoProof==null)restoreArtist(text,current)
             if(index.confirmedMbid(text,current)==null)indexJob=index.prefetch(scope,text,current)
         }
@@ -436,7 +437,9 @@ internal class AriaContributionUiSession(
         val request=CatalogSearchRequest(lane.kind,searchKey,"br",old.page+1,20,old.cursor)
         lanes[lane]=old.copy(loading=true);publish()
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val result=try{withTimeoutOrNull(30_000L){source.read(lane.provider,request)}}
+            val result=try{trace.timedSearch("search",searchTraceSource(lane.provider),lane.kind.name,searchKey){
+                withTimeoutOrNull(30_000L){source.read(lane.provider,request)}
+            }}
                 catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||!admitted(lane)||lanes[lane]?.loading!=true)return@launch
             when(result){

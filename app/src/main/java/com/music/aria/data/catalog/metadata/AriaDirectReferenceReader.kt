@@ -61,8 +61,11 @@ internal class AriaDirectReferenceReader(
             gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,provider(catalog))!=null
     private fun lease(catalog:AriaReferenceCatalog):ProviderReadLease?=ProviderReadLease.acquire(gate,listOf(
         ProviderCapability.CATALOG_SEARCH to provider(catalog),ProviderCapability.EDITORIAL_DISCOGRAPHY to provider(catalog)))
-    private suspend fun <T> bounded(block:suspend()->T):T?=withTimeoutOrNull(35_000L){
+    private suspend fun <T> bounded(catalog:AriaReferenceCatalog,operation:String,id:String,block:suspend()->T):T?=
+        kotlin.coroutines.coroutineContext[AriaSearchTrace].timedSearch("detail",catalog.name,operation,id){
+        withTimeoutOrNull(35_000L){
         try{block()}catch(c:CancellationException){throw c}catch(_:Exception){null}
+        }
     }
     private fun <T> appleValue(r:ProviderCallResult<AppleMusicWebEditorialResult<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
         is AppleMusicWebOutcome.Complete->o.value;is AppleMusicWebOutcome.Partial->o.value;else->null}
@@ -81,7 +84,7 @@ internal class AriaDirectReferenceReader(
                 artistNativeId=artistId,albumNativeId=album,durationMs=duration,recordingIsrc=isrc)
         val info:Pair<String,List<EditionRef>> = when(seed.catalog){
             AriaReferenceCatalog.AMS->{
-                val r=appleValue(bounded{apple.artist(seed.nativeId,"br")})?:return null
+                val r=appleValue(bounded(seed.catalog,"artist",seed.nativeId){apple.artist(seed.nativeId,"br")})?:return null
                 if(r.identity.id!=seed.nativeId||r.identity.storefront!="br"||r.identity.kind!=AppleMusicWebKind.ARTIST)return null
                 artistArt=r.identity.artworkUrl
                 topSongs=r.topSongs.filter{it.kind==AppleMusicWebKind.SONG&&
@@ -90,7 +93,7 @@ internal class AriaDirectReferenceReader(
                 r.identity.title to (r.albums+r.singlesAndEps).filter{it.kind==AppleMusicWebKind.ALBUM}.map{EditionRef(it.id,it.title,it.releaseDate?.take(4)?.toIntOrNull())}
             }
             AriaReferenceCatalog.YOUTUBE_MUSIC->{
-                val r=ytValue(bounded{youtube.artist(seed.nativeId)})?:return null
+                val r=ytValue(bounded(seed.catalog,"artist",seed.nativeId){youtube.artist(seed.nativeId)})?:return null
                 if(r.id!=seed.nativeId||r.market!="br")return null
                 artistArt=r.artworkUrl
                 topSongs=r.topSongs.filter{it.kind==YouTubeMusicKind.SONG&&YouTubeMusicVideoFilter.isAllowedAudioTrack(it.musicVideoType)&&
@@ -101,9 +104,9 @@ internal class AriaDirectReferenceReader(
             }
             AriaReferenceCatalog.SPOTIFY->{
                 val key=runCatching{Key(Kind.ARTIST,seed.nativeId)}.getOrNull()?:return null
-                val r=(bounded{spotify.load(Query.forKey(key))} as? Outcome.Ready)?.page?:return null
+                val r=(bounded(seed.catalog,"artist",seed.nativeId){spotify.load(Query.forKey(key))} as? Outcome.Ready)?.page?:return null
                 val subject=r.subject?.takeIf{it.key==key}?:return null
-                val disc=(bounded{spotify.load(Query(Operation.ARTIST_DISCOGRAPHY,seed.nativeId,limit=20))} as? Outcome.Ready)?.page
+                val disc=(bounded(seed.catalog,"discography",seed.nativeId){spotify.load(Query(Operation.ARTIST_DISCOGRAPHY,seed.nativeId,limit=20))} as? Outcome.Ready)?.page
                 artistArt=subject.image
                 topSongs=(r.groups[Section.TOP].orEmpty()+r.groups[Section.TRACKS].orEmpty()+r.groups[Section.POPULAR].orEmpty())
                     .filter{it.key.kind==Kind.TRACK&&(it.artistNativeId?.let{id->id==seed.nativeId}?:
@@ -169,7 +172,7 @@ internal class AriaDirectReferenceReader(
             (row.artistNativeId?.let{it!=anchor.seed.nativeId}?: (ariaSearchFold(row.subtitle.orEmpty())!=ariaSearchFold(anchor.title))))return emptyList()
         val referenced=when(anchor.seed.catalog){
             AriaReferenceCatalog.AMS->{
-                val detail=appleValue(bounded{apple.songCollections(key.id,"br")})
+                val detail=appleValue(bounded(anchor.seed.catalog,"song",key.id){apple.songCollections(key.id,"br")})
                 val song=detail?.song
                 if(song!=null&&song.id==key.id&&song.kind==AppleMusicWebKind.SONG&&
                     ariaSearchFold(song.title)==ariaSearchFold(row.title)&&
@@ -178,7 +181,7 @@ internal class AriaDirectReferenceReader(
             }
             AriaReferenceCatalog.SPOTIFY->{
                 val id=runCatching{Key(Kind.TRACK,key.id)}.getOrNull()?:return emptyList()
-                val detail=(bounded{spotify.load(Query.forKey(id))} as? Outcome.Ready)?.page?.subject
+                val detail=(bounded(anchor.seed.catalog,"song",key.id){spotify.load(Query.forKey(id))} as? Outcome.Ready)?.page?.subject
                 if(detail!=null&&detail.key==id&&ariaSearchFold(detail.title)==ariaSearchFold(row.title)&&
                     (detail.artistNativeId?.let{it==anchor.seed.nativeId}?: (ariaSearchFold(detail.credit.orEmpty())==ariaSearchFold(anchor.title))))
                     listOfNotNull(detail.albumNativeId) else emptyList()
@@ -217,7 +220,7 @@ internal class AriaDirectReferenceReader(
         releaseDate=date,durationMs=duration,recordingIsrc=isrc)
     private suspend fun appleEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         val id=anchor.seed.nativeId;val title=anchor.title
-        val result=bounded{apple.album(ref.id,"br")}
+        val result=bounded(anchor.seed.catalog,"album",ref.id){apple.album(ref.id,"br")}
         val response=appleValue(result)?:return EditionRead(failure=Failure.UNAVAILABLE)
         val album=response.identity
         if(album.id!=ref.id||album.storefront!="br"||(ref.title.isNotBlank()&&directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title)))
@@ -246,7 +249,7 @@ internal class AriaDirectReferenceReader(
             explicitAudioRows=response.tracks.count{it.kind==AppleMusicWebKind.SONG},durationRows=response.tracks.count{it.durationMillis!=null},exactCredit=id in credits,rows=display)
     }
     private suspend fun ytEdition(anchor:Anchor,ref:EditionRef):EditionRead{
-        val result=bounded{youtube.album(ref.id)}
+        val result=bounded(anchor.seed.catalog,"album",ref.id){youtube.album(ref.id)}
         val response=ytValue(result)?:run{
             val cause=(result as? ProviderCallResult.Failed)?.cause
             val reason=when{
@@ -317,7 +320,7 @@ internal class AriaDirectReferenceReader(
     }
     private suspend fun spotifyEdition(anchor:Anchor,ref:EditionRef):EditionRead{
         val key=runCatching{Key(Kind.ALBUM,ref.id)}.getOrNull()?:return EditionRead(failure=Failure.UNAVAILABLE)
-        val first=(bounded{spotify.load(Query(Operation.ALBUM,ref.id,limit=50))} as? Outcome.Ready)?.page?:return EditionRead(failure=Failure.UNAVAILABLE)
+        val first=(bounded(anchor.seed.catalog,"album",ref.id){spotify.load(Query(Operation.ALBUM,ref.id,limit=50))} as? Outcome.Ready)?.page?:return EditionRead(failure=Failure.UNAVAILABLE)
         val album=first.subject?.takeIf{it.key==key}?:return EditionRead(failure=Failure.UNAVAILABLE)
         if(ref.title.isNotBlank()&&directReferenceEditionTitle(album.title)!=directReferenceEditionTitle(ref.title))return EditionRead(failure=Failure.UNAVAILABLE)
         val credits=first.groups[Section.ARTISTS].orEmpty().filter{it.key.kind==Kind.ARTIST}.map{it.key.id}.toSet()
@@ -327,7 +330,7 @@ internal class AriaDirectReferenceReader(
         var full=first
         val next=first.next
         if(!first.partial&&next!=null&&total!=null&&total<=100&&anchor.current()){
-            val second=(bounded{spotify.load(next)} as? Outcome.Ready)?.page
+            val second=(bounded(anchor.seed.catalog,"album_page2",ref.id){spotify.load(next)} as? Outcome.Ready)?.page
             if(second!=null&&!second.partial)full=runCatching{first.append(next,second)}.getOrDefault(first)
         }
         val members=full.groups[Section.MEMBERS].orEmpty()

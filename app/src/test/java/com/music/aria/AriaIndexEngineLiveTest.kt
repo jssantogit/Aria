@@ -17,6 +17,35 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class AriaIndexEngineLiveTest{
+    // Keys are compared in memory only. Each case has an independent recorder.
+    private class Timeline:AriaSearchTrace(){
+        private val events=mutableListOf<String>()
+        private val seen=mutableSetOf<List<Any?>>()
+        var origin=0L
+        @Synchronized override fun record(stage:String,source:String,operation:String,key:Any?,
+                                         start:Long,end:Long,outcome:String){
+            val family=if(stage=="lookup") "search" else stage
+            val repeat=key!=null && !seen.add(listOf(family,source,operation,key))
+            events+=listOf(stage,source,operation,(start-origin)/1000,(end-origin)/1000,
+                outcome,if(repeat)1 else 0).joinToString("\t")
+        }
+        @Synchronized fun lines(case:Int)=events.map{"$case\t$it\n"}.joinToString("")
+    }
+
+    @Test fun traceKeepsCancellationAndOmitsIdentifiers(){
+        val t=Timeline()
+        repeat(2){assertEquals(7,t.timedSearch("search","AMS","ARTIST","private-id"){7})}
+        try{
+            t.timedSearch<Unit>("detail","AMS","album","private-id"){throw CancellationException("stop")}
+            fail("lost cancellation")
+        }catch(_:CancellationException){}
+        val rows=t.lines(0).trim().lines()
+        assertEquals(3,rows.size)
+        assertTrue(rows[1].endsWith("\t1"))
+        assertTrue(rows.last().endsWith("cancelled\t0"))
+        assertFalse(t.lines(0).contains("private-id"))
+    }
+
     private fun JsonObject.field(k:String)=getValue(k).jsonPrimitive.content
     private fun <T> value(result:ProviderCallResult<AppleMusicWebEditorialResult<T>>):T?=
         when(val o=(result as? ProviderCallResult.Success)?.value?.outcome){
@@ -76,21 +105,26 @@ class AriaIndexEngineLiveTest{
         val report=File(folder,"journey.tsv")
         report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\n")
         var paths=0;var bound=0;var paged=0;var restored=0
-        for(element in cases){
+        val timings=File(folder,"search-timing.tsv")
+        timings.writeText("case\tstage\tsource\toperation\tstart_us\tend_us\toutcome\trepeat\n")
+        for((caseNo,element) in cases.withIndex()){
+            val timeline=Timeline()
             val c=element.jsonObject;val q=c.field("query")
             var selected:CatalogSearchItem?=null
-            val ui=AriaContributionUiSession(this,{gate},openVerifiedAms={row,current->
+            val ui=AriaContributionUiSession(CoroutineScope(coroutineContext+timeline),{gate},openVerifiedAms={row,current->
                 if(current()){selected=row;true}else false
             })
             ui.attachIndex(index)
             val all=CatalogSearchKind.entries.toSet()
             val start=System.nanoTime()
             fun elapsed()=(System.nanoTime()-start)/1_000_000
+            timeline.origin=start
             ui.start(q,all)
             val first=withTimeout(180000){ui.search.first{it.rows.isNotEmpty()||!it.loading}}
             val firstMs=if(first.rows.isEmpty())-1L else elapsed()
             withTimeout(180000){ui.search.first{!it.loading}}
             val settled=elapsed()
+            timings.appendText(timeline.lines(caseNo))
             val rows=ui.visibleVerifiedRows().take(20)
             val group=ui.exactVerifiedArtist(q)
             val ids=rows.map{checkNotNull(ui.visibleProof(it)).identity}

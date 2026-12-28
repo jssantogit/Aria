@@ -4,6 +4,42 @@ import com.music.aria.data.providers.*
 import com.music.aria.ui.*
 import kotlinx.coroutines.*
 
+/** Opt-in per coroutine scope. The live test supplies the only recorder. */
+internal abstract class AriaSearchTrace : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<AriaSearchTrace>
+    abstract fun record(stage:String, source:String, operation:String, key:Any?,
+                        start:Long, end:Long, outcome:String)
+}
+
+internal inline fun <T> AriaSearchTrace?.timedSearch(
+    stage:String, source:String="-", operation:String="-", key:Any?=null, block:()->T
+):T {
+    if(this==null) return block()
+    val start=System.nanoTime()
+    var outcome="exception"
+    try {
+        val result=block()
+        outcome=when(result) {
+            null -> "empty"
+            is ProviderCallResult<*> -> if(result is ProviderCallResult.Success<*>) "returned" else "provider_failure"
+            else -> "returned"
+        }
+        return result
+    } catch(c:CancellationException) {
+        outcome="cancelled"
+        throw c
+    } finally {
+        record(stage,source,operation,key,start,System.nanoTime(),outcome)
+    }
+}
+
+internal fun searchTraceSource(provider:ProviderKey)=when(provider){
+    BuiltInProviderKeys.APPLE_MUSIC_WEB -> "AMS"
+    BuiltInProviderKeys.SPOTIFY -> "SPOTIFY"
+    BuiltInProviderKeys.YOUTUBE_MUSIC -> "YOUTUBE_MUSIC"
+    else -> "OTHER"
+}
+
 /** A proof snapshot exposes only still-authorized direct pairs. It may
  * lose a source after loading; the public projection must re-evaluate it. */
 internal fun interface AriaReferenceSearchProof{
@@ -134,7 +170,9 @@ internal class DirectAriaReferenceSearchEvidence(
                 val key=AriaReferenceCandidateMemo.Key(provider,kind,q,"br")
                 memo.get(key)?.let{cached->return@async cached.rows.map{cached.lease to it}}
                 val lease=ProviderReadLease.acquire(gate,listOf(ProviderCapability.CATALOG_SEARCH to provider))?:return@async emptyList()
-                val response=try{withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}}
+                val response=try{coroutineContext[AriaSearchTrace].timedSearch("lookup",searchTraceSource(provider),kind.name,q){
+                    withTimeoutOrNull(25_000L){native.read(provider,CatalogSearchRequest(kind,q,"br",1,20))}
+                }}
                     catch(c:CancellationException){throw c}catch(_:Exception){return@async emptyList()}
                 if(!lease.isCurrent()||currentGate()!==gate)return@async emptyList()
                 val rows=(response as? ProviderCallResult.Success)?.value?.takeUnless{it.partial}?.items.orEmpty()
@@ -160,7 +198,9 @@ internal class DirectAriaReferenceSearchEvidence(
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
         val hints=referenceCompoundHints(query,rows)
         val nativeSeeds=referenceArtistSeeds(candidates,query)
-        val requested=nativeSeeds+index?.seeds(query,nativeSeeds).orEmpty()
+        val requested=nativeSeeds+kotlin.coroutines.coroutineContext[AriaSearchTrace].timedSearch("index","-","seeds"){
+            index?.seeds(query,nativeSeeds).orEmpty()
+        }
         var resolution=reader.resolve(requested,query,preferredReferenceEditions(candidates,query)+pagePreferred,candidates,hints,
             onPartial={early->
                 if(currentGate()===gate)onPartial(object:AriaReferenceSearchProof{
