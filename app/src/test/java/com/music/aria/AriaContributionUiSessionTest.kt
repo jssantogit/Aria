@@ -79,6 +79,71 @@ class AriaContributionUiSessionTest {
         assertNull(ui.detail.value)
         ui.open(key);assertNull(ui.detail.value)
     }
+    @Test fun userDrivenPagesKeepAllEarlierVerifiedRowsAndHonorTypeFilter()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        fun artistId(provider:ProviderKey)=if(provider==y)"UCartist"else "z".repeat(22)
+        fun trackId(provider:ProviderKey,page:Int)=if(provider==y)"song$page"else ("t"+page).padEnd(22,'x')
+        fun albumId(provider:ProviderKey,page:Int)=if(provider==y)"MPREb_album$page"else ("a"+page).padEnd(22,'x')
+        fun providerAdapter(provider:ProviderKey)=object:CatalogSearchAdapter{
+            override val key=provider
+            override val kinds=CatalogSearchKind.entries.toSet()
+            override suspend fun search(request:CatalogSearchRequest):ProviderCallResult<CatalogSearchPage>{
+                val market=if(provider==y)"br"else null
+                val page=request.page
+                val item=when(request.kind){
+                    CatalogSearchKind.ARTIST->CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,artistId(provider),market),"Artist")
+                    CatalogSearchKind.ALBUM->CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,albumId(provider,page),market),"Edition $page","Artist",artistNativeId=artistId(provider))
+                    CatalogSearchKind.TRACK->CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,trackId(provider,page),market),"Track $page","Artist",
+                        artistNativeId=artistId(provider),albumNativeId=albumId(provider,page))
+                }
+                val more=request.kind==CatalogSearchKind.TRACK&&page<7
+                return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,request.kind,listOf(item),
+                    page,more,false,if(more)CatalogSearchContinuation(provider,request.kind,request.query,request.storefront,page+1,20,"next$page")else null))
+            }
+        }
+        fun observed(provider:ProviderKey,page:Int):DirectReferenceArtist{
+            val c=if(provider==y)AriaReferenceCatalog.YOUTUBE_MUSIC else AriaReferenceCatalog.SPOTIFY
+            val id=artistId(provider)
+            val baseline=listOf("Foundation A","Foundation B").mapIndexed{idx,title->
+                DirectReferenceEdition(c,id+"base"+idx,id,title,2024,true,setOf(id),(1..2).map{pos->
+                    DirectReferenceTrack(id+"base"+idx+pos,"Base $idx $pos",160000+pos.toLong(),pos,setOf(id))
+                })
+            }
+            val current=DirectReferenceEdition(c,albumId(provider,page),id,"Edition $page",2025,true,setOf(id),listOf(
+                DirectReferenceTrack(trackId(provider,page),"Track $page",180000,1,setOf(id))))
+            return DirectReferenceArtist(c,id,"Artist",baseline+current)
+        }
+        var proofCalls=0
+        val ui=AriaContributionUiSession(this,{gate},{listOf(providerAdapter(y),providerAdapter(s))},
+            evidenceFactory={object:AriaReferenceSearchEvidence{
+                override suspend fun verify(query:String,rows:List<CatalogSearchItem>)=verify(query,rows,emptySet())
+                override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
+                    proofCalls++
+                    val pages=pagePreferred.mapNotNull{(_,id)->(1..7).singleOrNull{page->id==albumId(y,page)||id==albumId(s,page)}}
+                    val page=pages.firstOrNull()?:1
+                    val pairs=matchDirectReferenceArtists(listOf(observed(y,page),observed(s,page)))
+                    return AriaReferenceSearchProof{pairs}
+                }
+            }})
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        assertEquals(listOf("Track 1"),ui.visibleVerifiedRows().map{it.title})
+        repeat(14){
+            val prefix=ui.visibleVerifiedRows().map{it.title}
+            ui.more();advanceUntilIdle()
+            assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.title})
+        }
+        assertEquals(7,ui.visibleVerifiedRows().size)
+        assertTrue(proofCalls>5)
+        ui.start("Artist",setOf(CatalogSearchKind.ARTIST));advanceUntilIdle()
+        assertEquals(listOf(CatalogSearchKind.ARTIST),ui.visibleVerifiedRows().map{it.identity.kind})
+        ui.start("Artist",setOf(CatalogSearchKind.ALBUM));advanceUntilIdle()
+        assertEquals(listOf(CatalogSearchKind.ALBUM),ui.visibleVerifiedRows().map{it.identity.kind}.distinct())
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
+        assertEquals(7,ui.visibleVerifiedRows().size)
+        gate.replace(policy(setOf(s)))
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        ui.clear()
+    }
     @Test fun identicalRawRowsWithoutProofNeverAppear()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()

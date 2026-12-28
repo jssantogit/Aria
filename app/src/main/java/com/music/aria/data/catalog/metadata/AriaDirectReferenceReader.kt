@@ -489,7 +489,22 @@ internal class AriaDirectReferenceReader(
                     }
                 }}.awaitAll().flatten()}
             }
-            evidence+=observed.map{it.first};display+=observed.flatMap{it.second}
+            val groupEvidence=observed.map{it.first}
+            evidence+=groupEvidence;display+=observed.flatMap{it.second}
+            // Do not prove an unrelated second artist merely because both
+            // native searches returned it. An unambiguous literal artist
+            // or compound artist intent with an established identity is
+            // sufficient. Keep exact work-title alternatives and all
+            // same-name native candidates within the selected group.
+            val groupKey=directReferenceArtistTitle(group.first().title)
+            val confirmed=matchDirectReferenceArtists(groupEvidence).isNotEmpty()
+            val literal=groupKey==directReferenceArtistTitle(query)
+            val literalWorkAlternative=candidateRows.any{row->
+                row.identity.kind!=CatalogSearchKind.ARTIST&&ariaSearchFold(row.title)==ariaSearchFold(query)&&
+                    directReferenceArtistTitle(row.subtitle.orEmpty())!=groupKey
+            }
+            val compoundKeys=compoundHints.map{directReferenceArtistTitle(it.artist)}.distinct()
+            if(confirmed&&(literal&&!literalWorkAlternative||compoundKeys.size==1&&compoundKeys.single()==groupKey))break
         }
         return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display,evidence)
     }
