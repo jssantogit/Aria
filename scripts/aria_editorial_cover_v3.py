@@ -158,13 +158,19 @@ def period90():
     title=print_type(im,"90",(100,256,824,496),520,"#253E43","#DA785C",(16,18))
     return im,[tag,title]
 def period2010():
-    im=field(N,N,"#202040",[("#3F4A89",.32,.20,.38,.85),("#692B78",.85,.78,.45,.75)])
+    base=field(N,N,"#202040",[("#3F4A89",.32,.20,.38,.85),("#692B78",.85,.78,.45,.75)])
+    im=base.copy()
     d=ImageDraw.Draw(im)
     # Fine repeated ellipses and bright edge marks reference the digital decade.
     for i in range(18):
         r=172+i*19;col=mix(rgb("#6A71D2"),rgb("#4CD3C4"),i/18)
         d.arc((512-r,507-r,512+r,507+r),20+i*2,300-i*2,fill=col,width=3)
-    d.rounded_rectangle((65,330,959,700),radius=18,fill="#20234B")
+    # Keep the top signature and small date label free of the illuminated
+    # linework, with a gradual transition rather than a solid header strip.
+    mask=Image.new("L",(1,N))
+    mask.putdata([round(255*max(0,min(1,(y-216)/96))**1.6) for y in range(N)])
+    im=Image.composite(im,base,mask.resize((N,N)))
+    ImageDraw.Draw(im).rounded_rectangle((65,330,959,700),radius=18,fill="#20234B")
     im=grain(im,2010,3)
     tag=letter(im,"ANOS",(82,70,540,130),82)
     title=print_type(im,"2010",(81,339,862,326),300,"#F3DEEC","#9A69C9",(9,9))
