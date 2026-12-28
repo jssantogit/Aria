@@ -72,7 +72,7 @@ class AriaIndexEngineLiveTest{
             choices=mapOf(identity to listOf(ProviderChoice(mbKey,true,0)))))
         val client=MusicBrainzClient(admission={mbGate})
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         for(element in cases){
             val c=element.jsonObject;val q=c.field("query")
@@ -101,6 +101,7 @@ class AriaIndexEngineLiveTest{
             val mb=ui.verifiedIndexArtistId(q)
             val firstGroup=ui.indexDiscography(q)
             var trackTotal=0
+            var format="none"
             if(mb==null)assertNull(firstGroup) else {
                 assertTrue(overlap>=2)
                 val groups=checkNotNull(firstGroup)
@@ -115,12 +116,18 @@ class AriaIndexEngineLiveTest{
                 val path=pathsByArtist[mb]?.jsonObject
                 if(path!=null){
                     val groupRow=groups.rows().single{it.getValue("identity").jsonObject.field("id")==path.field("group")}
+                    format=groupRow.field("primary_type")
+                    assertEquals(path.field("kind"),format)
+                    assertTrue(format in setOf("Album","EP","Single"))
                     val editions=checkNotNull(groups.open(groupRow))
                     val release=editions.rows().single{it.getValue("identity").jsonObject.field("id")==path.field("release")}
                     val tracks=checkNotNull(editions.open(release))
                     trackTotal=tracks.total()
                     assertEquals(path.field("count").toInt(),trackTotal)
-                    assertTrue(tracks.rows().isNotEmpty())
+                    assertEquals(release.field("track_count").toInt(),trackTotal)
+                    assertTrue(trackTotal>0)
+                    assertEquals(minOf(trackTotal,AriaPagedCatalogReader.PAGE),tracks.rows().size)
+                    assertEquals(tracks.rows().size,tracks.rows().map{it["identity"]}.distinct().size)
                     assertTrue(tracks.rows().all{it.getValue("identity").jsonObject.field("edition_id")==tracks.id})
                     indexPaths++
                 }
@@ -209,11 +216,11 @@ class AriaIndexEngineLiveTest{
             val checkMs=(System.nanoTime()-checkStart)/1_000_000
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format).joinToString("\t")+"\n")
             ui.clear()
         }
         assertEquals("Every planned case must be reported",cases.size,report.readLines().size-1)
-        assertTrue("No signed Index journey",indexPaths>0)
+        assertEquals("Each confirmed Index artist must reach an edition and tracks",bound,indexPaths)
         assertTrue("No signed Index page advance",indexPages>0)
         assertTrue("No confirmed reciprocal identity",bound>0)
         assertTrue("No independently restored query",restored>0)

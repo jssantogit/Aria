@@ -28,8 +28,12 @@ for case in projection["cases"]:
             continue
         uid = a["mbid"]
         groups = fetch(dict(namespace="musicbrainz_artist",id=uid),"artist_release_groups")
-        albums = [r for r in groups["rows"] if r.get("primary_type")=="Album" and r.get("has_official_recordings")]
-        for album in albums[:3]:
+        # Sample each format independently, preserving the source type.
+        candidates = []
+        for kind in ("Album","EP","Single"):
+            eligible = [r for r in groups["rows"] if r.get("primary_type")==kind and r.get("has_official_recordings")]
+            candidates.extend(eligible[:3])
+        for album in candidates:
             editions = fetch(album["identity"],"group_editions")
             release = next((r for r in editions["rows"] if r["track_count"]>0),None)
             if not release:
@@ -37,9 +41,9 @@ for case in projection["cases"]:
             tracks = fetch(release["identity"],"edition_tracks")
             require(tracks["total"]==release["track_count"],"edition count mismatch")
             paths[uid] = dict(group=album["identity"]["id"],release=release["identity"]["id"],
-                              count=tracks["total"])
+                              count=tracks["total"],kind=album["primary_type"])
             break
-        print("INDEX_PATH",case["query"],groups["total"],paths.get(uid,{}).get("count",0),flush=True)
+        print("INDEX_PATH",case["query"],groups["total"],paths.get(uid,{}).get("kind","missing"),paths.get(uid,{}).get("count",0),flush=True)
 require(paths,"no signed album path")
 (folder/"pages.json").write_text(json.dumps(dict(generation=root["generation"],
     binding=root["generation"]+":"+PINS["entities"],pages=pages,paths=paths)))

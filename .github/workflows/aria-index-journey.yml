@@ -68,6 +68,7 @@ jobs:
           import csv, statistics, math
           rows=list(csv.DictReader(open("journey/journey.tsv"),delimiter="\t"))
           print("cases",len(rows),"bound",sum(r["bound"]=="true" for r in rows),"with_tracks",sum(int(r["tracks"])>0 for r in rows))
+          print("Index paths",sum(int(r["index_tracks"])>0 for r in rows),"missing",[r["artist"] for r in rows if r["bound"]=="true" and r["index_tracks"]=="0"])
           for field in ["index_ms","first_ms","settled_ms","new_session_ms"]:
               t=sorted(int(r[field]) for r in rows if int(r[field])>=0)
               if t: print(field,"samples",len(t),"p50",statistics.median(t),"p95",t[math.ceil(.95*len(t))-1])
