@@ -6084,7 +6084,8 @@ private fun AriaApp(
                         )
                         }
                         TAB_SEARCH -> {
-                          val staticSearch = com.music.aria.ui.rememberAriaStaticSearchPresentation(viewModel,query,filter,detail==null && searchSource==SearchSource.CANONICAL)
+                          // Strict public search owns the committed request. The hidden legacy index presentation must not start a second remote lookup.
+                          val staticSearch = com.music.aria.ui.rememberAriaStaticSearchPresentation(viewModel,query,filter,active=false)
                           val ownSearch=com.music.aria.ui.rememberAriaOwnCollectionSearch(query,filter,
                               selectedTab==TAB_SEARCH&&searchSource==SearchSource.CANONICAL&&contributionSearchCommitted,
                               discoveredGenres.map{com.music.aria.ui.AriaOwnSearchGenre(it.tag,it.title)})

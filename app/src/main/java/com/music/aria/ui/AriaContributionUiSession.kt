@@ -107,11 +107,23 @@ internal class AriaContributionUiSession(
             override fun currentOfficialEditions()=proof.currentOfficialEditions().filter{allowed(it.candidate.catalog)}
         }})
     }
-    internal data class SearchProofDiagnostics(val rawRows:Int,val seeds:Int,val compoundHints:Int,val supplemental:Int,val graphArtists:Int,val graphTracks:Int)
+    internal data class SearchProofDiagnostics(val rawRows:Int,val seeds:Int,val compoundHints:Int,val supplemental:Int,val graphArtists:Int,val graphTracks:Int,
+        val graphTargetTracks:Int,val candidateTargetTracks:Int)
     internal fun proofDiagnostics():SearchProofDiagnostics {
         val rows=rawRows();val proof=graph()
+        val hints=referenceCompoundHints(searchKey,rows)
+        fun target(title:String)=hints.any{hint->
+            val wanted=ariaSearchFold(hint.work);val name=ariaSearchFold(title)
+            name==wanted||ariaSearchFold(title.replace(Regex("""\s*\([^()]{1,80}\)\s*$"""),""))==wanted
+        }
+        val targets=proof.groups.filter{g->g.type==AriaSearchType.TRACK&&g.titles.values.any(::target)&&
+            proof.groups.any{artist->artist.type==AriaSearchType.ARTIST&&artist.identity in g.artists&&
+                artist.titles.values.any{title->hints.any{ariaSearchFold(it.artist)==ariaSearchFold(title)}}}}
+        val candidates=(rows+proofs.flatMap{it.currentRows()}).distinctBy{it.identity}.count{row->
+            referenceSearchKey(row)?.let(proof::find) in targets&&target(row.title)
+        }
         return SearchProofDiagnostics(rows.size,referenceArtistSeeds(rows,searchKey).size,referenceCompoundHints(searchKey,rows).size,
-            proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK})
+            proofs.sumOf{it.currentRows().size},proof.groups.count{it.type==AriaSearchType.ARTIST},proof.groups.count{it.type==AriaSearchType.TRACK},targets.size,candidates)
     }
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
