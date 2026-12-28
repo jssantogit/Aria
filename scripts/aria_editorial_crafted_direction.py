@@ -66,14 +66,14 @@ def render(s,path):
     s.render.filepath=str(path);bpy.ops.render.render(write_still=True)
     with Image.open(path) as im:assert im.size==(N,N);return im.convert("RGB")
 def rap(out,font):
-    s=setup("231824",(2.2,-3.9,14),10.8,(0,.15,0))
-    face=material("Copper alloy","E8B273",.78,.24,.14);ivory=material("Bone enamel","F1D5A8",.22,.29,.035)
+    s=setup("231824",(2.2,-2.2,15),9.9,(0,.12,0))
+    face=material("Copper alloy","CB874B",.76,.36,.08);ivory=material("Bone enamel","F1D5A8",.22,.29,.035)
     # Three hierarchic lines, real bevels, substantial extrusion. Larger
     # numerals and decade labels communicate the era at thumbnail scale.
-    text3d("RAP",(0,2.02,.38),7.35,2.48,face,font,.43,.07,-7)
-    text3d("ANOS",(-2.28,-.10,.20),3.05,.78,ivory,font,.20,.033,-7)
-    text3d("90",(.15,-2.08,.48),7.00,3.05,face,font,.52,.09,-7)
-    area("Long softbox",(-4,5,9),1850,5,"FFE5CC",size_y=2);area("Cool edge",(5,-3,5),1150,3,"A4B7FF",size_y=6);area("Top fill",(-2,-4,7),650,4,"FFF1C8")
+    text3d("RAP",(0,2.15,.21),7.35,2.35,face,font,.23,.016,-4)
+    text3d("ANOS",(-2.13,.26,.09),3.15,.64,ivory,font,.10,.009,-4)
+    text3d("90",(.10,-2.12,.30),7.00,2.88,face,font,.30,.014,-4)
+    area("Long softbox",(-4,5,9),1450,5,"FFE5CC",size_y=2);area("Cool edge",(5,-3,5),1050,3,"A4B7FF",size_y=6);area("Top fill",(-2,-4,7),650,4,"FFF1C8")
     return render(s,out/"rap-render.png")
 def rock(out,font):
     s=setup("1B2324",(4,-5,13),10.2,(0,0,.1))
