@@ -110,6 +110,7 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         ) }
     }
     val workers = publicCatalogArtworkWorkers
+    val nativeArtwork=remember(gate,policy){gate?.let{com.music.aria.data.catalog.metadata.AriaNativeArtworkResolver(it)}}
     return { browseId, currentArtwork ->
         val group = publicArchiveGroupId(browseId)
         val recordingRelease = publicArchiveRecordingArtworkReleaseId(browseId)
@@ -117,7 +118,7 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         val id = group ?: release
         val artistUrl = exactItunesShelfArtistUrl(browseId)
         val mbArtistId = publicArchiveArtistRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(1)
-        if (currentArtwork.isNullOrBlank() && mbArtistId != null && gate != null &&
+        val existing=if (currentArtwork.isNullOrBlank() && mbArtistId != null && gate != null &&
             artistArtTicket != null && mbArtistIdentityTicket != null && mbArtistEditorialTicket != null &&
             gate.accept(artistArtTicket) && gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
         ) key(browseId, gate, artistArtTicket, mbArtistIdentityTicket, mbArtistEditorialTicket) {
@@ -246,5 +247,14 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
             }
             image
         }
+        val target=com.music.aria.data.catalog.metadata.nativeArtTarget(browseId)
+        val fallback=if(active&&currentArtwork.isNullOrBlank()&&existing.isNullOrBlank()&&
+            target!=null&&nativeArtwork!=null&&nativeArtwork.eligible(target).isNotEmpty()) key(browseId,gate,policy) {
+            val image by produceState<String?>(null,target){
+                value=withContext(Dispatchers.IO){nativeArtwork.resolve(target)}
+            }
+            image
+        }else null
+        existing?:fallback
     }
 }

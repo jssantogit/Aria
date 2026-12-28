@@ -206,6 +206,19 @@ internal object ProviderCapabilityRegistry {
             ))
         }
 
+        // Independent, explicit visual fallback permissions. The exact
+        // MusicBrainz URL relation bridge requires the provider's editorial
+        // capability as well; no automatic enablement or name-based match.
+        for (capability in listOf(ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)){
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.YOUTUBE_MUSIC,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="YouTube Music",readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Artwork por identidade nativa verificada; não inclui vídeo."))
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.SPOTIFY,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="Spotify",
+                readiness=if(spotifyConfigured)ProviderReadiness.READY else ProviderReadiness.NEEDS_CONFIGURATION,
+                supportsReordering=true,notes="Artwork por identidade nativa verificada; exige sessão e autorização."))
+        }
+
         for (capability in listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)) {
             add(ProviderInventoryEntry(
                 key=BuiltInProviderKeys.SPOTIFY,capability=capability,tab=ProviderSettingsTab.CATALOG,
