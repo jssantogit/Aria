@@ -82,10 +82,12 @@ def sources(db,totals,inputs,samples):
             yield route,rows()
         require(totals[ns]==db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0],"UUID pointer coverage "+ns)
 
-def exact_rows(path,root,kind,key):
-    route=route_for(kind,key);first=get_page(path,root,route)
+def exact_rows(path,root,kind,key,read_block=None):
+    def fetch(route,cursor=None):
+        return get_page(path,root,route,cursor,read_block) if read_block else get_page(path,root,route,cursor)
+    route=route_for(kind,key);first=fetch(route)
     if not first["rows"]:return
-    def page(n):return first if n==0 else get_page(path,root,route,dict(generation=root["generation"],route=route,page=n))
+    def page(n):return first if n==0 else fetch(route,dict(generation=root["generation"],route=route,page=n))
     lo=0;hi=(first["total"]+PAGE-1)//PAGE
     while lo<hi:
         mid=(lo+hi)//2

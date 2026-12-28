@@ -4,33 +4,46 @@ from pathlib import Path
 from aria_index_static_lookup import exact_rows, title_key, get_page
 from aria_source_index import digest, require
 
-PINS = {
-    "lookup":"240ee18c9ad25cc8d74a37a3c5e78c96b48b9fa9b4f00f926bbee65381b07170",
-    "catalog":"aa2dfcde69b546afd290e18aa05417a13d08b6cb40867844abbe68d3ad40ad17",
-    "entities":"0db7e5e787444bee48b77ea92474950860f6f759317ddef29787045072edb50e",
-    "genre":"3c3fc72711cc7f95e6138ed247affa6bca4424d4c035786523c8f0ca3744e5b3",
-    "reference":"eb97dc5f94543f1313b673453eb3b0c2858ea5f66c73fe8237258c9cc4c2c596"
-}
+import base64, hashlib, functools
+from aria_index_static_channel_publish import (api, REPO, CHANNEL, configure_key, decode_envelope,
+    RangeTransport, asset_bytes, MAX_ROOT, verify_sig)
+PINS={"reference":"eb97dc5f94543f1313b673453eb3b0c2858ea5f66c73fe8237258c9cc4c2c596"}
 def roots(base):
-    known = {digest(p):p for p in base.rglob("catalog-root-v2.json")}
-    result = {}
-    for family, pin in PINS.items():
-        p = known[pin]
-        result[family] = (p.parent,json.loads(p.read_bytes()))
-    require(len({v[1]["generation"] for k,v in result.items() if k!="reference"})==1,"mixed catalog")
-    return result
+    folder=base/"reference"
+    ref=folder/"catalog-root-v2.json"
+    require(digest(ref)==PINS["reference"],"candidate pin")
+    bank={"reference":(folder,json.loads(ref.read_bytes()),None)}
+    public,_=configure_key(base/"verify")
+    env=base/"channel.json"
+    env.write_bytes(base64.b64decode(api(f"repos/{REPO}/contents/{CHANNEL}?ref=main")["content"]))
+    payload=decode_envelope(env,public)
+    require(payload["scope"]=="aria_static_channel_v2" and payload["schema"]==2,"signed channel")
+    transport=RangeTransport(os.environ["GH_TOKEN"])
+    transport.block=functools.lru_cache(maxsize=2048)(transport.block)
+    for family in ("catalog","lookup","entities"):
+        pin=payload["families"][family]
+        raw=asset_bytes(pin["root"]["id"],MAX_ROOT)
+        verify_sig(raw,asset_bytes(pin["signature"]["id"],80),public)
+        root=json.loads(raw)
+        require(hashlib.sha256(raw).hexdigest()==pin["root_sha256"] and root["generation"]==payload["generation"]
+                and root["provenance"]["family"]==family,"signed family")
+        PINS[family]=pin["root_sha256"]
+        bank[family]=(None,root,transport.reader(pin["packs"]))
+    return bank
 
 def resolve(bank, name):
     def exact(family,kind,key):
-        return list(exact_rows(*bank[family],kind,key))
+        path,root,reader=bank[family]
+        return list(exact_rows(path,root,kind,key,reader))
     hits=exact("lookup","name",title_key(name))
     artists=[]
+    if len(hits)>8:return []
     for row in hits:
         uid=row["identity"]["id"]
         pointer,=exact("lookup","musicbrainz_artist",uid)
         root=bank["catalog"][1]
         route=pointer["catalog_route"]
-        page=get_page(*bank["catalog"],route,dict(generation=root["generation"],route=route,page=pointer["catalog_page"]))
+        page=get_page(None,root,route,dict(generation=root["generation"],route=route,page=pointer["catalog_page"]),bank["catalog"][2])
         artist=page["rows"][pointer["catalog_row"]]
         require(artist["identity"]==row["identity"],"artist pointer mismatch")
         linked=exact("reference","reference_mbid/artist",uid)

@@ -13,33 +13,21 @@ concurrency:
 jobs:
   projection:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Inspect Android interfaces and available space
-        run: |
-          git ls-files | grep -E '(Index|Reference|NativeDetail|Canonical.*Menu|Search.*Menu|Authorial|StaticCatalog).*kt$' | grep -v '/test/' | sed 's@.*com/music/aria/@@'
-          git ls-files .github/workflows | grep -E 'combined|composed|authorial|index'
-          df -h /
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 52254456742
           name: aria-reference-candidate-lookup
           path: ${{ runner.temp }}/reference
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52207318685
-          name: aria-materialized-authorial-unsigned
-          path: ${{ runner.temp }}/catalog
-      - name: Check pinned roots
-        run: |
-          find "$RUNNER_TEMP/reference" "$RUNNER_TEMP/catalog" -name catalog-root-v2.json -exec sha256sum {} +
-          df -h /
-      - name: Resolve exact artist pointers and reciprocal references
+      - name: Resolve exact signed Index pages via read-only HTTP ranges
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
         run: python3 -u scripts/aria_engine_index.py
       - uses: actions/upload-artifact@v4
         with:
