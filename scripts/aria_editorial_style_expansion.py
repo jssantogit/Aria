@@ -34,7 +34,16 @@ def plate(i,j):
         w,h=im.size;assert w==h and w%2==0 and w>=1200
         q=w//2;x=j%2*q;y=j//2*q
         return im.convert("RGB").crop((x+2,y+2,x+q-2,y+q-2)).resize((N,N),Image.Resampling.LANCZOS),dict(master=str(p),quadrant=j,sha256=v5.sha(p.read_bytes()),original_generated_art=True)
-def mark(im):
+def mark(im,placement=None):
+    if placement=='soca':
+        w=round(im.width*.15);raw=(v2.BRAND/'aria-lockup-black.svg').read_bytes();p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert('RGBA');p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
+        # Deliberate bottom-left signature on the actual cream art, not floating inside pattern.
+        for y in (im.height-44-p.height,im.height-32-p.height,im.height-20-p.height):
+            for x in (44,70,95,120,150):
+                c=v5.measured(im,p.getchannel('A'),x,y,v5.BLACK)
+                if c>=4.5:
+                    im.paste(p,(x,y),p);return dict(svg='aria-lockup-black.svg',sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement='bottom_left_deliberate',shadow=False)
+        raise AssertionError('soca cream signature')
     try:return diversity.mark(im)
     except AssertionError:
         # Search the upper band only, no overlay or backing.
@@ -114,11 +123,13 @@ def photo_lettering(fonts):
     im=Image.new("RGB",(N,N),"#A0B5AD")
     # Intentional editorial overlap, visible lettering across left; preserve face.
     t=diversity.type_art(im,"PROG",fonts["display"],[(48,175,920,290)],262,155,inks=((14,35,37),))
-    scale=min(860/subject.width,740/subject.height)
+    scale=min(1180/subject.width,900/subject.height)
     size=(round(subject.width*scale),round(subject.height*scale))
     subject=subject.resize(size,Image.Resampling.LANCZOS);mask=mask.resize(size,Image.Resampling.LANCZOS)
-    x=N-size[0];y=N-size[1];im.paste(subject,(x,y),mask)
-    return im,t,dict(source=actual,approved_artifact=aid,mask_bbox=proof["bbox"],subject_bounds=[x,y,x+size[0],y+size[1]],intentional_lettering_overlap=True)
+    x=N-size[0]+26;y=N-size[1]
+    ow,oh=proof['input_size'];bx,by,_,_=proof['bbox'];head=[x+(.30*ow-bx)*scale,y+(.025*oh-by)*scale,x+(.595*ow-bx)*scale,y+(.47*oh-by)*scale];assert 0<=head[0]<head[2]<=N and 0<=head[1]<head[3]<=N,head
+    im.paste(subject,(x,y),mask)
+    return im,t,dict(source=actual,approved_artifact=aid,mask_bbox=proof["bbox"],subject_bounds=[x,y,x+size[0],y+size[1]],head_bounds=[round(q) for q in head],intentional_lettering_overlap=True)
 def main():
     p=argparse.ArgumentParser();p.add_argument("--out",required=True,type=Path);a=p.parse_args();out=a.out;out.mkdir(parents=True,exist_ok=False)
     fonts=v5.load_fonts(out)
@@ -147,7 +158,7 @@ def main():
     ]
     entries=[];records=[]
     def add(id,title,kind,im,source,t=None):
-        logo=mark(im)
+        logo=mark(im,'soca' if id=='soca-carnaval' else None)
         files=closure.save(im,out,id)
         entries.append(dict(id=id,title=title,family=kind,art=source,text=t,mark=logo,files=files,approved=False))
         with Image.open(out/files[0]["path"]) as p:records.append((title,"Aria",p.convert("RGB")))
