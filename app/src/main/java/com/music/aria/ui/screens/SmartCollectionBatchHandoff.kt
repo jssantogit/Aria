@@ -803,14 +803,14 @@ internal fun rememberCatalogLibraryTrackAction(
     }
 }
 
-internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
+internal fun catalogLibraryPlaybackGate(context: Context,allowProvisional:Boolean=true): CatalogLibraryPlaybackGate {
     val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
         Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_library_identity_v1", metadata = mapOf("reason" to reason))
     }
     return CatalogLibraryPlaybackGate(
         trustedRecordingId = identity::trustedRecordingId,
-        provisionalLocalRecordingId = identity::resolveLocalRecordingId,
-        resolveBatch = identity::resolveCollection,
+        provisionalLocalRecordingId = if(allowProvisional)identity::resolveLocalRecordingId else { _->null },
+        resolveBatch = if(allowProvisional)identity::resolveCollection else null,
         browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
         planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
         traceOutcome = { reason -> Diagnostics.event(

@@ -2,6 +2,10 @@ package com.music.aria.playback
 
 import com.music.aria.data.model.QueueTier
 import org.junit.Assert.*
+import com.music.aria.data.catalog.metadata.AriaStationCandidate
+import com.music.aria.data.catalog.metadata.AriaStationWindow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import java.util.UUID
 
@@ -34,6 +38,48 @@ class AriaStationQueueOwnershipTest {
         assertFalse(owner.admit(r.copy(sessionId=id(21)),plan(CanonicalCollectionIntent.ADD_TO_QUEUE,3),second))
         owner.clear()
         assertFalse(owner.admit(r,plan(CanonicalCollectionIntent.ADD_TO_QUEUE,3),second))
+    }
+    @Test fun observationsOnlyPermitNaturalForwardProgressWithinOwnedQueue(){
+        val owner=AriaStationQueueOwnership()
+        val start=AriaStationBatchGuard(id(20),AriaStationBatchMode.START){true}
+        val p=plan(CanonicalCollectionIntent.PLAY_NOW,1)
+        val first=state(0,id(101),"unrelated")
+        assertTrue(owner.committed(start,p,state(-1,"unrelated").copy(currentIndex=0),first,0,listOf(id(101))))
+        assertEquals(0,owner.remaining(start.sessionId,first))
+        assertNull(owner.remaining(id(999),first))
+        assertNull(owner.remaining(start.sessionId,first.copy(currentIndex=1)))
+        assertNull(owner.remaining(start.sessionId,first))
+    }
+    @Test fun stationSessionSkipsUnavailableAndAlreadyCommittedCanonicalRecording()=runBlocking {
+        var allowed=true
+        fun candidate(n:Long)=AriaStationCandidate(id(n),"Artist",JsonObject(emptyMap()))
+        val windows=ArrayDeque(listOf(
+            AriaStationWindow(listOf(candidate(1)),true),
+            AriaStationWindow(listOf(candidate(2)),true),
+            AriaStationWindow(listOf(candidate(3),candidate(4)),false)))
+        var issued=emptyList<AriaStationCandidate>()
+        val session=AriaStationPlaybackSession({allowed},{
+            windows.removeFirstOrNull()?.also{issued=it.candidates}
+        },{it in issued}){refs,intent->
+            if(refs.singleOrNull()?.externalId==id(1))null
+            else{
+                val selections=refs.map{ref->
+                    val n=if(ref.externalId==id(4))4L else 2L
+                    plan(intent,n).selections.single().copy(catalogRecordingSourceId="catalog:RECORDING:"+ref.externalId)
+                }
+                CanonicalCollectionIntentPlan(intent,selections,emptyList())
+            }
+        }
+        val start=session.prepare(AriaStationBatchMode.START)!!
+        assertEquals(listOf("canonical-2"),start.selections.map{it.recordingId})
+        session.committed(start)
+        val refill=session.prepare(AriaStationBatchMode.REFILL)!!
+        assertEquals(listOf("canonical-4"),refill.selections.map{it.recordingId})
+        assertEquals(CanonicalCollectionIntent.ADD_TO_QUEUE,refill.intent)
+        session.committed(refill)
+        allowed=false
+        assertFalse(session.current())
+        assertNull(session.prepare(AriaStationBatchMode.REFILL))
     }
     @Test fun rejectsRevokedOrNonlocalOrWrongModeAndUncertainMutation(){
         var authorized=true

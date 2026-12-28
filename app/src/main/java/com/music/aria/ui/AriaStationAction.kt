@@ -1,0 +1,72 @@
+package com.music.aria.ui
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.session.MediaController
+import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.playback.*
+import com.music.aria.ui.screens.catalogLibraryPlaybackGate
+import com.music.aria.ui.screens.submitCanonicalBatch
+import kotlinx.coroutines.*
+
+internal const val ARIA_STATION_PREFIX="aria_station_recipe:"
+internal sealed interface AriaStationRequest {
+    data class Genre(val segment:String,val descriptor:AriaSignedStationDescriptor):AriaStationRequest
+    data class Artist(val profile:AriaSignedArtistProfile,val revision:String):AriaStationRequest
+}
+internal fun ariaSignedStationCard(d:AriaSignedStationDescriptor)=
+    ShelfItem(d.title,"Estação do Aria",null,null,ARIA_STATION_PREFIX+d.id)
+internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
+    ShelfItem("Estação: "+p.title,"Estação do Aria",null,null,ARIA_STATION_PREFIX+p.stationId)
+
+@Composable internal fun rememberAriaStationAction(controller:MediaController?):
+        (AriaStationRequest,()->Boolean,()->Unit)->Unit {
+    val context=LocalContext.current.applicationContext
+    val scope=rememberCoroutineScope()
+    // Exact MBID links only; no provisional textual matching in a station.
+    val gate=remember(context){catalogLibraryPlaybackGate(context,allowProvisional=false)}
+    return { request,explicit,onUnavailable ->
+        if(explicit()){
+            scope.launch {
+                val source=try{
+                    withContext(Dispatchers.IO){
+                        val provider=ProviderRuntime.gateOrNull()?:return@withContext null
+                        val discovery=acquireMusicBrainzIndexGenreDiscoveryLease(provider)?:return@withContext null
+                        val editorial=canonicalMusicBrainzDetailLease(provider)?:return@withContext null
+                        val cfg=MusicBrainzIndexAndroidRuntime.current()?:return@withContext null
+                        fun authorized()=ProviderRuntime.gateOrNull()===provider&&discovery.isCurrent()&&editorial.isCurrent()&&
+                            MusicBrainzIndexAndroidRuntime.current()===cfg
+                        val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
+                        suspend fun resolve(refs:List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,intent:CanonicalCollectionIntent)=
+                            gate.planCollection(refs,intent,requireFirst=false,shuffle=false,selectedIndex=null)?.plan
+                        when(request){
+                            is AriaStationRequest.Genre->{
+                                val page=owner.stations(request.segment)?:return@withContext null
+                                val d=page.rows.singleOrNull{it==request.descriptor}?:return@withContext null
+                                val q=owner.stationQueue(d)?:return@withContext null
+                                AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
+                            }
+                            is AriaStationRequest.Artist->{
+                                if(owner.generation!=request.profile.generation||owner.revision!=request.revision)return@withContext null
+                                val p=owner.artistProfile(request.profile.artistId)?.takeIf{it==request.profile}?:return@withContext null
+                                val mixed=owner.artistMixedStationQueue(p)
+                                if(mixed!=null)AriaStationPlaybackSession(mixed::current,mixed::next,mixed::contains,::resolve)
+                                else owner.artistStationQueue(p)?.let{q->AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)}
+                            }
+                        }
+                    }
+                }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}
+                if(!explicit())return@launch
+                if(source==null){onUnavailable();return@launch}
+                val plan=try{withContext(Dispatchers.IO){source.prepare(AriaStationBatchMode.START)}}
+                    catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}
+                if(!explicit())return@launch
+                if(plan==null||!submitCanonicalBatch(controller,plan,source.guard(AriaStationBatchMode.START,explicit))){
+                    if(explicit())onUnavailable()
+                }
+            }
+        }
+    }
+}

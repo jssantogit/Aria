@@ -20,7 +20,7 @@ internal fun ariaArtistCollectionDefinitions(p:AriaSignedArtistProfile):List<Ari
 internal class AriaArtistAuthorialUiState(private val artistId:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
     private var owner:AriaSignedAuthorialCatalog?=null
-    private var profile:AriaSignedArtistProfile?=null
+    private var profile by mutableStateOf<AriaSignedArtistProfile?>(null)
     private var definitions=emptyList<AriaArtistRecipeDefinition>()
     private var scanned=0
     private var cards by mutableStateOf<List<AriaSignedPlaylistDescriptor>>(emptyList())
@@ -62,9 +62,14 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
         }finally{loading=false}
     }
     fun augment(page:DetailPage):DetailPage{
-        if(!current()||page.browseId!="catalog:ARTIST:$artistId"||cards.isEmpty())return page
-        val shelf=HomeShelf("Playlists do artista",cards.take(limit).map(::ariaSignedPlaylistCard),moreBrowseId=ARIA_ARTIST_PLAYLIST_SHELF)
-        return page.copy(sections=page.sections.filterNot{it.moreBrowseId==ARIA_ARTIST_PLAYLIST_SHELF}+shelf)
+        if(!current()||page.browseId!="catalog:ARTIST:$artistId")return page
+        val shelves=listOfNotNull(
+            cards.take(limit).takeIf{it.isNotEmpty()}?.let{HomeShelf("Playlists do artista",it.map(::ariaSignedPlaylistCard),moreBrowseId=ARIA_ARTIST_PLAYLIST_SHELF)},
+            profile?.takeIf{it.stationVerifiedPool}?.let{HomeShelf("Estações",listOf(ariaArtistStationCard(it)))}
+        )
+        if(shelves.isEmpty())return page
+        return page.copy(sections=page.sections.filterNot{it.moreBrowseId==ARIA_ARTIST_PLAYLIST_SHELF||
+            it.items.any{card->card.browseId.orEmpty().startsWith(ARIA_STATION_PREFIX)}}+shelves)
     }
     fun canContinue(shelf:HomeShelf?)=current()&&shelf?.moreBrowseId==ARIA_ARTIST_PLAYLIST_SHELF&&
         (cards.size>limit||scanned<definitions.size)
@@ -73,6 +78,11 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
         val target=ariaAdvanceVisibleLimit(limit)
         if(cards.size>=target||scanned==definitions.size){limit=target;return}
         scope.launch{load(target)}
+    }
+    fun openStation(item:ShelfItem):AriaStationRequest?{
+        val s=owner?.takeIf{current()}?:return null
+        val p=profile?.takeIf{it.stationVerifiedPool&&ariaArtistStationCard(it)==item}?:return null
+        return AriaStationRequest.Artist(p,s.revision)
     }
     fun open(item:ShelfItem):AriaAuthorialPlaylistHandle?{
         val s=owner?.takeIf{current()}?:return null

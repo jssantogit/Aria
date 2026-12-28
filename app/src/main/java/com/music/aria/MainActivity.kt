@@ -1873,6 +1873,7 @@ private fun AriaApp(
     )
     val controller = rememberMediaController()
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
+    val executeAriaStation=com.music.aria.ui.rememberAriaStationAction(controller)
     val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
     val executeAmsCatalogCollection = com.music.aria.ui.screens.rememberAmsCatalogLibraryCollectionAction(controller)
     fun executeCatalogLibraryCollection(
@@ -3124,6 +3125,22 @@ private fun AriaApp(
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
+        if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_STATION_PREFIX)){
+            val tag=latestCatalogGenreTag.value
+            val request=tag?.takeIf{selectedTab==TAB_EXPLORE&&
+                (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty().any{ shelf->item in shelf.items }}
+                ?.let{pagedGenre.openStation(item,it)}
+            if(request!=null&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
+                val generation=++playRequestGeneration
+                executeAriaStation(request,{generation==playRequestGeneration&&selectedTab==TAB_EXPLORE&&
+                    latestCatalogGenreTag.value==tag&&pagedGenre.current()&&!showSettings&&
+                    !CastController.state.value.casting&&!ListenTogether.state.value.inParty&&
+                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()}){
+                    Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                }
+            }
+            return@click
+        }
         if(item.browseId.orEmpty().startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
             val handle=when(selectedTab){
                 TAB_HOME->if((latestCatalogHome.value as? UiState.Success)?.data.orEmpty().any{item in it.items})
@@ -5501,7 +5518,17 @@ private fun AriaApp(
                             },
                             onSectionItemClick = { item ->
                                 item.browseId?.let { id ->
-                                    if(id.startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
+                                    if(id.startsWith(com.music.aria.ui.ARIA_STATION_PREFIX)){
+                                        artistAuthorial.openStation(item)?.let{request->
+                                            val generation=++playRequestGeneration
+                                            executeAriaStation(request,{generation==playRequestGeneration&&artistAuthorial.current()&&
+                                                viewModel.detailStack.value.lastOrNull()?.browseId==page.browseId&&
+                                                !showSettings&&!CastController.state.value.casting&&!ListenTogether.state.value.inParty&&
+                                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()}){
+                                                Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    } else if(id.startsWith(com.music.aria.ui.ARIA_AUTHORIAL_PLAYLIST_PREFIX)){
                                         artistAuthorial.open(item)?.takeIf{it.current()}?.let{handle->
                                             detailActiveShelf=null;authorialOpened=selectedTab to handle
                                         }

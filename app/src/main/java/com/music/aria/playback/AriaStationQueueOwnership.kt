@@ -9,6 +9,7 @@ internal enum class AriaStationBatchMode { START, REFILL }
 internal data class AriaStationBatchGuard(
     val sessionId:String,
     val mode:AriaStationBatchMode,
+    val continuation:AriaStationPlaybackSession?=null,
     val isAuthorized:()->Boolean,
 )
 
@@ -28,6 +29,7 @@ internal class AriaStationQueueOwnership {
     private fun uuid(s:String)=runCatching{UUID.fromString(s).toString()==s}.getOrDefault(false)
     private fun valid(g:AriaStationBatchGuard,p:CanonicalCollectionIntentPlan):Boolean =
         uuid(g.sessionId)&&runCatching{g.isAuthorized()}.getOrDefault(false)&&
+        (g.continuation==null||g.continuation.id==g.sessionId&&g.continuation.current())&&
         p.rejected.isEmpty()&&p.amsPreviewSlots.isEmpty()&&p.entryCount in 1..20&&
         p.selections.size==p.entryCount&&p.selections.map{it.recordingId}.distinct().size==p.entryCount&&
         p.selections.all{
@@ -51,6 +53,20 @@ internal class AriaStationQueueOwnership {
             p.selections.any{it.recordingId in o.seen})return false
         val tail=s.queueKeys.indexOf(o.owned.last())
         return tail>=s.currentIndex&&tail-s.currentIndex<=5
+    }
+
+    /** Observe owner-side current position. Natural forward progression
+     * does not cancel, but any changed timeline, context, backwards seek
+     * across entries or move into unrelated pending entries ends refill. */
+    fun remaining(session:String,s:CanonicalBatchQueueSnapshot):Int?{
+        val o=owner?:return null
+        if(o.session!=session)return null
+        if(o.contextGeneration!=s.contextGeneration||o.queueKeys!=s.queueKeys||o.tiers!=s.tiers||
+            s.currentIndex<o.lastIndex||s.queueKeys.getOrNull(s.currentIndex) !in o.owned){clear();return null}
+        val tail=s.queueKeys.indexOf(o.owned.last())
+        if(tail<s.currentIndex){clear();return null}
+        owner=o.copy(lastIndex=s.currentIndex)
+        return tail-s.currentIndex
     }
 
     /** The station tail is distinct from any pre-existing user queue. Never
