@@ -28,7 +28,7 @@ class AriaVerifiedSearchExpandedLiveTest{
             Case("ILLIT Magnetic","ILLIT","Magnetic"),Case("TWICE The Feels","TWICE","The Feels"),
             Case("Caligula's Horse Dream","Caligula's Horse","Dream"),Case("Ella Fitzgerald Summertime","Ella Fitzgerald","Summertime"),
             Case("Dream",null),Case("New Jeans",null))
-        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tvalid_target\tartwork\tduplicate_identity\tlatency_ms\tgraph_artists\tgraph_tracks\tproof_target_tracks\tcandidate_target_tracks")
+        val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tvalid_target\tartwork\tduplicate_identity\tlatency_ms\tgraph_artists\tgraph_tracks\tproof_target_tracks\tcandidate_target_tracks\tconfirmed_artist_labels\tvisible_artist_labels")
         var known=0;var targets=0;var unresolved=0;var invalid=0
         for((i,case) in cases.withIndex()){
             val started=System.currentTimeMillis()
@@ -53,7 +53,9 @@ class AriaVerifiedSearchExpandedLiveTest{
             val diag=session.proofDiagnostics()
             report+=listOf(i+1,settled,rows.size,artistCount,rows.count{it.identity.kind==CatalogSearchKind.ALBUM},trackCount,target,
                 rows.count{!it.artworkUrl.isNullOrBlank()},duplicate,System.currentTimeMillis()-started,diag.graphArtists,diag.graphTracks,
-                diag.graphTargetTracks,diag.candidateTargetTracks).joinToString("\t")
+                diag.graphTargetTracks,diag.candidateTargetTracks,
+                session.diagnosticArtistLabels().joinToString(" | "){it.replace(Regex("[\\t\\r\\n]")," ")},
+                rows.filter{it.identity.kind==CatalogSearchKind.ARTIST}.joinToString(" | "){it.title.replace(Regex("[\\t\\r\\n]")," ")}).joinToString("\t")
         }
         session.clear()
         val dir=File(System.getenv("ARIA_VERIFIED_EXPANDED_REPORT")?:"build/verified-expanded")

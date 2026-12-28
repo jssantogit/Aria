@@ -134,6 +134,8 @@ internal class AriaContributionUiSession(
         return publishedArtists.filter{snapshot->gate()===snapshot.owner&&snapshot.lease.isCurrent()&&
             snapshot.group.titles.values.all{title->directReferenceArtistTitle(title)==key}}.singleOrNull()?.group
     }
+    internal fun diagnosticArtistLabels():List<String> = publishedArtists.filter{it.lease.isCurrent()&&gate()===it.owner}
+        .flatMap{it.group.titles.values}.distinct()
     fun visibleVerifiedRows():List<CatalogSearchItem> = verifiedRows()
     internal fun visibleProof(item:CatalogSearchItem):VerifiedReferenceGroup?=
         item.takeIf{it in verifiedRows()}?.let(::referenceSearchKey)?.let(graph()::find)
