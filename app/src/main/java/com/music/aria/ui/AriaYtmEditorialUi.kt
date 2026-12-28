@@ -31,7 +31,8 @@ internal fun ariaYtmEditorialCards(home:Boolean,shelves:List<YouTubeMusicShelf>)
     val kind=if(home)YouTubeMusicKind.ALBUM else YouTubeMusicKind.PLAYLIST
     return shelves.flatMap{it.items}.filter{item->
         item.kind==kind&&item.market=="br"&&item.title.isNotBlank()&&item.title.length<=512&&
-            YouTubeMusicScopedId.parse(item.scopedId)!=null&&AriaNativeDetailRoute.parse(item.scopedId)!=null
+            YouTubeMusicOperationRegistry.isSafePublicBrowseId(item.id)&&
+            YouTubeMusicScopedId.parse(item.scopedId)!=null&&AriaNativeDetailRoute.parse(item.scopedId)?.key==item.scopedId
     }.map{item->ShelfItem(item.title,if(home)item.artists.joinToString(", "){it.name}.ifBlank{"Lançamento"}
         else item.subtitle.orEmpty(),YouTubeMusicArtwork.sanitizeAndResize(item.artworkUrl),null,item.scopedId)}
         .distinctBy{it.browseId}.take(200)
@@ -62,9 +63,9 @@ internal fun mergeAriaNativeHomeReleases(base:List<HomeShelf>,own:List<ShelfItem
     return base.mapNotNull{if(it.catalogRole!=role)it else if(!emitted){emitted=true;merged}else null}
 }
 internal class AriaYtmEditorialUiState(private val surface:String?){
-    private var authority:ProviderPolicyGate?=null
-    private var lease:ProviderReadLease?=null
-    private var alive=true
+    @Volatile private var authority:ProviderPolicyGate?=null
+    @Volatile private var lease:ProviderReadLease?=null
+    @Volatile private var alive=true
     private var cards by mutableStateOf<List<ShelfItem>>(emptyList())
     private var count by mutableIntStateOf(20)
     private var homePrefix=emptyList<String>()

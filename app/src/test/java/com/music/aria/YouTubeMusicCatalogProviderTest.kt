@@ -7,6 +7,9 @@ import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicCacheContra
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicCatalogGateway
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicHttpException
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicHttpResponse
+import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicItem
+import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicMoodCategory
+import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicShelf
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicKind
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicMarket
 import com.music.aria.data.catalog.provider.youtubemusic.YouTubeMusicOperationRegistry

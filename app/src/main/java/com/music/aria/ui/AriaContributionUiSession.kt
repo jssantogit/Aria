@@ -16,6 +16,7 @@ internal class AriaContributionUiSession(
     private val scope:CoroutineScope,
     private val gate:()->ProviderPolicyGate?,
     private val adapterFactory:(ProviderPolicyGate)->List<CatalogSearchAdapter> = { nativeCatalogContributionAdapters(it) },
+    private val detailFactory:((ProviderPolicyGate)->List<AriaNativeDetailSource>)?=null,
 ) {
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
@@ -199,6 +200,7 @@ internal class AriaContributionUiSession(
         begin(card,detailLease){it==card&&exactItem(key)==item}
     }
     private fun sources(g:ProviderPolicyGate):List<AriaNativeDetailSource>{
+        detailFactory?.let{return it(g)}
         val out=mutableListOf<AriaNativeDetailSource>()
         if(g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,BuiltInProviderKeys.YOUTUBE_MUSIC)!=null)
             out+=YouTubeMusicAriaDetailSource(YouTubeMusicCatalogGateway(
