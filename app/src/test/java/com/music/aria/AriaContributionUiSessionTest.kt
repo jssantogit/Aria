@@ -197,6 +197,8 @@ class AriaContributionUiSessionTest {
         val common=(1..10).map{ref("id$it","Album $it",2000+it)}
         val x=anchor(a,listOf(ref("old","Album 1",1970),ref("solo","Solo",2020))+common)
         val y=anchor(b,common.reversed())
+        assertTrue(uniqueArtistSeeds(listOf(x.seed,y.seed,x.seed)))
+        assertFalse(uniqueArtistSeeds(listOf(x.seed,y.seed,x.seed.copy(nativeId="other"))))
         val reads=alignedArtistReads(listOf(x,y),setOf("album 10"),emptySet())
         val first=reads.getValue(x.seed)
         assertEquals(8,first.size)

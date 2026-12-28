@@ -173,6 +173,27 @@ internal class DirectAriaReferenceSearchEvidence(
         // source-observed owning album title to a counterpart. Album
         // title here schedules a read, never proves an identity.
         val recover=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
+        // A thin literal discography may have counterparts outside both
+        // first shelves. Reuse only native album rows already returned for
+        // this search and tied by ID to the same proven artist. Schedule
+        // matching titles together, then require the usual detail proofs.
+        val literalGroup=graph.groups.singleOrNull{g->g.type==AriaSearchType.ARTIST&&
+            g.titles.isNotEmpty()&&g.titles.values.all{directReferenceArtistTitle(it)==directReferenceArtistTitle(query)}}
+        if(literalGroup!=null&&hints.isEmpty()&&graph.groups.count{it.type==AriaSearchType.ALBUM&&literalGroup.identity in it.artists}<4){
+            val albums=rows.filter{row->
+                val key=referenceSearchKey(row)
+                key?.type==AriaSearchType.ALBUM&&graph.find(key)==null&&
+                    literalGroup.keys.any{it.catalog==key.catalog&&it.id==row.artistNativeId}
+            }.distinctBy{it.identity}.groupBy{directReferenceEditionTitle(it.title)}
+            val paired=albums.filter{(title,items)->
+                val sources=items.mapNotNull{referenceSearchKey(it)?.catalog}
+                title.isNotBlank()&&sources.distinct().size>=2&&sources.size==sources.distinct().size
+            }.values.take(2).flatten()
+            if(paired.isNotEmpty()){
+                resolution=reader.extendTargetAlbums(resolution,paired)
+                graph=buildVerifiedReferenceGraph(resolution.currentPairs())
+            }
+        }
         for(hint in hints){
             val work=ariaSearchFold(hint.work)
             fun workMatches(title:String):Boolean{

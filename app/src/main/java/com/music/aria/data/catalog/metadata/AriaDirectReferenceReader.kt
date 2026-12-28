@@ -425,7 +425,8 @@ internal class AriaDirectReferenceReader(
                 .groupBy({it.first},{it.second}).filterValues{it.distinct().size>=2}.keys.filter{it.isNotBlank()}
                 .sortedByDescending{it in preferredTitles||it==ariaSearchFold(query)||it in workKeys||
                     workKeys.any{work->work.isNotBlank()&&" $it ".contains(" $work ")}}.take(8).toSet()
-            val literalArtist=directReferenceArtistTitle(group.first().title)==directReferenceArtistTitle(query)&&compoundHints.isEmpty()
+            val literalArtist=directReferenceArtistTitle(group.first().title)==directReferenceArtistTitle(query)&&
+                compoundHints.isEmpty()&&uniqueArtistSeeds(group)
             val aligned=if(literalArtist)alignedArtistReads(anchors,preferredTitles,preferred) else emptyMap()
             fun sharedRefs(anchor:Anchor)=aligned[anchor.seed]?:anchor.refs.filter{directReferenceEditionTitle(it.title) in shared}
                 .sortedByDescending{(anchor.seed.catalog to it.id) in preferred||workKeys.any{work->
@@ -536,6 +537,9 @@ internal class AriaDirectReferenceReader(
         return Resolution(matchDirectReferenceArtists(evidence),allAnchors,display,evidence)
     }
 }
+
+internal fun uniqueArtistSeeds(group:List<AriaDirectReferenceReader.Seed>):Boolean =
+    group.groupBy{it.catalog}.let{sources->sources.size>=2&&sources.values.all{rows->rows.map{it.nativeId}.distinct().size==1}}
 
 // Coordinate the limited read budget across opposite shelf orders. A year
 // only ranks a request. Admission still requires full native evidence.
