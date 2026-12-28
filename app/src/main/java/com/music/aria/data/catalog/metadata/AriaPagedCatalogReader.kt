@@ -35,8 +35,8 @@ private fun routeBucket(route:String):String?{
 
 private val overlayUuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 private val overlayGenre=Regex("genre/[A-Za-z0-9_-]{1,200}/(?:aria_editorial_playlists|aria_station_recipes)")
-private val overlayEntity=Regex("entity/(?:aria_editorial_playlist/"+overlayUuid+"/members|aria_station_recipe/"+overlayUuid+"/descriptor)")
-internal fun ariaAuthorialOverlayRoute(route:String)=route in setOf("catalog/aria_editorial_playlists","catalog/aria_station_recipes")||
+private val overlayEntity=Regex("entity/(?:aria_editorial_playlist/"+overlayUuid+"/members|aria_station_recipe/"+overlayUuid+"/descriptor|musicbrainz_artist/"+overlayUuid+"/aria_authorial_profile)")
+internal fun ariaAuthorialOverlayRoute(route:String)=route in setOf("catalog/aria_editorial_playlists","catalog/aria_station_recipes","catalog/aria_global_editorial_playlists")||
     overlayGenre.matches(route)||overlayEntity.matches(route)
 internal data class AriaHomeHistoryWindow(val first:java.time.LocalDate,val endExclusive:java.time.LocalDate){
     fun route(day:java.time.LocalDate):String?{

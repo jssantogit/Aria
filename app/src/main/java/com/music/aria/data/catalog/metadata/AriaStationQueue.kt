@@ -37,6 +37,8 @@ internal fun ariaStationCandidate(row:JsonObject):AriaStationCandidate?{
 internal class AriaStationQueue internal constructor(
     val descriptor:AriaSignedStationDescriptor,
     private val authorized:()->Boolean,
+    private val candidate:(JsonObject)->AriaStationCandidate? = ::ariaStationCandidate,
+    private val artistCooldown:Int=3,
     private val read:(AriaPagedCursor?)->AriaPagedCatalogPage?,
 ){
     private var cursor:AriaPagedCursor?=null
@@ -57,7 +59,7 @@ internal class AriaStationQueue internal constructor(
             val choice=pending.values.firstOrNull{stationCredit(it.credit) !in recent}
             if(choice!=null){
                 pending.remove(choice.recordingId);seen.add(choice.recordingId);out+=choice
-                recent.addLast(stationCredit(choice.credit));if(recent.size>3)recent.removeFirst()
+                recent.addLast(stationCredit(choice.credit));if(recent.size>artistCooldown)recent.removeFirst()
                 continue
             }
             if(exhausted||pages>=3)break
@@ -66,7 +68,7 @@ internal class AriaStationQueue internal constructor(
             if(p==null)break // retry transient failure without resetting seen/cursor
             if(total!=null&&total!=p.total)return null
             total=p.total;pages++
-            for(row in p.rows){val item=ariaStationCandidate(row)?:continue
+            for(row in p.rows){val item=candidate(row)?:continue
                 if(item.recordingId !in seen&&pending.size<200)pending.putIfAbsent(item.recordingId,item)}
             cursor=p.next;exhausted=cursor==null
         }

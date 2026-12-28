@@ -52,8 +52,18 @@ internal class AriaSignedAuthorialCatalog(
     private val admitted=linkedMapOf<String,AriaSignedPlaylistDescriptor>()
     private val buffers=linkedMapOf<String,AriaSignedPlaylistBuffer>()
     private val admittedStations=linkedMapOf<String,AriaSignedStationDescriptor>()
+    private val admittedArtists=linkedMapOf<String,AriaSignedArtistProfile>()
     fun isCurrent()=authorized()&&aHash.matches(generation)&&aHash.matches(revision)
-    private fun scopeMatches(recipe:String,scope:String,segment:String?):Boolean{
+    private fun scopeMatches(recipe:String,scope:String,segment:String?,global:Boolean=false):Boolean{
+        if(global){
+            val m=Regex("catalog/recordings:(year|decade):([0-9]{4})").matchEntire(scope)?:return false
+            val y=m.groupValues[2].toIntOrNull()?:return false
+            return segment==null&&when(recipe){
+                "global_year"->m.groupValues[1]=="year"&&y in 1900..2026
+                "global_decade"->m.groupValues[1]=="decade"&&y in 1900..2020&&y%10==0
+                else->false
+            }
+        }
         val m=aRoute.matchEntire(scope)?:return false
         if(segment!=null&&m.groupValues[1]!=segment)return false
         val type=m.groupValues[2];val year=m.groupValues[3].toIntOrNull()
@@ -64,7 +74,7 @@ internal class AriaSignedAuthorialCatalog(
             else->false
         }
     }
-    private fun descriptor(raw:JsonObject,segment:String?):AriaSignedPlaylistDescriptor?{
+    private fun descriptor(raw:JsonObject,segment:String?,global:Boolean=false):AriaSignedPlaylistDescriptor?{
         val identity=raw.aObj("identity")?:return null
         val id=aUuid(identity.aText("id"))?:return null
         val recipe=raw.aText("recipe")?:return null
@@ -76,7 +86,7 @@ internal class AriaSignedAuthorialCatalog(
         if(identity.aText("namespace")!="aria_editorial_playlist"||
             raw.aText("generation")!=generation||raw.aText("ownership")!="aria"||
             raw.aText("recipe_version")!="aria-authorial-bank-v1"||raw.aText("member_route")!=route||
-            !scopeMatches(recipe,scope,segment)||id!=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope))
+            !scopeMatches(recipe,scope,segment,global)||id!=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope))
             return null
         return AriaSignedPlaylistDescriptor(id,recipe,scope,title,rev,count,generation,route)
     }
@@ -95,6 +105,47 @@ internal class AriaSignedAuthorialCatalog(
         }
         rows.forEach{admitted[it.id]=it}
         return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    fun globalPlaylists(cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedPlaylistDescriptor>?{
+        if(!isCurrent())return null
+        val route="catalog/aria_global_editorial_playlists"
+        if(cursor!=null&&(cursor.route!=route||cursor.generation!=catalog.binding))return null
+        val p=catalog.page(route,cursor)?:return null
+        if(p.next?.let{it.route!=route||it.generation!=catalog.binding||it.page!=(cursor?.page?:0)+1}==true)return null
+        val rows=p.rows.map{descriptor(it,null,true)?:return null}
+        if(rows.map{it.id}.distinct().size!=rows.size||!isCurrent())return null
+        for(row in rows){val prior=admitted[row.id];if(prior!=null&&prior!=row)return null}
+        rows.forEach{admitted[it.id]=it}
+        return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    fun artistProfile(artistId:String):AriaSignedArtistProfile?{
+        if(!isCurrent()||aUuid(artistId)==null)return null
+        val route="entity/musicbrainz_artist/$artistId/aria_authorial_profile"
+        val p=entities.page(route)?:return null
+        if(p.total!=1||p.rows.size!=1||p.next!=null)return null
+        val profile=ariaSignedArtistProfile(p.rows.single(),artistId,generation)?:return null
+        if(!isCurrent())return null
+        val prior=admittedArtists[artistId]
+        if(prior!=null&&prior!=profile)return null
+        admittedArtists[artistId]=profile
+        return profile
+    }
+    /** Direct seed lane is executable for self-sufficient artists. Related
+     * pool eligibility is not yet a verified member route and is not played. */
+    fun artistStationQueue(profile:AriaSignedArtistProfile):AriaStationQueue?{
+        if(!isCurrent()||admittedArtists[profile.artistId]!=profile||!profile.stationSelfSufficient)return null
+        val d=AriaSignedStationDescriptor(profile.stationId,profile.scope,"Estação: "+profile.title,revision,generation,profile.scope)
+        return AriaStationQueue(d,{isCurrent()&&admittedArtists[profile.artistId]==profile},
+            candidate=::ariaDirectArtistStationCandidate,artistCooldown=0){cursor->
+            val route=profile.scope
+            if(cursor!=null&&(cursor.route!=route||cursor.generation!=entities.binding))null
+            else entities.page(route,cursor)?.takeIf{p->
+                p.total>=profile.recordings&&p.rows.isNotEmpty()&&p.rows.size<=AriaPagedCatalogReader.PAGE&&
+                    p.next?.let{it.route==route&&it.generation==entities.binding&&it.page==(cursor?.page?:0)+1}!=false&&
+                    (cursor?.page?:0)*AriaPagedCatalogReader.PAGE+p.rows.size<=p.total&&
+                    ((p.next==null)==((cursor?.page?:0)*AriaPagedCatalogReader.PAGE+p.rows.size==p.total))
+            }
+        }
     }
     fun stations(segment:String?=null,cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedStationDescriptor>?{
         if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
@@ -146,12 +197,13 @@ internal class AriaSignedAuthorialCatalog(
         val evidence=row.aText("evidence")?:return false
         val membership=evidence in directEvidence||evidence.startsWith("inferred_from_")
         if(d.recipe=="genre_discovery")return evidence in contextEvidence
-        if(!membership)return false
-        if(d.recipe in setOf("genre_year","genre_decade")){
+        val global=d.recipe in setOf("global_year","global_decade")
+        if(if(global)evidence!="exact_ordinary_release_group_year" else !membership)return false
+        if(d.recipe in setOf("genre_year","genre_decade","global_year","global_decade")){
             val year=row.aInt("original_year")?:return false
             val scoped=d.scope.substringAfterLast(':').toIntOrNull()?:return false
             if(row.aText("year_evidence")!="earliest_known_ordinary_group_year"||year !in 1900..2026)return false
-            if(d.recipe=="genre_year"&&year!=scoped||d.recipe=="genre_decade"&&year/10*10!=scoped)return false
+            if(d.recipe in setOf("genre_year","global_year")&&year!=scoped||d.recipe in setOf("genre_decade","global_decade")&&year/10*10!=scoped)return false
         }
         return true
     }

@@ -105,6 +105,78 @@ class AriaSignedAuthorialCatalogTest{
         assertTrue(q.contains(three.candidates.first()));assertFalse(q.contains(one.candidates.first()))
         allowed=false;assertNull(q.next());assertFalse(q.contains(three.candidates.first()))
     }
+    @Test fun artistProfileAdmitsExactScopeAndDirectStationDoesNotCooldownItsSeed(){
+        var allowed=true
+        val aid=UUID(1,1).toString()
+        val artistScope="entity/musicbrainz_artist/$aid/artist_recordings"
+        val profileRoute="entity/musicbrainz_artist/$aid/aria_authorial_profile"
+        fun recipe(kind:String,scope:String,n:Int,field:String?=null,bucket:Int?=null)=buildJsonObject{
+            put("id",ariaSignedCollectionId("aria_editorial_playlist",kind,scope))
+            put("recipe",kind);put("scope",scope);put("eligible_recordings",n)
+            put("member_policy",if(kind=="artist_discovery")"solo_recordings_of_exact_small_credit_collaborators_excluding_seed_artist" else "select_from_verified_artist_credit")
+            put("ready_for_runtime",false)
+            if(field!=null&&bucket!=null)put(field,bucket)
+        }
+        val profile=buildJsonObject{
+            putJsonObject("identity"){put("namespace","musicbrainz_artist");put("id",aid)}
+            put("title","Artist");put("generation",generation);put("policy","aria-artist-authorial-profile-v1")
+            put("evidence","exact_direct_nonvideo_artist_credit");put("source_route",artistScope)
+            put("recordings",44);put("solo_recordings",44);put("small_credit_collaboration_recordings",0)
+            put("related_artist_count",1);put("related_solo_candidates",8)
+            put("year_policy","earliest_known_ordinary_group_year");put("popularity_policy","not_inferred_from_count")
+            putJsonObject("station"){
+                put("id",ariaSignedCollectionId("aria_station_recipe","artist",artistScope));put("recipe","artist")
+                put("scope",artistScope);put("seed_route",artistScope);put("eligible_recordings",44)
+                put("self_sufficient",true);put("verified_related_solo_pool",8);put("verified_pool_sufficient",true)
+                putJsonObject("queue_policy"){put("seed","exact_artist_credit");put("availability","resolve_at_use");put("buffer",20)
+                    put("repeat_same_recording",false);put("related_policy","requires_exact_collaboration_or_verified_similarity");put("seed_artist_cooldown_exempt",true)}
+            }
+            put("panorama",recipe("artist_panorama",artistScope,44))
+            put("collaborations",JsonNull);put("discovery",recipe("artist_discovery",artistScope,8))
+            put("years",JsonArray(listOf(recipe("artist_year",artistScope+":year:2020",20,"year",2020))))
+            put("decades",JsonArray(listOf(recipe("artist_decade",artistScope+":decade:2020",20,"decade",2020))))
+        }
+        val direct=(0..44).map{n->buildJsonObject{
+            member(n).forEach{(k,v)->put(k,v)}
+            put("evidence",if(n==4)"official_tagged_release_context" else "direct_recording_credit_nonvideo")
+        }}
+        val source=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
+            Pages("entities",mapOf(profileRoute to listOf(profile),artistScope to direct))){allowed}
+        val parsed=source.artistProfile(aid)!!
+        assertEquals(44,parsed.recordings);assertEquals(8,parsed.discovery!!.eligibleRecordings)
+        assertEquals(2020,parsed.years.single().bucket)
+        assertNull(source.artistProfile(UUID(1,2).toString()))
+        assertNull(source.artistStationQueue(parsed.copy(title="Foreign")))
+        val q=source.artistStationQueue(parsed)!!
+        val one=q.next()!!;val two=q.next()!!;val end=q.next()!!
+        assertEquals(listOf(20,20,4),listOf(one.candidates.size,two.candidates.size,end.candidates.size))
+        val all=one.candidates+two.candidates+end.candidates
+        assertEquals(44,all.map{it.recordingId}.distinct().size)
+        assertTrue(all.all{it.credit=="Artist"});assertFalse(end.hasMore)
+        assertFalse(q.contains(one.candidates.first()));assertTrue(q.contains(end.candidates.first()))
+        allowed=false;assertNull(q.next());assertNull(source.artistProfile(aid))
+    }
+    @Test fun globalPeriodRecipesRequireExactYearEvidenceAndSeparateRoute(){
+        val scope="catalog/recordings:decade:2020"
+        val id=ariaSignedCollectionId("aria_editorial_playlist","global_decade",scope)
+        val route="entity/aria_editorial_playlist/$id/members"
+        val descriptor=buildJsonObject{
+            putJsonObject("identity"){put("namespace","aria_editorial_playlist");put("id",id)}
+            put("recipe","global_decade");put("scope",scope);put("title","Anos 2020")
+            put("editorial_revision","c".repeat(64));put("generation",generation);put("recipe_version","aria-authorial-bank-v1")
+            put("ownership","aria");put("member_route",route);put("member_count",6)
+        }
+        fun dated(year:Int)= (0..5).map{n->buildJsonObject{
+            member(n).forEach{(k,v)->put(k,v)}
+            put("evidence","exact_ordinary_release_group_year");put("original_year",year);put("year_evidence","earliest_known_ordinary_group_year")
+        }}
+        fun source(year:Int)=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),
+            Pages("catalog",mapOf("catalog/aria_global_editorial_playlists" to listOf(descriptor),"catalog/aria_editorial_playlists" to listOf(descriptor))),
+            Pages("entities",mapOf(route to dated(year)))){true}
+        val s=source(2024);assertNull(s.playlists())
+        val d=s.globalPlaylists()!!.rows.single();assertEquals(6,s.members(d)!!.members.size)
+        val wrong=source(2019);assertNull(wrong.members(wrong.globalPlaylists()!!.rows.single()))
+    }
     @Test fun rejectsForeignDescriptorAndWrongMemberOrdinal(){
         val wrong=buildJsonObject{descriptor().forEach{(k,v)->put(k,v)};put("scope","genre/foreign/tracks")}
         assertNull(session(descriptors=listOf(wrong)).playlists(segment))
