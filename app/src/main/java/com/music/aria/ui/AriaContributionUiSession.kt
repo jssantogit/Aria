@@ -325,15 +325,30 @@ internal class AriaContributionUiSession(
         val source=evidenceReader?:return
         val all=rawRows()
         val loading=lanes.any{(l,p)->admitted(l)&&p.loading}
+        val artistLanes=lanes.filter{(l,_)->admitted(l)&&l.kind==CatalogSearchKind.ARTIST}
+        val artistReady=artistLanes.size>=2 && artistLanes.values.all{!it.loading && it.page>0}
+        // A literal work arriving late invalidates a speculative correction.
+        if(!loading && speculativeSpelling){
+            speculativeSpelling=false
+            if(all.any{it.identity.kind!=CatalogSearchKind.ARTIST &&
+                    ariaSearchFold(it.title)==ariaSearchFold(_search.value.query)}){
+                artistSpelling=null
+                partialProof=null
+                projectionMemo=null
+            }
+        }
         // Reuse the original native results and cursors. A spelling is
         // only a hint for the usual independent cross-catalog verification.
-        if(!loading && artistSpelling==null && kinds!=setOf(CatalogSearchKind.ARTIST) &&
+        if((!loading || (artistReady && kinds.size>1)) && artistSpelling==null && kinds!=setOf(CatalogSearchKind.ARTIST) &&
             proofs.isEmpty() && memoProof==null && partialProof==null && lastProofInput==null &&
             _search.value.visibleLimit==20 && all.none{it.identity.kind!=CatalogSearchKind.ARTIST &&
                 ariaSearchFold(it.title)==ariaSearchFold(searchKey)}){
             val candidates=all.filter{it.identity.kind==CatalogSearchKind.ARTIST}
                 .groupBy{it.identity.provider}.values.map{rows->rows.map{it.title}}
-            artistSpelling=dominantArtistSpelling(searchKey,candidates)
+            if(!loading || candidates.flatten().none{ariaSearchFold(it)==ariaSearchFold(searchKey)}){
+                artistSpelling=dominantArtistSpelling(searchKey,candidates)
+                speculativeSpelling=loading && artistSpelling!=null
+            }
         }
         // For a literal artist in Top Results, the independently completed
         // ARTIST lanes can begin genuine verification before slower work
@@ -342,10 +357,9 @@ internal class AriaContributionUiSession(
         // reads in the existing evidence reader, then run the full input.
         val exact=all.filter{it.identity.kind==CatalogSearchKind.ARTIST&&
             directReferenceArtistTitle(it.title)==directReferenceArtistTitle(searchKey)}
-        val artistLanes=lanes.filter{(l,_)->admitted(l)&&l.kind==CatalogSearchKind.ARTIST}
         val provisional=loading
         if(loading && (initialArtistProofAttempted || kinds.size<=1 || proofs.isNotEmpty() || memoProof!=null ||
-                artistLanes.size<2 || artistLanes.values.any{it.loading||it.page==0}))return
+                !artistReady))return
         val raw=if(!loading)all else {
             val groups=exact.groupBy{it.identity.provider}
             if(groups.size<2)return
@@ -428,6 +442,7 @@ internal class AriaContributionUiSession(
     // A typo may yield the right artist but almost no native work candidates.
     // Retry only a sparse mixed first page, once per work lane. Keep existing
     // evidence and the literal artist lane. A cursor belongs to its query.
+    private var speculativeSpelling=false
     private var correctionRetried=false
     private fun refillSparseCorrection():Boolean {
         val corrected=artistSpelling?:return false
@@ -454,6 +469,7 @@ internal class AriaContributionUiSession(
         return true
     }
     private fun resetProof(){
+        speculativeSpelling=false
         correctionRetried=false
         artistSpelling=null
         diskJob?.cancel();diskJob=null;indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
@@ -554,7 +570,9 @@ internal class AriaContributionUiSession(
                 is ProviderCallResult.Success->{
                     val page=result.value
                     items.addAll(page.items.map{lane to it})
-                    if(page.page>1)pagePreferred=pagePreferred+referencePageEditionCandidates(rawRows(),page.items,searchKey)
+                    // A spelling retry starts at page one with a fresh cursor.
+                    // Schedule the same bounded edition checks as pagination.
+                    if(page.page>1 || restart!=null)pagePreferred=pagePreferred+referencePageEditionCandidates(rawRows(),page.items,searchKey)
                     lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null,correctedQuery=old.correctedQuery)
                 }
                 else->lanes[lane]=prior.copy(loading=false)

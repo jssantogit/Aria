@@ -288,7 +288,9 @@ class AriaContributionUiSessionTest {
     }
     @Test fun userDrivenPagesKeepAllEarlierVerifiedRowsAndHonorTypeFilter()=checkPageWindows(false)
     @Test fun shortMixedPageReadsEachWorkTypeAtMostOnce()=checkPageWindows(true)
-    private fun checkPageWindows(mixed:Boolean)=runTest{
+    @Test fun sparseCorrectionTargetsActualEditionIdsOnlyOnce()=checkPageWindows(true,true)
+    private fun checkPageWindows(mixed:Boolean,typo:Boolean=false)=runTest{
+        val targeted=mutableSetOf<Pair<AriaReferenceCatalog,String>>()
         val requested=mutableListOf<Pair<CatalogSearchKind,Int>>()
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         fun artistId(provider:ProviderKey)=if(provider==y)"UCartist"else "z".repeat(22)
@@ -329,6 +331,7 @@ class AriaContributionUiSessionTest {
             evidenceFactory={object:AriaReferenceSearchEvidence{
                 override suspend fun verify(query:String,rows:List<CatalogSearchItem>)=verify(query,rows,emptySet())
                 override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
+                    targeted.addAll(pagePreferred)
                     proofCalls++
                     val pages=pagePreferred.mapNotNull{(_,id)->(1..7).singleOrNull{page->id==albumId(y,page)||id==albumId(s,page)}}
                     val page=pages.firstOrNull()?:1
@@ -336,6 +339,19 @@ class AriaContributionUiSessionTest {
                     return AriaReferenceSearchProof{pairs}
                 }
             }})
+        if(typo){
+            ui.start("Artisz",CatalogSearchKind.entries.toSet());advanceUntilIdle()
+            assertEquals("Artist",ui.artistSpelling)
+            assertEquals(2,requested.count{it.first==CatalogSearchKind.ARTIST})
+            for(kind in listOf(CatalogSearchKind.TRACK,CatalogSearchKind.ALBUM)){
+                assertEquals(4,requested.count{it==(kind to 1)})
+            }
+            assertEquals(setOf(AriaReferenceCatalog.SPOTIFY to albumId(s,1),
+                AriaReferenceCatalog.YOUTUBE_MUSIC to albumId(y,1)),targeted)
+            assertFalse(ui.search.value.loading)
+            ui.clear()
+            return@runTest
+        }
         if(mixed){
             ui.start("Artist",CatalogSearchKind.entries.toSet());advanceUntilIdle()
             requested.clear()
@@ -435,7 +451,8 @@ class AriaContributionUiSessionTest {
     @Test fun exactArtistLanesCanVerifyBeforeWorkLanesButFinalProofCanRevoke()=checkEarlyArtist(false)
     @Test fun failedFinalReadWithdrawsEarlyArtist()=checkEarlyArtist(true)
     @Test fun indexedHomonymsOnlyNarrowTheProvisionalPass()=checkEarlyArtist(false,true)
-    private fun checkEarlyArtist(fail:Boolean,homonyms:Boolean=false)=runTest{
+    @Test fun typoConsensusCanStartProofBeforeWorkRowsAndStillBeRevoked()=checkEarlyArtist(false,typo=true)
+    private fun checkEarlyArtist(fail:Boolean,homonyms:Boolean=false,typo:Boolean=false)=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         fun providerAdapter(provider:ProviderKey)=object:CatalogSearchAdapter{
             override val key=provider
@@ -466,7 +483,11 @@ class AriaContributionUiSessionTest {
         if(homonyms)ui.attachIndex(AriaIndexEngine(lookup={listOf(AriaIndexArtist(
             "02020202-0202-4202-a202-020202020202","Artist",mapOf(
                 AriaReferenceCatalog.SPOTIFY to "z".repeat(22),AriaReferenceCatalog.YOUTUBE_MUSIC to "UCartist")))}))
-        ui.start("Artist",CatalogSearchKind.entries.toSet());runCurrent()
+        ui.start(if(typo)"Artisz" else "Artist",CatalogSearchKind.entries.toSet());runCurrent()
+        if(typo){
+            assertEquals("Artisz",ui.search.value.query)
+            assertEquals("Artist",ui.artistSpelling)
+        }
         assertEquals(1,calls)
         assertTrue(ui.search.value.loading)
         assertEquals(1,ui.visibleVerifiedRows().size)

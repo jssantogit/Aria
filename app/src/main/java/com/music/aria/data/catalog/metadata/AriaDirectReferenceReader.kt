@@ -448,7 +448,9 @@ internal class AriaDirectReferenceReader(
                     anchors.size==group.distinctBy{it.catalog}.size &&
                     candidateRows.none{it.identity.kind!=CatalogSearchKind.ARTIST &&
                         ariaSearchFold(it.title)==ariaSearchFold(query)}
-                for(limit in if(canDefer) listOf(2,4) else listOf(4)){
+                // Publish corroborated work after two reads even when a full
+                // pass is required. The second batch reuses the first reads.
+                for(limit in listOf(2,4)){
                     val batches=coroutineScope{anchors.map{anchor->async{
                         val prior=early[anchor.seed].orEmpty()
                         anchor.seed to refs.getValue(anchor.seed).take(limit)
