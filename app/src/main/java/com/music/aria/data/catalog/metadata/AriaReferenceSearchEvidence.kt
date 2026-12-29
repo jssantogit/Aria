@@ -49,8 +49,6 @@ internal fun interface AriaReferenceSearchProof{
     fun currentRows():List<CatalogSearchItem> = emptyList()
 }
 internal fun interface AriaReferenceSearchEvidence{
-    suspend fun initialArtist(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof =
-        verifyWindow(query,rows,emptySet(),true){}
     suspend fun verifyWindow(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,
         firstMixedPage:Boolean,onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof=
         verify(query,rows,pagePreferred,onPartial)
@@ -165,19 +163,6 @@ internal class DirectAriaReferenceSearchEvidence(
     private val reader=AriaDirectReferenceReader(gate,currentGate)
     private val native=AriaCatalogContributionReader(currentGate,nativeCatalogContributionAdapters(gate))
     private val memo=AriaReferenceCandidateMemo()
-
-    override suspend fun initialArtist(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof {
-        val nativeSeeds=referenceArtistSeeds(rows,query)
-        val seeds=nativeSeeds+index?.seeds(query,nativeSeeds).orEmpty()
-        val batch=reader.previewArtist(seeds,query)
-        return object:AriaReferenceSearchProof{
-            override fun currentPairs()=batch.currentPairs()
-            override fun currentRows()=batch.currentRows().map{row->
-                val cap=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK else ProviderCapability.RELEASE_ARTWORK
-                if(currentGate()!==gate || gate.open(cap,row.identity.provider)==null)row.copy(artworkUrl=null) else row
-            }
-        }
-    }
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>):AriaReferenceSearchProof=verify(query,rows,emptySet())
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof=verify(query,rows,pagePreferred){}
     override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,

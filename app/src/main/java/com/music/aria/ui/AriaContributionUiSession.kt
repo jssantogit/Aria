@@ -330,9 +330,7 @@ internal class AriaContributionUiSession(
         val firstMixedPage=kinds==CatalogSearchKind.entries.toSet() && _search.value.visibleLimit==20 && page.isEmpty()
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){
-                if(provisional)source.initialArtist(query,raw)
-                else source.verifyWindow(query,raw,page,firstMixedPage){partial->
+            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verifyWindow(query,raw,page,firstMixedPage){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
