@@ -160,3 +160,25 @@ internal class AriaNativeDetailReader(
         }
     }
 }
+
+/** Never reinterpret a title, recording ID or foreign storefront as an entity. */
+internal fun linkedCatalogEntity(id:String?,type:BrowseType,recording:String?):String?{
+    if(id.isNullOrBlank() || type !in setOf(BrowseType.ARTIST,BrowseType.ALBUM))return null
+    val artist=type==BrowseType.ARTIST
+    val kind=if(artist)"artist" else "album"
+    val native=AriaNativeDetailRoute.parse(id)
+    val scope=when{
+        native!=null && native.kind==type -> if(native.provider==BuiltInProviderKeys.SPOTIFY)
+            "spotify:track:" else "youtube_music:${native.market}:song:"
+        id.startsWith("apple_music_web:") && AppleMusicWebNativeRoute.parse(id)?.kind?.name==kind.uppercase() ->
+            id.substringBefore(":$kind:")+":song:"
+        id.matches(Regex("itunes:[a-z]{2}:$kind:[1-9][0-9]{0,11}")) ->
+            id.substringBefore(":$kind:")+":track:"
+        (if(artist)id.startsWith("catalog:ARTIST:") else
+            id.startsWith("catalog:RELEASE:")||id.startsWith("catalog:RELEASE_GROUP:")) &&
+            id.count{it==':'}==2 &&
+            com.music.aria.ui.screens.isVerifiedCatalogRecordingId(id.substringAfterLast(':'))->"catalog:RECORDING:"
+        else->return null
+    }
+    return id.takeIf{recording.isNullOrBlank() || recording.startsWith(scope)}
+}

@@ -508,6 +508,17 @@ internal class AriaContributionUiSession(
         reader=null;kinds=emptySet();laneTurn=0;_search.value=SearchView()
         purgeDetails()
     }
+    fun openLinked(card:ShelfItem,type:BrowseType):Boolean{
+        val route=AriaNativeDetailRoute.parse(card.browseId)?:return false
+        if(route.kind!=type || type !in setOf(BrowseType.ALBUM,BrowseType.ARTIST) ||
+            card.videoId!=null || card.title.isBlank())return false
+        val g=gate()?:return false
+        val lease=ProviderReadLease.acquire(g,listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to route.provider))?:return false
+        closeAllDetails()
+        owner=g
+        begin(card,lease,"linked"){it==card && lease.isCurrent() && gate()===g}
+        return _detail.value?.key==route.key
+    }
     fun openEditorial(card:ShelfItem,surface:String,accept:(ShelfItem)->Boolean){
         if(surface!="home"&&!surface.startsWith("genre:"))return
         val g=gate()?:return
@@ -729,15 +740,28 @@ internal class AriaContributionUiSession(
             stack[stack.lastIndex]=frame.copy(view=view);purgeDetails()
         }
     }
+    fun albumCredit(snapshot:AriaNativeDetailSnapshot):ShelfItem?{
+        val parent=stack.lastOrNull{it.view.snapshot===snapshot}?:return null
+        if(parent.reader?.visible()!==snapshot || !parent.lease.isCurrent() ||
+            snapshot.route.kind!=BrowseType.ALBUM || parent.proofCurrent?.invoke()!=true)return null
+        val album=exactItem(snapshot.route.key)?:return null
+        val id=album.artistNativeId?.takeIf{it.isNotBlank()}?:return null
+        val credit=album.subtitle?.trim()?.takeIf{it.isNotEmpty()}?:return null
+        val artist=album.copy(identity=album.identity.copy(kind=CatalogSearchKind.ARTIST,nativeId=id))
+        val key=sourceKey(artist)?:return null
+        val route=AriaNativeDetailRoute.parse(key)?:return null
+        if(route.provider!=snapshot.route.provider || route.market!=snapshot.route.market)return null
+        return ShelfItem(credit,"",null,null,key)
+    }
     fun openRelated(card:ShelfItem){
         val parent=stack.lastOrNull()?:return
         val snap=parent.view.snapshot?:return
         if(parent.reader?.visible()!==snap||!parent.lease.isCurrent()||card.videoId!=null||
-            snap.page.sections.none{card in it.items}||stack.size>=32)return
+            (snap.page.sections.none{card in it.items} && albumCredit(snap)!=card)||stack.size>=32)return
         val route=AriaNativeDetailRoute.parse(card.browseId)?:return
         if(route.provider!=snap.route.provider||route.market!=snap.route.market)return
         val lease=ProviderReadLease.acquire(gate(),listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to route.provider))?:return
-        begin(card,lease,parent.view.origin){candidate->parent.lease.isCurrent()&&parent.reader?.visible()===snap&&candidate in snap.page.sections.flatMap{it.items}}
+        begin(card,lease,parent.view.origin){candidate->parent.lease.isCurrent()&&parent.reader?.visible()===snap&&(candidate in snap.page.sections.flatMap{it.items} || albumCredit(snap)==candidate)}
     }
     fun nextDetail(slot:String){
         val frame=stack.lastOrNull()?:return

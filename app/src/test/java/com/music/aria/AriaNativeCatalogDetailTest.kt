@@ -92,4 +92,21 @@ class AriaNativeCatalogDetailTest {
         val old=com.music.aria.ui.screens.NativeMetadataTrack("youtube_music:br:song:a1","Track",null,null,null,sourcePosition="2")
         assertNull(appendAriaNativeDetail(before,cursor,AriaNativeDetailChunk(route,listOf(old),rawPositions=3)))
     }
+
+    @Test fun playerEntityLinksRequireExactKindSourceAndMarket(){
+        val artist="apple_music_web:br:artist:123"
+        val album="apple_music_web:br:album:456"
+        val track="apple_music_web:br:song:789"
+        assertEquals(artist,linkedCatalogEntity(artist,BrowseType.ARTIST,track))
+        assertEquals(album,linkedCatalogEntity(album,BrowseType.ALBUM,track))
+        assertNull(linkedCatalogEntity(artist,BrowseType.ALBUM,track))
+        assertNull(linkedCatalogEntity(album,BrowseType.ALBUM,"apple_music_web:us:song:789"))
+        assertNull(linkedCatalogEntity(album,BrowseType.ALBUM,"itunes:br:track:789"))
+        assertNull(linkedCatalogEntity("Artist name",BrowseType.ARTIST,null))
+        val spotify="spotify:artist:"+"a".repeat(22)
+        assertEquals(spotify,linkedCatalogEntity(spotify,BrowseType.ARTIST,"spotify:track:"+"b".repeat(22)))
+        val ytm="youtube_music:br:album:MPREb_proof"
+        assertEquals(ytm,linkedCatalogEntity(ytm,BrowseType.ALBUM,null))
+        assertNull(linkedCatalogEntity(ytm,BrowseType.ARTIST,null))
+    }
 }

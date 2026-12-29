@@ -49,9 +49,13 @@ import com.music.aria.ui.components.MessageState
             if(raw.tracks.size<trackLimit)session.nextDetail("tracks")
         })
     val page=raw.page.copy(sections=raw.page.sections.map{it.copy(items=it.items.take(limit(it.title)))})
+    val credit=session.albumCredit(raw)
     DetailScreen(page=page,currentSong=null,isPlaying=false,listState=listState,
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
-        onSectionItemClick={card->onActiveShelfChange(null);session.openRelated(card)},onArtistClick={_,_->},onAddSuggested={},
+        onSectionItemClick={card->onActiveShelfChange(null);session.openRelated(card)},onArtistClick={id,_->
+            if(credit!=null&&id==credit.browseId){onActiveShelfChange(null);session.openRelated(credit)}
+        },onAddSuggested={},
+        sourceAlbumArtistBrowseId=credit?.browseId,sourceAlbumArtistDisplayName=credit?.title,
         contentPadding=padding,activeShelf=activeShelf,onActiveShelfChange=onActiveShelfChange,
         metadataTracks=raw.visibleTracks(trackLimit),sourceArtistTracksRanked=page.type==BrowseType.ARTIST,
         artistShelfCanContinue=::canMore,

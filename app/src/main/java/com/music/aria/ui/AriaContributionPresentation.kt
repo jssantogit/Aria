@@ -75,6 +75,6 @@ internal data class AriaContributionPresentation(
     val artistProof=if(matching&&filter in setOf(SearchFilter.ALL,SearchFilter.PLAYLISTS)&&!state.loading)
         ariaOwnArtistIntent(query)?.let(session::exactVerifiedArtist) else null
     return AriaContributionPresentation(supplement,detail?.takeIf{d->
-        if(d.origin==null)active&&committed else !active&&d.origin==editorialSurface
+        if(d.origin=="linked")true else if(d.origin==null)active&&committed else !active&&d.origin==editorialSurface
     },artistProof)
 }

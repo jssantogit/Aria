@@ -8933,6 +8933,38 @@ data class MusicBrainzGenreDiscoverySession(
         }
     }
 
+    /** Direct links do not submit queries or require a current search result. */
+    internal fun openLinkedEntity(id:String,title:String,credit:String,art:String?,type:BrowseType):Boolean{
+        if(id.isBlank() || title.isBlank() || type !in setOf(BrowseType.ARTIST,BrowseType.ALBUM))return false
+        val card=ShelfItem(title,credit,art,null,id)
+        val artist=type==BrowseType.ARTIST
+        when {
+            id.startsWith("apple_music_web:")->{
+                if(linkedCatalogEntity(id,type,null)==null || !openAppleMusicWebDetail(card))return false
+            }
+            id.startsWith("itunes:")->{
+                val route=AppleCatalogBrowseRoute.parse(id)?:return false
+                if(route.kind!=(if(artist)ItunesCatalogItemType.ARTIST else ItunesCatalogItemType.ALBUM))return false
+                if(_searchSource.value!=SearchSource.CANONICAL)
+                    switchSearchSource(SearchSource.CANONICAL,rerunCurrentQuery=false)
+                openAppleEditorialEntry(AppleEditorialSearchRow(
+                    browseId=id,title=title,artistName=if(artist)title else credit,artworkUri=art,releaseDate=null,
+                    kind=if(artist)AppleEditorialSearchKind.ARTIST else AppleEditorialSearchKind.ALBUM))
+                if((if(artist)_appleArtistNavigation.value else _appleAlbumNavigation.value)?.browseId!=id)return false
+                _detailStack.value=emptyList()
+            }
+            id.startsWith("youtube_music:") || id.startsWith("spotify:artist:") || id.startsWith("spotify:album:")->
+                return ariaContributionUi.openLinked(card,type)
+            else->{
+                if(id.startsWith("catalog:") && linkedCatalogEntity(id,type,null)==null)return false
+                openDetail(id,title,credit,art,type)
+                if(id.startsWith("catalog:") && _detailStack.value.lastOrNull()?.browseId!=id)return false
+            }
+        }
+        ariaContributionUi.closeAllDetails()
+        return true
+    }
+
     fun openDetail(
         browseId: String,
         title: String,

@@ -1767,9 +1767,9 @@ private fun ReleaseHeader(
             null
         }
     }
-    val creditArtistId = artist?.let { song ->
+    val creditArtistId = sourceAlbumArtistBrowseId ?: albumArtistRoute ?: artist?.let { song ->
         detailAlbumArtistBrowseId(page.browseId, song.artistId, song.artist)
-    } ?: albumArtistRoute ?: sourceAlbumArtistBrowseId
+    }
     val creditName = (if (sourceAlbumArtistBrowseId != null)
         sourceAlbumArtistDisplayName?.takeIf(String::isNotBlank) else null)
         ?: artist?.artist?.takeIf(String::isNotBlank) ?: credit

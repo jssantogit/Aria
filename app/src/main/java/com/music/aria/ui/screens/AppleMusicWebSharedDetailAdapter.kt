@@ -218,7 +218,8 @@ internal fun appleMusicWebAsSharedDetail(
             // required before offering album → artist navigation.
             val credit = identity.artistName.orEmpty()
             val artist = artists.singleOrNull()?.takeIf {
-                credit.isNotBlank() && it.title.equals(credit,ignoreCase=true)
+                credit.isNotBlank() && it.title.trim().equals(credit.trim(),ignoreCase=true) &&
+                (identity.artistId==null || identity.artistId==it.id)
             }
             val evidence = supplemental?.takeIf { artist != null && it.artistBrowseId == artist.scopedId }
             val related = evidence?.byView.orEmpty().filterKeys {
@@ -255,8 +256,10 @@ internal fun appleMusicWebAsSharedDetail(
                         artist=identity.artistName,album=identity.title,
                         surface=com.music.aria.data.canvas.CanvasSurface.ALBUM)
                 },
-                albumArtistBrowseId=artist?.scopedId,
-                albumArtistDisplayName=artist?.title,
+                albumArtistBrowseId=artist?.scopedId ?: identity.artistId
+                    ?.takeIf { record.artists.isEmpty() && credit.isNotBlank() }
+                    ?.let { AppleMusicWebNativeRoute.parse("apple_music_web:$market:artist:$it")?.browseId },
+                albumArtistDisplayName=artist?.title ?: credit.takeIf { record.artists.isEmpty() && identity.artistId!=null },
                 notice=notices.joinToString(" ").takeIf { it.isNotBlank() },
                 sourceStoreUrl=appleMusicWebVerifiedStoreUrl(identity),
             )

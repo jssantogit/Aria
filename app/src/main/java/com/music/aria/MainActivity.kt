@@ -2460,43 +2460,6 @@ private fun AriaApp(
         if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
     }
 
-    /**
-     * Opens an artist or release page given its browse id — or, failing that,
-     * its name.
-     *
-     * Replay's charts are the reason this exists. An artist there is counted by
-     * *name*, because a name is the only thing every track carries: a browse id
-     * rides along only when the row that queued the track happened to have one,
-     * which for a home-feed card or an AutoPlay suggestion it does not. So half
-     * the rows on a chart would have nothing to open, and a row that does
-     * nothing when tapped is worse than a row that isn't tappable — it reads as
-     * the app having failed rather than as the app not offering.
-     *
-     * Searching for the name is what the user would do next anyway, and it is
-     * what the app already does to find a video's catalogue release (see
-     * the old provider-specific audio conversion). A search that finds nothing says so,
-     * which is at least an answer.
-     */
-    fun openByName(
-        browseId: String?,
-        name: String,
-        subtitle: String?,
-        type: BrowseType,
-        artwork: String? = null,
-    ) {
-        if (browseId != null) {
-            val credit = subtitle ?: context.getString(
-                if (type == BrowseType.ARTIST) R.string.artist else R.string.album,
-            )
-            viewModel.openDetail(browseId, name, credit, artwork, type)
-            return
-        }
-        // Unknown legacy browse identity is metadata, not authority to
-        // re-discover a YouTube page. Offer canonical catalog search instead.
-        selectedTab = TAB_SEARCH
-        viewModel.setSearchSource(SearchSource.CANONICAL)
-        viewModel.searchFor(listOfNotNull(name, subtitle).joinToString(" "))
-    }
 
     /**
      * A whole album, playlist or library list onto the queue in one go.
@@ -3092,6 +3055,7 @@ private fun AriaApp(
     LaunchedEffect(selectedTab) {
         // Switching away from a source-owned overlay closes the old album.
         // Otherwise the next Search tab could reopen an unrelated product.
+        if(viewModel.ariaContributionUi.detail.value?.origin=="linked")viewModel.ariaContributionUi.closeAllDetails()
         val origin = appleShelfReturnTab
         if (selectedTab != (origin ?: TAB_SEARCH)) viewModel.appleMusicWebDetailNavigation.clear()
         if (origin != null && selectedTab != origin) {
@@ -3795,7 +3759,8 @@ private fun AriaApp(
     // stuck without album/artist rows even after the ids come in. Keep it in
     // sync while it's showing this track.
     LaunchedEffect(playerSong) {
-        if (playerSong != null && songActions?.videoId == playerSong.videoId) {
+        if (menuFromPlayer && playerSong != null && songActions?.videoId == playerSong.videoId &&
+            songActions?.queueEntryId == playerSong.queueEntryId) {
             songActions = playerSong
         }
     }
@@ -3834,6 +3799,54 @@ private fun AriaApp(
             com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
     }
 
+    fun openLinkedPage(id:String?,title:String,subtitle:String?,type:BrowseType,art:String?=null){
+        if(id.isNullOrBlank() || !viewModel.openLinkedEntity(id,title,subtitle.orEmpty(),art,type)){
+            showQueueNotice(if(type==BrowseType.ARTIST)"Artista indisponível nesta fonte" else "Álbum indisponível nesta fonte")
+            return
+        }
+        if(id.startsWith("apple_music_web:")||id.startsWith("itunes:"))appleShelfReturnTab=selectedTab
+        songActions=null
+        detailActiveShelf=null
+        openedPublicPlaylist=null
+        communityMetadataRecording=null
+        authorialOpened=null
+        showSettings=false
+        settingsSubScreen=null
+        showReplay=false
+        dismissPlayer()
+    }
+
+    var artistTapResolving by remember { mutableStateOf(false) }
+    fun openTrackArtist(song:Song,id:String?,name:String,isCurrent:()->Boolean){
+        if(artistTapResolving || !isCurrent())return
+        artistTapResolving=true
+        playerSheetScope.launch {
+            try {
+                val source=song.catalogRecordingSourceId
+                val direct=com.music.aria.ui.linkedCatalogEntity(id,BrowseType.ARTIST,source)
+                val owned=if(source==null && (song.localUri!=null || direct==null))
+                    com.music.aria.ui.components.verifiedPlayerSourceOwnedArtist(context,song) else null
+                val resolved=direct ?: source?.let{viewModel.resolveCatalogPlaybackArtist(it,name)}
+                if(!isCurrent())return@launch
+                if(resolved!=null && owned==null){
+                    openLinkedPage(resolved,name,null,BrowseType.ARTIST)
+                    return@launch
+                }
+                when(val target=com.music.aria.ui.components.planPlayerArtistTapRoute(
+                    song=song,clickedId=id.orEmpty(),clickedName=name,sourceOwned=owned,catalogArtistRoute=resolved,
+                )){
+                    is com.music.aria.ui.components.PlayerArtistTapRoute.SourceOwned ->
+                        openVerifiedPlayerArtistInLibrary(target.artist)
+                    is com.music.aria.ui.components.PlayerArtistTapRoute.Catalog ->
+                        openLinkedPage(target.browseId,target.artistName,null,BrowseType.ARTIST)
+                    null->showQueueNotice("Artista não identificado nesta fonte")
+                }
+            }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            catch(_:Exception){if(isCurrent())showQueueNotice("Não foi possível abrir o artista desta fonte")}
+            finally{artistTapResolving=false}
+        }
+    }
+
     // Both player album entry points resolve against queue provenance before
     // navigating. No local/public fallback may cross that source boundary.
     var playerAlbumResolving by remember { mutableStateOf(false) }
@@ -3842,6 +3855,13 @@ private fun AriaApp(
         playerAlbumResolving = true
         scope.launch {
             try {
+                val direct=com.music.aria.ui.linkedCatalogEntity(
+                    targetSong.albumId,BrowseType.ALBUM,targetSong.catalogRecordingSourceId)
+                if(direct!=null && (targetSong.catalogRecordingSourceId!=null || targetSong.localUri==null)){
+                    if(isCurrent())openLinkedPage(direct,targetSong.albumName.orEmpty().ifBlank{context.getString(R.string.album)},
+                        targetSong.artist,BrowseType.ALBUM,targetSong.thumbnailUrl)
+                    return@launch
+                }
                 val target = com.music.aria.ui.components.resolvePlayerAlbumDestination(
                     song = targetSong,
                     resolveLibrary = { com.music.aria.ui.components.verifiedPlayerSourceOwnedAlbum(context, it) },
@@ -3878,32 +3898,7 @@ private fun AriaApp(
                         val album = target.album
                         val title = album.title.ifBlank { context.getString(R.string.album) }
                         val artist = album.artist.ifBlank { targetSong.artist }
-                        songActions = null
-                        dismissPlayer()
-                        showReplay = false
-                        settingsSubScreen = null
-                        when {
-                            album.route.startsWith("apple_music_web:") -> {
-                                if (viewModel.openAppleMusicWebDetail(ShelfItem(
-                                    title, artist, null, null, album.route,
-                                ))) appleShelfReturnTab = selectedTab
-                                else showQueueNotice("Álbum indisponível neste catálogo")
-                            }
-                            album.route.startsWith("itunes:") -> {
-                                viewModel.setSearchSource(SearchSource.CANONICAL)
-                                viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
-                                    browseId = album.route, title = title, artistName = artist,
-                                    artworkUri = null, releaseDate = null,
-                                    kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ALBUM,
-                                ))
-                                appleShelfReturnTab = selectedTab
-                            }
-                            else -> openVerifiedCanonicalPlayerAlbum(
-                                album.route, title, artist, context.getString(R.string.album),
-                            ) { id, name, credit, type ->
-                                viewModel.openDetail(id, name, credit, null, type)
-                            }
-                        }
+                        openLinkedPage(album.route,title,artist,BrowseType.ALBUM)
                     }
                     null -> showQueueNotice("Não foi possível identificar o álbum nesta fonte")
                 }
@@ -3963,9 +3958,6 @@ private fun AriaApp(
             } catch (_: Exception) {
                 null
             }
-        }
-        var artistTapResolving by remember(displayedSong.queueEntryId, displayedSong.videoId) {
-            mutableStateOf(false)
         }
         var localRatingDialogOpen by remember(displayedSong.videoId) { mutableStateOf(false) }
         var playerRatingAnchor by remember(displayedSong.videoId) {
@@ -4124,68 +4116,12 @@ private fun AriaApp(
             // MediaStore -> local Library, OpenSubsonic -> that server's
             // Library, or an explicitly linked Apple/MusicBrainz artist ID.
             // A tag contains an artist *name*, not a globally verified person.
-            onOpenArtist = artistTap@{ id, name ->
-                if (artistTapResolving) return@artistTap
-                artistTapResolving = true
-                playerSheetScope.launch {
-                    try {
-                        val evidence = com.music.aria.ui.components
-                            .verifiedPlayerSourceOwnedArtist(context, displayedSong)
-                        val catalogArtistRoute = displayedSong.catalogRecordingSourceId?.let {
-                            viewModel.resolveCatalogPlaybackArtist(it, name)
-                        }
-                        // A slow provider/Room read must not navigate away from
-                        // a different track that played while this tap awaited.
-                        if (!currentPlayerSheetVisible ||
-                            currentPlayerArtistTapKey !=
-                                (displayedSong.queueEntryId to displayedSong.videoId)
-                        ) return@launch
-                        when (val target = com.music.aria.ui.components.planPlayerArtistTapRoute(
-                            song = displayedSong,
-                            clickedId = id,
-                            clickedName = name,
-                            sourceOwned = evidence,
-                            catalogArtistRoute = catalogArtistRoute,
-                        )) {
-                            is com.music.aria.ui.components.PlayerArtistTapRoute.SourceOwned -> {
-                                openVerifiedPlayerArtistInLibrary(target.artist)
-                            }
-                            is com.music.aria.ui.components.PlayerArtistTapRoute.Catalog -> {
-                                dismissPlayer()
-                                showReplay = false
-                                settingsSubScreen = null
-                                when {
-                                    target.browseId.startsWith("apple_music_web:") -> {
-                                        if (viewModel.openAppleMusicWebDetail(ShelfItem(
-                                            title = target.artistName, subtitle = "", thumbnailUrl = null,
-                                            videoId = null, browseId = target.browseId,
-                                        ))) appleShelfReturnTab = selectedTab
-                                    }
-                                    target.browseId.startsWith("itunes:") -> {
-                                        viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
-                                            browseId = target.browseId, title = target.artistName,
-                                            artistName = target.artistName, artworkUri = null, releaseDate = null,
-                                            kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ARTIST,
-                                        ))
-                                        appleShelfReturnTab = selectedTab
-                                    }
-                                    else -> viewModel.openDetail(
-                                        target.browseId, target.artistName, context.getString(R.string.artist),
-                                        null, BrowseType.ARTIST,
-                                    )
-                                }
-                            }
-                            null -> showQueueNotice("Artista não identificado nesta fonte")
-                        }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        showQueueNotice("Não foi possível abrir o artista desta fonte")
-                    } finally {
-                        artistTapResolving = false
+                onOpenArtist = { id, name ->
+                    openTrackArtist(displayedSong,id,name){
+                        currentPlayerSheetVisible && currentPlayerArtistTapKey ==
+                            (displayedSong.queueEntryId to displayedSong.videoId)
                     }
-                }
-            },
+                },
             onOpenPlaybackSource = openSource@{
                 val sourceType = displayedSong.playbackSourceType ?: PlaybackSourceType.QUEUE
                 val sourceTitle = displayedSong.playbackSource
@@ -5035,11 +4971,11 @@ private fun AriaApp(
                             },
                             onOpenArtist = { id, name ->
                                 showReplay = false
-                                openByName(id, name, null, BrowseType.ARTIST)
+                                openLinkedPage(id, name, null, BrowseType.ARTIST)
                             },
                             onOpenAlbum = { id, title, artist, art ->
                                 showReplay = false
-                                openByName(id, title, artist, BrowseType.ALBUM, art)
+                                openLinkedPage(id, title, artist, BrowseType.ALBUM, art)
                             },
                             onShare = {
                                 replaySharePage = null
@@ -5609,7 +5545,7 @@ private fun AriaApp(
                             searching = detailSearching && page.browseId == detail?.browseId,
                             onSearchingChange = { detailSearching = it },
                             onArtistClick = { id, name ->
-                                viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
+                                openLinkedPage(id,name,null,BrowseType.ARTIST)
                             },
                             onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
                             // Saving is an account action, so it isn't offered to a
@@ -6837,12 +6773,12 @@ private fun AriaApp(
                                     onOpenArtist = { id, name ->
                                         settingsSubScreen = null
                                         showReplay = false
-                                        openByName(id, name, null, BrowseType.ARTIST)
+                                        openLinkedPage(id, name, null, BrowseType.ARTIST)
                                     },
                                     onOpenAlbum = { id, title, artist, art ->
                                         settingsSubScreen = null
                                         showReplay = false
-                                        openByName(id, title, artist, BrowseType.ALBUM, art)
+                                        openLinkedPage(id, title, artist, BrowseType.ALBUM, art)
                                     },
                                     onShare = {
                                         replaySharePage = null
@@ -8003,10 +7939,11 @@ private fun AriaApp(
                 // The track's cover stands in for an album's, but never for an
                 // artist's picture — that page loads its own.
                 val openPage: (String, String, String, BrowseType) -> Unit = { id, title, sub, type ->
-                    songActions = null
-                    dismissPlayer()
-                    val art = song.thumbnailUrl.takeUnless { type == BrowseType.ARTIST }
-                    viewModel.openDetail(id, title, sub, art, type)
+                    openLinkedPage(id,title,sub,type,song.thumbnailUrl.takeUnless{type==BrowseType.ARTIST})
+                }
+                val menuCurrent:()->Boolean={
+                    songActions?.let{it.queueEntryId==song.queueEntryId && it.videoId==song.videoId &&
+                        it.catalogRecordingSourceId==song.catalogRecordingSourceId}==true
                 }
                 // "Remove from this playlist" is only a sentence on a playlist
                 // page the account can actually edit, and only for a row that
@@ -8023,38 +7960,15 @@ private fun AriaApp(
                     } else null,
                     signedIn = signedIn,
                     appleQueuePlayerMenu = fromAppleQueue,
-                    // A proven provider-owned/Apple artist opens directly.
-                    // If the recording lacks a verified artist identity, the
-                    // menu still offers a clearly labelled search in the
-                    // appropriate local/catalog source, never a fake route.
-                    onFindArtist = song.artist.takeIf { name ->
-                        com.music.aria.ui.components.shouldOfferFallbackArtistSearch(
-                            song.localUri, name,
-                        )
-                    }?.let { name ->
-                        {
-                            songActions = null
-                            dismissPlayer()
-                            selectedTab = TAB_SEARCH
-                            viewModel.setSearchSource(
-                                if (song.localUri != null) SearchSource.LIBRARY else SearchSource.CANONICAL,
-                            )
-                            viewModel.searchFor(name)
-                        }
-                    },
-                    onOpenAppleArtist = com.music.aria.ui.components.verifiedAppleArtistBrowseRoute(
-                        song.artistId,
-                    )?.let { route ->
-                        { openPage(route, song.artist, context.getString(R.string.artist), BrowseType.ARTIST) }
-                    },
+                    onOpenAppleArtist = if(song.artist.isNotBlank() && (fromPlayer ||
+                        song.catalogRecordingSourceId!=null ||
+                        com.music.aria.ui.linkedCatalogEntity(song.artistId,BrowseType.ARTIST,null)!=null)) ({
+                        openTrackArtist(song,song.artistId,song.artist,menuCurrent)
+                    }) else null,
                     verifiedAlbumTitle = verifiedMenuAlbum,
-                    onOpenPlayerAlbum = if (fromPlayer) ({
-                        openPlayerAlbum(song) {
-                            songActions?.let { live ->
-                                live.queueEntryId == song.queueEntryId && live.videoId == song.videoId &&
-                                    live.catalogRecordingSourceId == song.catalogRecordingSourceId
-                            } == true
-                        }
+                    onOpenPlayerAlbum = if (fromPlayer || song.catalogRecordingSourceId!=null ||
+                        (song.localUri==null && com.music.aria.ui.linkedCatalogEntity(song.albumId,BrowseType.ALBUM,null)!=null)) ({
+                        openPlayerAlbum(song,menuCurrent)
                     }) else null,
                     verifiedCanonicalAlbumRoute = verifiedAlbumRoute,
                     onOpenSourceOwnedAlbum = sourceOwnedAlbum?.let { album ->
@@ -8089,29 +8003,12 @@ private fun AriaApp(
                                 com.music.aria.data.listening.CanonicalSmartFilterContext.ALBUMS
                         }
                     },
-                    onOpenSourceOwnedArtist = sourceOwnedArtist?.let { artist ->
+                    onOpenSourceOwnedArtist = sourceOwnedArtist?.takeIf{song.catalogRecordingSourceId==null}?.let { artist ->
                         { openVerifiedPlayerArtistInLibrary(artist) }
                     },
                     onOpenCanonicalAlbum = { route ->
-                        // A verified album need not be visible in the current
-                        // MusicBrainz search/discovery shelf. The old
-                        // openCanonicalNativeShelfItem() returned false in
-                        // that case, making "Abrir álbum" silently do nothing.
-                        openVerifiedCanonicalPlayerAlbum(
-                            route = route,
-                            albumName = verifiedMenuAlbum ?: song.albumName,
-                            artist = song.artist,
-                            fallbackAlbumTitle = context.getString(R.string.album),
-                        ) { id, title, artist, type ->
-                            songActions = null
-                            dismissPlayer()
-                            viewModel.openDetail(
-                                browseId = id,
-                                title = title,
-                                subtitle = artist,
-                                type = type,
-                            )
-                        }
+                        openLinkedPage(route,verifiedMenuAlbum ?: song.albumName ?: context.getString(R.string.album),
+                            song.artist,BrowseType.ALBUM,song.thumbnailUrl)
                     },
                     // The player-wide star now owns rating edits.
                     // Other track-list menus retain the existing first-rating entry.

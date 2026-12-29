@@ -293,4 +293,12 @@ class AppleMusicWebSharedDetailAdapterTest {
         assertEquals("Editorial introduction\n\nGravadora: Label",detail.page.description)
         assertTrue((detail.page.songs as UiState.Success).data.isEmpty())
     }
+
+    @Test fun albumArtistUsesExplicitSourceIdWhenRelationshipExpansionIsMissing(){
+        val linked=album.copy(artistId=artist.id)
+        fun detail(credits:List<AppleMusicWebItem>)=appleMusicWebAsSharedDetail(album.scopedId,
+            AppleMusicWebNativeDetail.Album(AppleMusicWebAlbum(linked,listOf(song),credits,false)))!!
+        assertEquals(artist.scopedId,detail(emptyList()).albumArtistBrowseId)
+        assertNull(detail(listOf(artist.copy(id="99"))).albumArtistBrowseId)
+    }
 }
