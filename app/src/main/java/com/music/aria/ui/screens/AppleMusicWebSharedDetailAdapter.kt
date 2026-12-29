@@ -73,6 +73,14 @@ internal fun amsDetailCanOpenTrackAlbum(parent: String?,track: NativeMetadataTra
         com.music.aria.ui.amsSongStorefront(track.key) == route.storefront
 }
 
+// Only album membership has a physical sequence. Keep provider order when
+// any position is missing or ambiguous, including across partial responses.
+private fun albumTrackOrder(rows: List<NativeMetadataTrack>): List<NativeMetadataTrack> {
+    if (rows.size < 2 || rows.any { it.discNumber == null || it.trackNumber == null }) return rows
+    if (rows.distinctBy { it.discNumber to it.trackNumber }.size != rows.size) return rows
+    return rows.sortedWith(compareBy<NativeMetadataTrack> { it.discNumber }.thenBy { it.trackNumber })
+}
+
 private fun tracks(
     items: List<AppleMusicWebItem>,
     market: String,
@@ -228,7 +236,7 @@ internal fun appleMusicWebAsSharedDetail(
                 "Alguns lançamentos relacionados podem estar incompletos."
                     .takeIf { evidence?.incomplete == true },
             )
-            val metadataTracks = tracks(record.tracks,market).map { it.copy(albumTitle = identity.title) }
+            val metadataTracks = albumTrackOrder(tracks(record.tracks,market)).map { it.copy(albumTitle = identity.title) }
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             AppleSharedDetail(

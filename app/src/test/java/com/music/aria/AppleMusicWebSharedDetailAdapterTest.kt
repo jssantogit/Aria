@@ -17,6 +17,33 @@ class AppleMusicWebSharedDetailAdapterTest {
         artistName="Artist",releaseDate="2025-01-02",storeUrl="https://music.apple.com/br/album/album/20")
     private val song = AppleMusicWebItem("30",AppleMusicWebKind.SONG,"br","Song",
         artistName="Artist",trackNumber=1,discNumber=2,durationMillis=123456)
+    @Test fun albumOrdersDiscsNumericallyAndPreservesGuestCreditsAndDistinctVersions() {
+        val first = song.copy(id="41",discNumber=1,trackNumber=1,artistName="Artist & Guest")
+        val late = first.copy(id="42",trackNumber=10)
+        val second = first.copy(id="43",trackNumber=2)
+        val source = AppleMusicWebNativeDetail.Album(AppleMusicWebAlbum(album,
+            listOf(song,late,first,second),listOf(artist),false))
+        val rows = appleMusicWebAsSharedDetail(album.scopedId,source)!!.metadataTracks
+        assertEquals(listOf(first,second,late,song).map { it.scopedId },rows.map { it.key })
+        assertEquals("Artist & Guest",rows.first().credit)
+        assertEquals("Artist",rows.last().credit)
+    }
+
+    @Test fun ambiguousAlbumPositionsAndPlaylistSequencesKeepSourceOrder() {
+        val first = song.copy(id="41",discNumber=1)
+        for (unknown in listOf(first.copy(id="42",discNumber=null),
+            first.copy(id="43",trackNumber=0),first.copy(id="44"))) {
+            val items = listOf(song,first,unknown)
+            val source = AppleMusicWebNativeDetail.Album(AppleMusicWebAlbum(album,items,listOf(artist),false))
+            assertEquals(items.map { it.scopedId },
+                appleMusicWebAsSharedDetail(album.scopedId,source)!!.metadataTracks.map { it.key })
+        }
+        val playlist = AppleMusicWebItem("pl.abc123",AppleMusicWebKind.PLAYLIST,"br","Mix")
+        val mix = AppleMusicWebNativeDetail.Playlist(AppleMusicWebPlaylist(playlist,listOf(song,first,song)))
+        assertEquals(listOf(song.scopedId,first.scopedId,song.scopedId),
+            appleMusicWebAsSharedDetail(playlist.scopedId,mix)!!.metadataTracks.map { it.key })
+    }
+
     @Test fun albumPreservesExactMetadataAndNeverCreatesPlayableSongs() {
         val video = song.copy(id="31",kind=AppleMusicWebKind.MUSIC_VIDEO)
         val foreign = song.copy(id="32",storefront="us")
