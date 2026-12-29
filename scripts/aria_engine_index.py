@@ -13,6 +13,11 @@ def roots(base):
     ref=folder/"catalog-root-v2.json"
     require(digest(ref)==PINS["reference"],"candidate pin")
     bank={"reference":(folder,json.loads(ref.read_bytes()),None)}
+    bank.update(signed_families(base,("catalog","lookup","entities")))
+    return bank
+
+def signed_families(base,families):
+    bank={}
     public,_=configure_key(base/"verify")
     env=base/"channel.json"
     env.write_bytes(base64.b64decode(api(f"repos/{REPO}/contents/{CHANNEL}?ref=main")["content"]))
@@ -20,13 +25,15 @@ def roots(base):
     require(payload["scope"]=="aria_static_channel_v2" and payload["schema"]==2,"signed channel")
     transport=RangeTransport(os.environ["GH_TOKEN"])
     transport.block=functools.lru_cache(maxsize=2048)(transport.block)
-    for family in ("catalog","lookup","entities"):
+    for family in families:
         pin=payload["families"][family]
         raw=asset_bytes(pin["root"]["id"],MAX_ROOT)
         verify_sig(raw,asset_bytes(pin["signature"]["id"],80),public)
         root=json.loads(raw)
         require(hashlib.sha256(raw).hexdigest()==pin["root_sha256"] and root["generation"]==payload["generation"]
                 and root["provenance"]["family"]==family,"signed family")
+        if family=="genre":
+            require(root["provenance"]["genre_routes"]==payload["genre_routes"],"genre route mismatch")
         PINS[family]=pin["root_sha256"]
         bank[family]=(None,root,transport.reader(pin["packs"]))
     return bank
