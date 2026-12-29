@@ -16,3 +16,6 @@ jobs:
           git ls-files app/src | grep -Ei '(Artwork|Fallback|Image|Cover|Thumbnail|VerifiedSearch|CatalogSearch|AriaReference).*kt$' || true
           git grep -nE 'fun verifiedReferenceSearchRows|class CatalogSearchItem|class .*ImageLoader|fun newImageLoader|fun .*Artwork|fun .*CoverImage|class .*Artwork|fun .*Thumbnail|fun .*AsyncImage|fun .*SearchRow' -- app/src/main/java | cut -c1-220 || true
           git grep -cE 'AsyncImage\(|SubcomposeAsyncImage\(|rememberAsyncImagePainter\(' -- app/src/main/java || true
+          git grep -nE 'AriaNativeArtworkResolver|verifiedSearch\.|VerifiedSearch|rememberAsyncImage|CatalogCoverCoil|fallbackArtwork|\.nativeArtwork|\.eligible\(target\)|nativeArtTarget\(|\.artworkUrl.*(row|item)|class .*Image|fun [a-zA-Z]*Cover\(' -- app/src/main/java | cut -c1-200 || true
+          git grep -nE 'AsyncImage|remember.*Painter|Cover|Image\(' -- 'app/src/main/java/*/*/*/ui/*Search*.kt' | cut -c1-195 || true
+          git ls-files app/src/main/java | grep -E '(Search|Image|Cover|Thumbnail|Art|Picture|Remote|Visual|Fallback).*kt$'
