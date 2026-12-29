@@ -36,6 +36,18 @@ class CanonicalCuratedHomeFeedTest {
         "00000000-0000-0000-0000-000000000002", CanonicalSearchKind.RECORDING,
         "Magnetic", "ILLIT", hasCatalogedAsset = true, fromOfflineCache = true,
     )
+    @Test fun homeReleasesStayStableWhenPlayableRecordingsAppear() {
+        fun home(vararg rows: CanonicalCatalogSearchRow) =
+            com.music.aria.ui.canonicalReleaseHomeShelves(
+                emptyList(), rows.toList(), "Lançamentos", "2026-10-25",
+            )
+        assertTrue(home(playable).isEmpty())
+        val recent = release.copy(releaseDate = "2026-10-02")
+        val before = home(recent)
+        assertEquals(listOf("Lançamentos"), before.map { it.title })
+        assertEquals(before, home(playable, recent))
+    }
+
     private fun feed(metadata: List<CanonicalCatalogSearchRow>, picks: List<Song> = emptyList(),
                      trending: List<String> = emptyList()) = canonicalCuratedHomeShelves(
         savedReleases = emptyList(), metadata = metadata,

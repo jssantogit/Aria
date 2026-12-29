@@ -375,10 +375,6 @@ import com.music.aria.ui.canonicalCommunityCardIsMetadataOnly
 import com.music.aria.ui.canonicalEditorialRowForCard
 import com.music.aria.ui.canonicalPublicPopularityCandidates
 import com.music.aria.ui.canonicalEditorialPlaybackSource
-import com.music.aria.ui.canonicalLocalPickCardId
-import com.music.aria.ui.canonicalRemotePickCardId
-import com.music.aria.ui.isPlayableLocalPick
-import com.music.aria.ui.isTrustedHomeServerAsset
 import com.music.aria.ui.canonicalBrowseCardId
 import com.music.aria.ui.screens.CanonicalSearchKind
 import com.music.aria.ui.screens.CanonicalSongMenuRating
@@ -738,10 +734,6 @@ private fun CanonicalHomeEditorialEffects(
  */
 private data class CanonicalCatalogRuntime(
     val discovery: UiState<List<CanonicalCatalogSearchRow>>,
-    val localPicks: List<Song>,
-    val remotePicks: List<CanonicalServerSearchRow>,
-    val trendingMbids: List<String>,
-    val trendingSongs: List<Song>,
     val editorialOrder: List<com.music.aria.data.providers.ProviderKey>,
     val worldwideReleases: List<CanonicalCatalogSearchRow>,
     val appleHome: UiState<List<com.music.aria.data.catalog.metadata.ItunesEditorialRelease>>,
@@ -758,10 +750,6 @@ private data class CanonicalCatalogRuntime(
 @Composable
 private fun collectCanonicalCatalogRuntime(viewModel: MainViewModel): CanonicalCatalogRuntime {
     val discovery by viewModel.canonicalDiscoveryCatalog.collectAsStateWithLifecycle()
-    val localPicks by viewModel.canonicalHomeLocalPicks.collectAsStateWithLifecycle()
-    val remotePicks by viewModel.canonicalHomeRemotePicks.collectAsStateWithLifecycle()
-    val trendingMbids by viewModel.canonicalTrendingRecordingMbids.collectAsStateWithLifecycle()
-    val trendingSongs by viewModel.canonicalTrendingLocalSongs.collectAsStateWithLifecycle()
     val editorialOrder by viewModel.catalogEditorialOrder.collectAsStateWithLifecycle()
     val worldwideReleases by viewModel.canonicalWorldwideReleases.collectAsStateWithLifecycle()
     val appleHome by viewModel.appleHomeReleases.collectAsStateWithLifecycle()
@@ -775,10 +763,6 @@ private fun collectCanonicalCatalogRuntime(viewModel: MainViewModel): CanonicalC
     val appleGenres by viewModel.appleGenreReleases.collectAsStateWithLifecycle()
     return CanonicalCatalogRuntime(
         discovery = discovery,
-        localPicks = localPicks,
-        remotePicks = remotePicks,
-        trendingMbids = trendingMbids,
-        trendingSongs = trendingSongs,
         editorialOrder = editorialOrder,
         worldwideReleases = worldwideReleases,
         appleHome = appleHome,
@@ -1184,10 +1168,6 @@ private fun AriaApp(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val nativeAppleSearch = com.music.aria.ui.collectNativeAppleSearchPresentation(viewModel,filter)
     val canonicalDiscoveryCatalog = catalogRuntime.discovery
-    val canonicalHomeLocalPicks = catalogRuntime.localPicks
-    val canonicalHomeRemotePicks = catalogRuntime.remotePicks
-    val canonicalTrendingMbids = catalogRuntime.trendingMbids
-    val canonicalTrendingLocalSongs = catalogRuntime.trendingSongs
     val catalogEditorialOrder = catalogRuntime.editorialOrder
     val canonicalWorldwideReleases = catalogRuntime.worldwideReleases
     val appleHomeReleases = catalogRuntime.appleHome
@@ -1528,17 +1508,15 @@ private fun AriaApp(
     // Apple genre discovery is native: no MusicBrainz seed is required.
 
 
-    // Rendering Now Playing and the mini-player must not rehash and sort hundreds
-    // of media URIs. Recompute the native Home shelves only when their input
-    // snapshot, date, or the user's locale actually changes.
-    val canonicalHomeShelves =
-        com.music.aria.ui.rememberCanonicalCuratedHomeShelves(
-            downloadedReleases, cachedCanonicalRows, canonicalWorldwideReleases,
-            canonicalHomeLocalPicks, canonicalHomeRemotePicks,
-            canonicalTrendingMbids, canonicalTrendingLocalSongs,
-            canonicalReleasesHeading, canonicalPicksHeading, canonicalTrendingHeading,
-            canonicalFeedDate,
+    val canonicalHomeShelves = remember(
+        downloadedReleases, cachedCanonicalRows, canonicalWorldwideReleases,
+        canonicalReleasesHeading, canonicalFeedDate,
+    ) {
+        com.music.aria.ui.canonicalReleaseHomeShelves(
+            downloadedReleases, cachedCanonicalRows + canonicalWorldwideReleases,
+            canonicalReleasesHeading, canonicalFeedDate,
         )
+    }
     // Compose-side editorial effects are isolated so the merged REA/IDM
     // activity does not overflow the 64-KiB JVM limit on a single method.
     CanonicalHomeEditorialEffects(
@@ -1564,7 +1542,6 @@ private fun AriaApp(
 
 
     // Explore reuses the native shelf UI, but not Home's entire curated feed.
-    // Keep Home's three editorial shelves untouched and make Explore release-first.
     // The current community week chart leads only when its exact Recording
     // MBIDs have catalog rows. Otherwise keep the existing all-time public
     // evidence rather than suggesting that a chart with no matches is empty.
@@ -3444,12 +3421,6 @@ private fun AriaApp(
             viewModel.currentWeeklyChartArtist(item, cachedCanonicalRows)?.let(viewModel::openCanonicalNativeDetail)
             return@click
         }
-        val selectedLocal = canonicalHomeLocalPicks.firstOrNull {
-            isPlayableLocalPick(it) && canonicalLocalPickCardId(it) == item.browseId
-        }
-        val selectedRemote = canonicalHomeRemotePicks.firstOrNull {
-            isTrustedHomeServerAsset(it) && canonicalRemotePickCardId(it) == item.browseId
-        }
         val isPublicCommunity = canonicalCommunityCardIsMetadataOnly(
             tabOrigin, shelfTitle, canonicalCommunityHeading, item.browseId,
             allowHome = true,
@@ -3480,24 +3451,7 @@ private fun AriaApp(
             },
             item.browseId,
         )
-        if (selectedLocal != null) {
-            playFrom(
-                listOf(selectedLocal), 0,
-                QueueSource(shelfTitle, tabOrigin),
-            )
-        } else if (selectedRemote != null) {
-            controller?.playCanonicalRemote(
-                request = CanonicalRemotePlaybackRequest(
-                    recordingId = selectedRemote.recordingId,
-                    mediaAssetId = selectedRemote.mediaAssetId,
-                    providerKey = selectedRemote.providerKey,
-                ),
-                metadata = CanonicalRemotePlaybackMetadata(
-                    title = selectedRemote.title,
-                    artistDisplay = selectedRemote.artistDisplay,
-                ),
-            )
-        } else if (cached?.kind == CanonicalSearchKind.RECORDING) {
+        if (cached?.kind == CanonicalSearchKind.RECORDING) {
             val tabAtTap = selectedTab
             val tagAtTap = activeGenrePagingTag
             val admitted = {

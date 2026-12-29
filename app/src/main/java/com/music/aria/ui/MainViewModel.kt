@@ -346,16 +346,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
     val canonicalDiscoveryCatalog: StateFlow<UiState<List<CanonicalCatalogSearchRow>>> =
         _canonicalDiscoveryCatalog.asStateFlow()
-    /** Only verified local file URIs; never any legacy YouTube video handles. */
-    private val _canonicalHomeLocalPicks = MutableStateFlow<List<Song>>(emptyList())
-    val canonicalHomeLocalPicks: StateFlow<List<Song>> = _canonicalHomeLocalPicks.asStateFlow()
-    /** Read-only, synced OpenSubsonic/Jellyfin media assets for the native Home shelf. */
-    private val _canonicalHomeRemotePicks =
-        MutableStateFlow<List<CanonicalServerSearchRow>>(emptyList())
-    val canonicalHomeRemotePicks: StateFlow<List<CanonicalServerSearchRow>> =
-        _canonicalHomeRemotePicks.asStateFlow()
-
-    /** Ranked by actual recent local listening starts, not public MusicBrainz popularity. */
     /** On-demand Apple most-played chart reads, with capability-scoped admission. */
     private val countryChartsController = CanonicalCountryChartController(viewModelScope)
     internal val appleCountryCharts = countryChartsController.snapshots
@@ -381,14 +371,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             appleMusicWebNativeCatalog::dailyChartTiles)
     }
 
-    private val _canonicalTrendingRecordingMbids = MutableStateFlow<List<String>>(emptyList())
-    val canonicalTrendingRecordingMbids: StateFlow<List<String>> =
-        _canonicalTrendingRecordingMbids.asStateFlow()
-
-    /** Local top plays from real Listening events joined to MediaStore URIs. */
-    private val _canonicalTrendingLocalSongs = MutableStateFlow<List<Song>>(emptyList())
-    val canonicalTrendingLocalSongs: StateFlow<List<Song>> =
-        _canonicalTrendingLocalSongs.asStateFlow()
     /** Public cumulative community counts, never local/personal play history. */
     private val _canonicalExplorePublicPopularity =
         MutableStateFlow<List<ListenBrainzPopularityEvidence>>(emptyList())
@@ -5705,151 +5687,14 @@ data class MusicBrainzGenreDiscoverySession(
                         .filter { it.kind == CanonicalSearchKind.RECORDING &&
                             it.hasCatalogedAsset },
                 )
-            // Keep the catalog in Loading until independent local + Server
-            // candidates have been read. Publishing an empty metadata cache
-            // first used to flash a false "no catalog" screen on YT opt-out,
-            // even when available server audio was about to populate Home.
-            // MediaStore is scanned off-main and independent of the MusicBrainz
-            // cache: a fresh YT-off installation must not render a blank Home
-            // just because no public MBID has been looked up yet.
-            // Run the independent Room server snapshot alongside MediaStore
-            // instead of serially holding back the first Home shelves.
-            val remoteDeferred = async(Dispatchers.IO) {
-                try {
-                    val eligibleRemote = configuredCanonicalPersonalProviderKeys(app)
-                        .filter { it.startsWith("opensubsonic:") || it.startsWith("jellyfin:") }
-                    CanonicalCatalogDatabase.get(app).catalogDao()
-                        .searchCanonicalRemoteServerAssets(
-                            "", limit = 400, providerKeys = eligibleRemote,
-                        )
-                        .filter {
-                            isCanonicalPersonalProviderCurrentlyAuthorized(app, it.providerKey)
-                        }
-                        .distinctBy { it.providerKey to it.mediaAssetId }
-                        .map { row ->
-                            CanonicalServerSearchRow(
-                                recordingId = row.recordingId,
-                                mediaAssetId = row.mediaAssetId,
-                                providerKey = row.providerKey,
-                                title = row.title,
-                                artistDisplay = row.artistDisplay,
-                                artworkUri = row.artworkUri,
-                            )
-                        }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-            val picks = try {
-                val local = if (LocalMediaRepository.hasStoragePermission(app)) {
-                    LocalMediaRepository.getLocalMusic(app)
-                } else emptyList()
-                val downloaded = Downloads.getDownloadedSongs(app)
-                (local + downloaded)
-                    .filter { com.music.aria.ui.isPlayableLocalPick(it) }
-                    .distinctBy { it.localUri }
-                    .take(500)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
-            if (canonicalDiscoveryCatalogEpoch.isCurrent(generation) && isCanonicalDiscoverySelected()) {
-                _canonicalHomeLocalPicks.value = picks
-            }
-
-            // A valid Server MediaAsset can populate "Escolha a dedo" even when
-            // MediaStore is empty and MusicBrainz has not been searched yet.
-            // This DAO projection omits stream URLs and provider-native IDs.
-            val remotePicks = remoteDeferred.await()
+            // Publish the verified cache without scanning personal media or ranking plays.
             if (canonicalDiscoveryCatalogEpoch.isCurrent(generation) &&
                 isCanonicalDiscoverySelected()
             ) {
-                _canonicalHomeRemotePicks.value = remotePicks
                 val verifiedCache = visibleCache()
                 _canonicalDiscoveryCatalog.value = verifiedCache
                 val count = (verifiedCache as? UiState.Success)?.data?.size ?: 0
-                recordCanonicalLoadTiming("home_initial_sections", startedNanos,
-                    count + picks.size + remotePicks.size)
-            }
-
-            val popularMbids = try {
-                val listening = ListeningEventDatabase.get(app).listeningEventDao()
-                val dao = CanonicalCatalogDatabase.get(app).catalogDao()
-                val since = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-                val popular = listening.recentPopularRecordings(
-                    sinceEpochMs = since, limit = 40,
-                )
-                // The local Room join is by canonical RecordingId and actual
-                // persisted URI, never by artist/title/legacy YouTube handle.
-                val localByRecording = dao.localRows(
-                    localProvider = "local-mediastore",
-                    youtubeProvider = "youtube", recordingEntityType = "recording",
-                ).groupBy { it.recordingId }
-                val songsByUri = picks.associateBy { it.localUri }
-                val trendingLocal = popular.mapNotNull { entry ->
-                    localByRecording[entry.recordingId].orEmpty()
-                        .firstNotNullOfOrNull { asset ->
-                            songsByUri[asset.uri]?.takeIf {
-                                com.music.aria.ui.isPlayableLocalPick(it)
-                            }
-                        }
-                }.distinctBy { it.localUri }
-                if (canonicalDiscoveryCatalogEpoch.isCurrent(generation) &&
-                    isCanonicalDiscoverySelected()
-                ) {
-                    _canonicalTrendingLocalSongs.value = trendingLocal
-                }
-                popular.mapNotNull { entry ->
-                    dao.externalIdentitiesForEntity(
-                        provider = "musicbrainz", entityType = "recording",
-                        entityId = entry.recordingId,
-                    ).firstOrNull()?.externalId
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
-            if (canonicalDiscoveryCatalogEpoch.isCurrent(generation) && isCanonicalDiscoverySelected()) {
-                _canonicalTrendingRecordingMbids.value = popularMbids
-                // The alphabetical cached Recording search is only a browse
-                // preview. A well-played Recording can lie outside that page.
-                // Add it from the EXISTING trusted recording/MBID claim only;
-                // never infer identity by matching title or artist.
-                val indexed = (visibleCache() as? UiState.Success)?.data.orEmpty()
-                val seen = indexed.mapTo(HashSet()) { it.kind to it.musicBrainzId }
-                val trendingRows = try {
-                    val dao = CanonicalCatalogDatabase.get(app).catalogDao()
-                    val available = dao.musicBrainzRecordingMbidsWithPersonalAssets(
-                        popularMbids, personalProviders().toList(),
-                    ).toSet()
-                    popularMbids
-                        .filter { it in available && (CanonicalSearchKind.RECORDING to it) !in seen }
-                        .mapNotNull { mbid ->
-                            val id = dao.entityIdForExternalIdentity("musicbrainz", "recording", mbid)
-                                ?: return@mapNotNull null
-                            val recording = dao.recordingById(id) ?: return@mapNotNull null
-                            CanonicalCatalogSearchRow(
-                                musicBrainzId = mbid, kind = CanonicalSearchKind.RECORDING,
-                                title = recording.title, subtitle = recording.artistDisplay,
-                                hasCatalogedAsset = true, fromOfflineCache = true,
-                            )
-                        }.toList()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (canonicalDiscoveryCatalogEpoch.isCurrent(generation) &&
-                    isCanonicalDiscoverySelected() && visibleCache() is UiState.Success
-                ) {
-                    _canonicalDiscoveryCatalog.value = UiState.Success(
-                        (indexed + trendingRows).distinctBy { it.kind to it.musicBrainzId },
-                    )
-                }
+                recordCanonicalLoadTiming("home_initial_sections", startedNanos, count)
             }
             // These MusicBrainz discovery rows only supply identity and
             // title hints; native canonical Home renders Apple-confirmed
