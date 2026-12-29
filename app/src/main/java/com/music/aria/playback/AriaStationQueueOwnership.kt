@@ -21,6 +21,7 @@ internal class AriaStationQueueOwnership {
         val tiers:List<com.music.aria.data.model.QueueTier>,
         val owned:List<String>,
         val seen:Set<String>,
+        val seenRoutes:Set<String>,
         val lastIndex:Int,
     )
     private var owner:Owner?=null
@@ -32,6 +33,7 @@ internal class AriaStationQueueOwnership {
         (g.continuation==null||g.continuation.id==g.sessionId&&g.continuation.current())&&
         p.rejected.isEmpty()&&p.amsPreviewSlots.isEmpty()&&p.entryCount in 1..20&&
         p.selections.size==p.entryCount&&p.selections.map{it.recordingId}.distinct().size==p.entryCount&&
+        p.selections.map{it.catalogRecordingSourceId}.distinct().size==p.entryCount&&
         p.selections.all{
             val route=it.catalogRecordingSourceId.orEmpty()
             it.identity.providerKey==RoomCanonicalQueueResolver.LOCAL_PROVIDER&&
@@ -50,7 +52,7 @@ internal class AriaStationQueueOwnership {
         if(o.session!=g.sessionId||o.contextGeneration!=s.contextGeneration||
             o.queueKeys!=s.queueKeys||o.tiers!=s.tiers||s.currentIndex<o.lastIndex||
             s.queueKeys.getOrNull(s.currentIndex) !in o.owned||
-            p.selections.any{it.recordingId in o.seen})return false
+            p.selections.any{it.recordingId in o.seen || it.catalogRecordingSourceId.orEmpty() in o.seenRoutes})return false
         val tail=s.queueKeys.indexOf(o.owned.last())
         return tail>=s.currentIndex&&tail-s.currentIndex<=5
     }
@@ -87,7 +89,7 @@ internal class AriaStationQueueOwnership {
         val expected=before.queueKeys.toMutableList()
         if(insertion !in 0..expected.size||newKeys.size!=p.entryCount||
             newKeys.distinct().size!=newKeys.size||newKeys.any{!uuid(it)||it in before.queueKeys}||
-            !valid(g,p)){
+            !admit(g,p,before)){
             clear();return false
         }
         expected.addAll(insertion,newKeys)
@@ -99,12 +101,14 @@ internal class AriaStationQueueOwnership {
             else (previous?.takeIf{it.session==g.sessionId}?.owned?:run{clear();return false})+newKeys
         val seen=(if(g.mode==AriaStationBatchMode.START)emptySet() else previous?.seen.orEmpty())+
             p.selections.map{it.recordingId}
+        val seenRoutes=(if(g.mode==AriaStationBatchMode.START)emptySet() else previous?.seenRoutes.orEmpty())+
+            p.selections.mapNotNull{it.catalogRecordingSourceId}
         val indices=owned.map{after.queueKeys.indexOf(it)}
         if(indices.any{it<0}||indices.zipWithNext().any{(a,b)->b!=a+1}||
             after.queueKeys.getOrNull(after.currentIndex) !in owned){
             clear();return false
         }
-        owner=Owner(g.sessionId,after.contextGeneration,after.queueKeys.toList(),after.tiers.toList(),owned.toList(),seen,after.currentIndex)
+        owner=Owner(g.sessionId,after.contextGeneration,after.queueKeys.toList(),after.tiers.toList(),owned.toList(),seen,seenRoutes,after.currentIndex)
         return true
     }
 }

@@ -11,7 +11,7 @@ on:
       - '.github/workflows/aria-composed-engine-foundation.yml'
 # Superseded revisions need not consume a second runner for the same contract.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-parallel-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -44,7 +44,11 @@ jobs:
               count=sum(family in n for n in names)
               print('ARIA_FOUNDATION_FAMILY',family,count)
               assert count>0,family
-          required={'subgenreCannotBorrowDiscoveryFromParentOrSibling',
+          required={'subgenreNavigationStaysLastAndDeduplicatesOnlyCurrentExactRoutes',
+                    'transientFailureAndReplayedCursorsCannotPoisonRetryOrSwitchProvider',
+                    'recordingCannotReturnThroughAnotherLocalAssetOrCanonicalAlias',
+                    'albumOrdersDiscsNumericallyAndPreservesGuestCreditsAndDistinctVersions',
+                    'subgenreCannotBorrowDiscoveryFromParentOrSibling',
                     'descriptorWindowsRejectBrokenTotalsSkippedPagesAndWrongRoutes',
                     'stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows'}
           missing=required-{t.get('name','').split('(')[0] for t in tests}
@@ -62,22 +66,38 @@ jobs:
           name: aria-composed-engine-foundation
           path: app/build/test-results/testDevDebugUnitTest/
           retention-days: 14
+
+  genre-journey:
+    if: github.ref_name == 'feat/aria-genre-collections-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
       - name: Read a bounded genre sample from the verified Index
-        if: github.ref_name == 'feat/aria-genre-collections-20261229'
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
           MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: python3 -u scripts/aria_genre_journey.py
       - name: Replay signed genre collections through Android
-        if: github.ref_name == 'feat/aria-genre-collections-20261229'
         env:
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: |
-          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests com.music.aria.AriaGenreJourneyTest
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests com.music.aria.AriaGenreJourneyTest
           test -s "$ARIA_GENRE_SAMPLE.tsv"
       - name: Report counts only
-        if: always() && github.ref_name == 'feat/aria-genre-collections-20261229'
+        if: always()
         run: |
           if test -f "$RUNNER_TEMP/genre-sample.json.tsv"; then
             cat "$RUNNER_TEMP/genre-sample.json.tsv" | tee -a "$GITHUB_STEP_SUMMARY"

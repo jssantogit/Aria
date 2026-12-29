@@ -94,4 +94,20 @@ class AriaStationQueueOwnershipTest {
         assertFalse(owner.committed(start,p,a,state(0,id(999)),0,listOf(id(123))))
         assertFalse(owner.admit(start.copy(mode=AriaStationBatchMode.REFILL),plan(CanonicalCollectionIntent.ADD_TO_QUEUE,2),state(0,id(999))))
     }
+
+    @Test fun recordingCannotReturnThroughAnotherLocalAssetOrCanonicalAlias(){
+        val owner=AriaStationQueueOwnership()
+        val start=AriaStationBatchGuard(id(80),AriaStationBatchMode.START){true}
+        val first=plan(CanonicalCollectionIntent.PLAY_NOW,1)
+        val next=plan(CanonicalCollectionIntent.ADD_TO_QUEUE,2)
+        val alias=next.selections.single().copy(
+            catalogRecordingSourceId=first.selections.single().catalogRecordingSourceId)
+        val initial=state(-1)
+        assertFalse(owner.admit(start,first.copy(selections=first.selections+alias),initial))
+        val active=state(0,id(100))
+        assertTrue(owner.committed(start,first,initial,active,0,listOf(id(100))))
+        val refill=start.copy(mode=AriaStationBatchMode.REFILL)
+        assertFalse(owner.admit(refill,next.copy(selections=listOf(alias)),active))
+        assertTrue(owner.admit(refill,next,active))
+    }
 }

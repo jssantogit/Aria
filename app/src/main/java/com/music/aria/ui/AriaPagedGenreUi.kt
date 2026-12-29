@@ -388,7 +388,16 @@ internal fun ariaPagedGenreShelves(base:List<HomeShelf>,modules:List<AriaPagedGe
         CatalogShelfRole.GENRE_OTHER_RELEASES,CatalogShelfRole.GENRE_INDEX_VIDEOS) &&
         it.title.trim().lowercase(java.util.Locale.ROOT) !in setOf("outros lançamentos","vídeos","clipes")}
         .mapNotNull{old->val cards=old.items.filter{seen.add(cardKey(it))};if(cards.isEmpty())null else old.copy(title=neutralShelfLabel(old.title).ifBlank{"Para descobrir"},subtitle="",items=cards)}
-    result+=base.filter{it.catalogRole==CatalogShelfRole.GENRE_RELATIONS}
+    // Navigation is independent of editorial deduplication. A child can be
+    // named like its sibling, but the same route should only be shown once.
+    val children=HashSet<String>()
+    result+=base.filter{it.catalogRole==CatalogShelfRole.GENRE_RELATIONS}.mapNotNull{section->
+        val links=section.items.filter{card->
+            val route=card.browseId
+            !route.isNullOrBlank() && children.add(route)
+        }
+        if(links.isEmpty()) null else section.copy(items=links)
+    }
     return result
 }
 /** Restore the exact provider-owned shelf role for action routing even after

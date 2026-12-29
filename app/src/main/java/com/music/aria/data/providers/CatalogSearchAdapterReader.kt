@@ -83,6 +83,12 @@ internal class CatalogSearchAdapterReader(
         ) return false
         if (page.continuation?.let { !page.hasMore || !it.matches(provider, request.copy(page = request.page + 1)) } == true)
             return false
+        // Compare against the request as well. A response may omit its own cursor history.
+        val previous = request.continuation
+        val next = page.continuation
+        if (previous != null && next != null &&
+            (next.token == previous.token || next.token in previous.visitedTokens)
+        ) return false
         val scoped = HashSet<CatalogNativeIdentity>()
         return page.items.all { item ->
             val identity = item.identity

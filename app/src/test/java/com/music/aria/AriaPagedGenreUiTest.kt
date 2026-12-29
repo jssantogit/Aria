@@ -363,4 +363,19 @@ class AriaPagedGenreUiTest{
         val valid=HomeShelf("Faixas",listOf(ShelfItem("Track","Artist",null,null,"apple_music_web:br:song:1")),catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)
         assertEquals(listOf("Faixas"),ariaPagedGenreShelves(listOf(invalid,valid),emptyList()).map{it.title})
     }
+
+    @Test fun subgenreNavigationStaysLastAndDeduplicatesOnlyCurrentExactRoutes(){
+        val child=ShelfItem("Child","",null,null,"catalog:GENRE:child")
+        val sibling=child.copy(browseId="catalog:GENRE:sibling")
+        val a=HomeShelf("Subgêneros",listOf(child,child.copy(browseId=null)),catalogRole=CatalogShelfRole.GENRE_RELATIONS)
+        val b=a.copy(items=listOf(child.copy(title="Alias"),sibling))
+        val tracks=HomeShelf("Faixas",listOf(ShelfItem("Track","",null,null,"apple_music_web:br:song:1")),
+            catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)
+        val combined=ariaPagedGenreShelves(listOf(a,tracks,b,a),emptyList())
+        assertEquals("Faixas",combined.first().title)
+        assertEquals(listOf(child,sibling),combined.drop(1).flatMap{it.items})
+        val switched=ariaPagedGenreShelves(listOf(b),emptyList())
+        assertEquals(b.items,switched.single().items)
+        assertTrue(ariaPagedGenreShelves(listOf(a.copy(items=listOf(child.copy(browseId=" ")))),emptyList()).isEmpty())
+    }
 }
