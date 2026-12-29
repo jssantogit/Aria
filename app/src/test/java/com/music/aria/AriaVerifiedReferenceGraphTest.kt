@@ -180,7 +180,11 @@ class AriaVerifiedReferenceGraphTest{
         val bad=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Incorrect")
         val good=row(BuiltInProviderKeys.APPLE_MUSIC_WEB,CatalogSearchKind.ARTIST,"a","Artist")
         val exact=good.copy(artworkUrl="https://is1-ssl.mzstatic.com/image/exact")
-        assertEquals(exact,verifiedReferenceSearchRows("Artist",listOf(bad,good,exact),graph).single().row)
+        val expected=exact.copy(artworkSources=listOf(
+            SearchArtworkSource(BuiltInProviderKeys.APPLE_MUSIC_WEB,checkNotNull(exact.artworkUrl))))
+        for(candidates in listOf(listOf(bad,good,exact),listOf(exact,good,bad,exact))){
+            assertEquals(expected,verifiedReferenceSearchRows("Artist",candidates,graph).single().row)
+        }
         val tributeA=a.copy(title="Artist Tribute")
         val tributeS=s.copy(title="Artist Tribute")
         val tribute=buildVerifiedReferenceGraph(matchDirectReferenceArtists(listOf(tributeA,tributeS)))

@@ -49,6 +49,7 @@ class AriaSearchPrecisionTest {
             "Ella Fitzgerald" to listOf("ella fitzgerald","ella fitzgerlad"))
         for((target,queries) in cases){
             var baseline=emptySet<String>()
+            var exactWorks=0
             for(q in queries){
                 val session=AriaContributionUiSession(this,{gate})
                 try{
@@ -80,7 +81,9 @@ class AriaSearchPrecisionTest {
                         fun count(kind:CatalogSearchKind)=result.count{it.identity.kind==kind}
                         totals.line(q,tab,target,session.artistSpelling.orEmpty(),settled,firstMs,ms,top?.title.orEmpty(),same,
                             count(CatalogSearchKind.ARTIST),count(CatalogSearchKind.TRACK),count(CatalogSearchKind.ALBUM),tracks,albums,dup)
+                        if(tab=="ALL" && q==queries.first())exactWorks=tracks+albums
                         if(!settled||dup>0||proofs.any{it==null}|| (tab=="ALL" && (!same||top==null||tracks==0||
+                            (tracks+albums)*2<exactWorks||
                             tracks!=count(CatalogSearchKind.TRACK)||albums!=count(CatalogSearchKind.ALBUM)||
                             proofs.firstOrNull()?.identity!=artist?.identity||count(CatalogSearchKind.ARTIST)!=1)))failures+="$q/$tab"
                         if(!settled)break

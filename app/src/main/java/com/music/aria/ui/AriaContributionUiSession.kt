@@ -61,7 +61,7 @@ internal class AriaContributionUiSession(
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
         val page:Int=0,val cursor:CatalogSearchContinuation?=null,val exhausted:Boolean=false,
-        val loading:Boolean=false,
+        val loading:Boolean=false,val correctedQuery:String?=null,
     )
     internal data class SearchView(
         val query:String="",val rows:List<CatalogSearchItem> = emptyList(),
@@ -405,6 +405,7 @@ internal class AriaContributionUiSession(
                 if(proof!=null && artistSpelling==null)rememberQueryMemo(current)
             }
             proofPending=false
+            if(!provisional && proof!=null && refillSparseCorrection())return@launch
             // Finish deferred editions before consuming any native cursors.
             if(fillDeferredPage && proof!=null && !deferredEditions &&
                 verifiedRows().size < _search.value.visibleLimit) {
@@ -415,7 +416,36 @@ internal class AriaContributionUiSession(
         }
         proofJob=job;job.start()
     }
+    // A typo may yield the right artist but almost no native work candidates.
+    // Retry only a sparse mixed first page, once per work lane. Keep existing
+    // evidence and the literal artist lane. A cursor belongs to its query.
+    private var correctionRetried=false
+    private fun refillSparseCorrection():Boolean {
+        val corrected=artistSpelling?:return false
+        if(kinds!=CatalogSearchKind.entries.toSet() || _search.value.visibleLimit!=20 ||
+            correctionRetried || lanes.values.any{it.loading})return false
+        val verified=graph()
+        val artist=verified.groups.singleOrNull{group->
+            group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
+                group.keys.map{it.catalog}.distinct().size>=2 &&
+                group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(corrected)}
+        }?:return false
+        val visible=verifiedRows()
+        if(visible.size>=10 || visible.none{row->row.identity.kind==CatalogSearchKind.ARTIST &&
+                referenceSearchKey(row)?.let(verified::find)?.identity==artist.identity})return false
+        val batch=mutableListOf<Job>()
+        for(lane in lanes.keys.toList()){
+            if(lane.kind==CatalogSearchKind.ARTIST || !admitted(lane))continue
+            load(lane,batch,restart=corrected)
+        }
+        if(batch.isEmpty())return false
+        correctionRetried=true
+        lastProofInput=null
+        batch.forEach{it.start()}
+        return true
+    }
     private fun resetProof(){
+        correctionRetried=false
         artistSpelling=null
         diskJob?.cancel();diskJob=null;indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;deferredEditions=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
@@ -497,12 +527,13 @@ internal class AriaContributionUiSession(
         for(lane in needed)if(lane !in lanes){lanes[lane]=LanePage();load(lane)}
         scheduleProof();publish()
     }
-    private fun load(lane:Lane,batch:MutableList<Job>?=null,complement:CatalogSearchKind?=null){
-        val old=lanes[lane]?:return
+    private fun load(lane:Lane,batch:MutableList<Job>?=null,complement:CatalogSearchKind?=null,restart:String?=null){
+        val prior=lanes[lane]?:return
+        val old=if(restart==null)prior else LanePage(correctedQuery=restart)
         if(old.loading||old.exhausted||!admitted(lane))return
         val source=reader?:return
         val epoch=generation
-        val request=CatalogSearchRequest(lane.kind,_search.value.query,"br",old.page+1,20,old.cursor)
+        val request=CatalogSearchRequest(lane.kind,old.correctedQuery?:_search.value.query,"br",old.page+1,20,old.cursor)
         lanes[lane]=old.copy(loading=true);publish()
         val job=scope.launch(start=CoroutineStart.LAZY){
             val result=try{trace.timedSearch("search",searchTraceSource(lane.provider),lane.kind.name,searchKey){
@@ -515,9 +546,9 @@ internal class AriaContributionUiSession(
                     val page=result.value
                     items.addAll(page.items.map{lane to it})
                     if(page.page>1)pagePreferred=pagePreferred+referencePageEditionCandidates(rawRows(),page.items,searchKey)
-                    lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null)
+                    lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null,correctedQuery=old.correctedQuery)
                 }
-                else->lanes[lane]=old.copy(loading=false)
+                else->lanes[lane]=prior.copy(loading=false)
             }
             scheduleProof(complement=complement);publish()
         }
