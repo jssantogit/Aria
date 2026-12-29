@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.providers.*
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.ui.sameVerifiedSelection
 import com.music.aria.ui.AriaReferenceCatalog
 import com.music.aria.ui.AriaContributionUiSession
 import com.music.aria.ui.AriaNativeDetailSource
@@ -16,6 +17,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AriaContributionUiSessionTest {
+    @Test fun artistSelectionSurvivesArtworkOnlyRefreshButRejectsChangedOrMissingMetadata(){
+        val provider=BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val id=CatalogNativeIdentity(provider,CatalogSearchKind.ARTIST,"123","br")
+        val row=CatalogSearchItem(id,"Artist")
+        val url="https://is1-ssl.mzstatic.com/image/artist"
+        val enriched=row.copy(artworkUrl=url,artworkSources=listOf(SearchArtworkSource(provider,url)))
+        assertTrue(sameVerifiedSelection(row,enriched))
+        assertTrue(sameVerifiedSelection(enriched,row))
+        assertFalse(sameVerifiedSelection(row,null))
+        assertFalse(sameVerifiedSelection(row,enriched.copy(title="Artist Tribute")))
+        assertFalse(sameVerifiedSelection(row,enriched.copy(identity=id.copy(nativeId="456"))))
+        assertFalse(sameVerifiedSelection(row,enriched.copy(identity=id.copy(storefront="us"))))
+        val track=row.copy(identity=id.copy(kind=CatalogSearchKind.TRACK))
+        assertFalse(sameVerifiedSelection(track,track.copy(artworkUrl=url)))
+    }
     @Test fun appleStreamingArtistRequiresExactUnambiguousForwardLink() {
         val id="02020202-0202-4202-a202-020202020202"
         val stream="63cc5d1f-f096-4c94-a43f-ecb32ea94161"

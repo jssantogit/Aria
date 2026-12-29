@@ -103,7 +103,7 @@ class AriaIndexEngineLiveTest{
             choices=mapOf(identity to listOf(ProviderChoice(mbKey,true,0)))))
         val client=MusicBrainzClient(admission={mbGate})
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\tpage2_ms\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\tpage2_ms\trefresh\tnavigation\tstage\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         val timings=File(folder,"search-timing.tsv")
         timings.writeText("case\tstage\tsource\toperation\tstart_us\tend_us\toutcome\trepeat\n")
@@ -183,7 +183,7 @@ class AriaIndexEngineLiveTest{
                 }
             }
             if(mb!=null){assertTrue(data.getValue(sourceNameKey(q)).any{it.mbid==mb});bound++}
-            val artist=rows.singleOrNull{it.identity.kind==CatalogSearchKind.ARTIST&&ui.visibleProof(it)?.identity==group?.identity}
+            val firstArtist=rows.singleOrNull{it.identity.kind==CatalogSearchKind.ARTIST&&ui.visibleProof(it)?.identity==group?.identity}
             val fresh=AriaContributionUiSession(this,{gate})
             fresh.attachIndex(index)
             val begin=System.nanoTime()
@@ -216,10 +216,31 @@ class AriaIndexEngineLiveTest{
                 if(second>0)paged++
             }
             var albums=0;var tracks=0;var menu=false;var artistArt=false;var albumArt=false
+            // Use the current card for the original verified artist. Pagination
+            // can add artwork providers and change the selected representative.
+            val artist=if(firstArtist==null || group==null)null else
+                ui.visibleVerifiedRows().take(ui.search.value.visibleLimit).singleOrNull { row->
+                    row.identity.kind==CatalogSearchKind.ARTIST && ui.visibleProof(row)?.let{proof->
+                        proof.identity==group.identity || proof.keys.any{it in group.keys}
+                    }==true
+                }
+            val refresh=when {
+                firstArtist==null -> "no_first_artist"
+                artist==null -> "lost_artist"
+                firstArtist==artist -> "unchanged"
+                sameVerifiedSelection(firstArtist,artist) -> "artwork_only"
+                firstArtist.identity==artist.identity -> "metadata"
+                else -> "representative"
+            }
+            var navigation="unavailable"
             if(artist!=null){
                 val route=checkNotNull(ui.cardKey(artist))
                 ui.open(route)
-                val keys=if(selected==artist){
+                val viaApple=artist.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB
+                if(viaApple)assertTrue("Verified AMS artist route rejected for $q ($refresh)",
+                    sameVerifiedSelection(artist,selected))
+                navigation=if(viaApple)"ams" else "native"
+                val keys=if(viaApple){
                     val a=value(apple.artist(artist.identity.nativeId,"br"))
                     val detail=a?.let{appleMusicWebAsSharedDetail(route,AppleMusicWebNativeDetail.Artist(it))}
                     artistArt=!detail?.page?.thumbnailUrl.isNullOrBlank()
@@ -234,7 +255,7 @@ class AriaIndexEngineLiveTest{
                 albums=keys.size
                 val album=keys.firstOrNull()
                 if(album!=null){
-                    val trackKeys=if(selected==artist){
+                    val trackKeys=if(viaApple){
                         val record=value(apple.album(album.substringAfterLast(':'),"br"))
                         val detail=record?.let{appleMusicWebAsSharedDetail(album,AppleMusicWebNativeDetail.Album(it))}
                         albumArt=!detail?.page?.thumbnailUrl.isNullOrBlank()
@@ -258,6 +279,15 @@ class AriaIndexEngineLiveTest{
                     }
                 }
             }
+            val stage=when {
+                artist==null -> refresh
+                albums==0 -> "no_album_routes"
+                tracks==0 -> "no_tracks"
+                !artistArt || !albumArt -> "missing_art"
+                !menu -> "menu"
+                else -> "complete"
+            }
+            println("JOURNEY_ROUTE $q $refresh $navigation $stage")
             // Compare live relations for gaps separately from the frozen
             // projection. Never pool claims across different snapshots.
             val checkStart=System.nanoTime()
@@ -279,7 +309,7 @@ class AriaIndexEngineLiveTest{
             val checkMs=(System.nanoTime()-checkStart)/1_000_000
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format,diskMs,replay.size,pageMs).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format,diskMs,replay.size,pageMs,refresh,navigation,stage).joinToString("\t")+"\n")
             ui.clear()
         }
         cacheDir.deleteRecursively()

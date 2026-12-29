@@ -10,6 +10,15 @@ import com.music.aria.ui.screens.NativeMetadataTrack
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+// Artwork is enriched independently of navigation. The caller must still
+// resolve a unique live, verified row and validate the original lease.
+internal fun sameVerifiedSelection(original:CatalogSearchItem,current:CatalogSearchItem?):Boolean {
+    if(current==null)return false
+    if(original==current)return true
+    return original.identity.kind==CatalogSearchKind.ARTIST &&
+        original.copy(artworkUrl=current.artworkUrl,artworkSources=current.artworkSources)==current
+}
+
 /** Native metadata contributions into the existing global search and detail
  * surfaces. Never dispatch before a committed query and never synthesize a
  * playable Song. Each source keeps its own cursor, capability and identity. */
@@ -609,13 +618,16 @@ internal class AriaContributionUiSession(
         val cap=ProviderCapability.CATALOG_SEARCH
         val searchLease=ProviderReadLease.acquire(g,listOf(cap to item.identity.provider))?:return
         closeAllDetails()
-        if(item.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB&&openVerifiedAms?.invoke(item){exactItem(key)==item}==true)return
+        val epoch=generation
+        fun stillSelected()=epoch==generation && owner===g && gate()===g &&
+            searchLease.isCurrent() && sameVerifiedSelection(item,exactItem(key))
+        if(item.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB&&openVerifiedAms?.invoke(item){stillSelected()}==true)return
         val route=AriaNativeDetailRoute.parse(key)
         val detailLease=route?.let{ProviderReadLease.acquire(g,listOf(cap to item.identity.provider,
             ProviderCapability.EDITORIAL_DISCOGRAPHY to item.identity.provider))}
         if(route==null||detailLease==null){openVerifiedMetadataOnly(key);return}
         val card=ShelfItem(item.title,item.subtitle.orEmpty(),item.artworkUrl,null,key)
-        begin(card,detailLease){it==card&&exactItem(key)==item}
+        begin(card,detailLease){it==card&&stillSelected()}
     }
     /** Metadata fallback for a currently verified native song when its
      * exact collection cannot be opened. Never invent playback. */
