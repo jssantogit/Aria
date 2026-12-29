@@ -4,6 +4,8 @@ import com.music.aria.ui.*
 import com.music.aria.data.catalog.metadata.*
 import org.junit.Assert.*
 import org.junit.Test
+import com.music.aria.data.model.SearchFilter
+import com.music.aria.data.providers.CatalogSearchKind
 
 class AriaOwnCollectionSearchTest{
     @Test fun artistRecipeIntentAndBridgeRequireTwoCurrentNativeIds(){
@@ -31,5 +33,23 @@ class AriaOwnCollectionSearchTest{
         assertFalse(ariaOwnCollectionTitleMatches("Jazz em 1959","Jazz em 1958"))
         assertFalse(ariaOwnCollectionTitleMatches("Metal","Vocal Jazz"))
         assertTrue(ariaOwnCollectionTitleMatches("Estação de Vocal Jazz","Estação de Vocal Jazz"))
+    }
+
+    @Test fun submittedFiltersShareOnePlanWhileTypingStartsNoProviderReads(){
+        val text="  Panorama: NewJeans  "
+        val expected=mapOf(
+            SearchFilter.ALL to CatalogSearchKind.entries.toSet(),
+            SearchFilter.ARTISTS to setOf(CatalogSearchKind.ARTIST),
+            SearchFilter.ALBUMS to setOf(CatalogSearchKind.ALBUM),
+            SearchFilter.SONGS to setOf(CatalogSearchKind.TRACK),
+            SearchFilter.PLAYLISTS to setOf(CatalogSearchKind.ARTIST),
+        )
+        for((filter,kinds) in expected){
+            assertNull(ariaCommittedSearchPlan(text,filter,false))
+            assertNull(ariaCommittedSearchPlan(" ",filter,true))
+            val plan=checkNotNull(ariaCommittedSearchPlan(text,filter,true))
+            assertEquals(kinds,plan.kinds)
+            assertEquals(if(filter==SearchFilter.PLAYLISTS)"NewJeans" else text.trim(),plan.query)
+        }
     }
 }

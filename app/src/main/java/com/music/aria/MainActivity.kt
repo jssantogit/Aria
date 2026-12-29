@@ -6095,14 +6095,22 @@ private fun AriaApp(
                               artistProofCurrent={ariaContribution.artistProof?.let{proof->
                                   com.music.aria.ui.ariaOwnArtistIntent(query)?.let{viewModel.ariaContributionUi.exactVerifiedArtist(it)}==proof
                               }==true})
+                          val searchText=query
+                          val searchFilter=filter
+                          val currentOwnSearch=androidx.compose.runtime.rememberUpdatedState(ownSearch)
+                          val searchCurrent={
+                              selectedTab==TAB_SEARCH && viewModel.searchSource.value==SearchSource.CANONICAL &&
+                                  viewModel.searchCommitted.value && viewModel.query.value==searchText &&
+                                  viewModel.filter.value==searchFilter
+                          }
                           val verifiedSearch=com.music.aria.ui.rememberVerifiedSearchWithOwnCollections(
                               ariaContribution.supplement,ownSearch,query,filter,
-                              onPlaylist={handle->if(handle.current()&&selectedTab==TAB_SEARCH){detailActiveShelf=null;authorialOpened=selectedTab to handle}},
+                              onPlaylist={handle->if(searchCurrent()&&handle.current()){detailActiveShelf=null;authorialOpened=selectedTab to handle}},
                               onStation={request,key->
-                                  if(ownSearch.contains(key)&&selectedTab==TAB_SEARCH&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
+                                  if(searchCurrent()&&currentOwnSearch.value.contains(key)&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
                                       val generation=++playRequestGeneration
-                                      executeAriaStation(request,{generation==playRequestGeneration&&selectedTab==TAB_SEARCH&&
-                                          ownSearch.contains(key)&&!showSettings&&!CastController.state.value.casting&&
+                                      executeAriaStation(request,{generation==playRequestGeneration&&searchCurrent()&&
+                                          currentOwnSearch.value.contains(key)&&!showSettings&&!CastController.state.value.casting&&
                                           !ListenTogether.state.value.inParty&&viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()}){
                                           Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
                                       }

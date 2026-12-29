@@ -11,6 +11,25 @@ import com.music.aria.ui.screens.NativeCatalogSearchSupplement
 import com.music.aria.ui.screens.NativeCatalogSearchUiRow
 import kotlinx.coroutines.flow.collect
 
+internal data class AriaCommittedSearchPlan(val query:String,val kinds:Set<CatalogSearchKind>)
+
+/** Only submitted text can start provider reads. Own playlists need artist
+ * evidence for artist recipes, never an unrelated public track search. */
+internal fun ariaCommittedSearchPlan(query:String,filter:SearchFilter,committed:Boolean):AriaCommittedSearchPlan? {
+    val text=query.trim()
+    if(!committed||text.isEmpty())return null
+    val term=if(filter==SearchFilter.PLAYLISTS)ariaOwnArtistIntent(text).orEmpty() else text
+    val kinds=when(filter){
+        SearchFilter.ALL->CatalogSearchKind.entries.toSet()
+        SearchFilter.ARTISTS->setOf(CatalogSearchKind.ARTIST)
+        SearchFilter.ALBUMS->setOf(CatalogSearchKind.ALBUM)
+        SearchFilter.SONGS->setOf(CatalogSearchKind.TRACK)
+        SearchFilter.PLAYLISTS->if(term.isNotBlank())setOf(CatalogSearchKind.ARTIST)else emptySet()
+        else->emptySet()
+    }
+    return AriaCommittedSearchPlan(term,kinds)
+}
+
 internal data class AriaContributionPresentation(
     val supplement:NativeCatalogSearchSupplement?,
     val detail:AriaContributionUiSession.DetailView?,
@@ -36,21 +55,13 @@ internal data class AriaContributionPresentation(
             session.clear();credentialEpoch++
         }
     }
+    val plan=ariaCommittedSearchPlan(query,filter,active&&committed)
     LaunchedEffect(active,query,filter,committed,policy,credentialEpoch,editorialSurface){
-        if(active&&committed){
-            val kinds=when(filter){
-                SearchFilter.ALL->CatalogSearchKind.entries.toSet()
-                SearchFilter.ARTISTS->setOf(CatalogSearchKind.ARTIST)
-                SearchFilter.ALBUMS->setOf(CatalogSearchKind.ALBUM)
-                SearchFilter.SONGS->setOf(CatalogSearchKind.TRACK)
-                SearchFilter.PLAYLISTS->if(ariaOwnArtistIntent(query)!=null)setOf(CatalogSearchKind.ARTIST)else emptySet()
-                else->emptySet()
-            }
-            session.start(if(filter==SearchFilter.PLAYLISTS)ariaOwnArtistIntent(query).orEmpty()else query,kinds)
-        }else session.leaveSearch(editorialSurface)
+        if(plan!=null)session.start(plan.query,plan.kinds)
+        else session.leaveSearch(editorialSurface)
     }
+    val matching=plan!=null&&plan.query==state.query&&plan.kinds==state.requestedKinds
     val supplement=if(active&&committed&&query.isNotBlank()&&filter!=SearchFilter.PLAYLISTS){
-        val matching=state.query==query.trim()
         val visible=if(matching)session.visibleVerifiedRows()else emptyList()
         NativeCatalogSearchSupplement(
             rows=visible.take(state.visibleLimit).mapNotNull{r->
@@ -61,7 +72,7 @@ internal data class AriaContributionPresentation(
             },hasMore=matching&&state.hasMore,loading=!matching||state.loading,onOpen=session::open,onLoadMore=session::more,
         )
     }else null
-    val artistProof=if(active&&committed&&filter in setOf(SearchFilter.ALL,SearchFilter.PLAYLISTS)&&!state.loading)
+    val artistProof=if(matching&&filter in setOf(SearchFilter.ALL,SearchFilter.PLAYLISTS)&&!state.loading)
         ariaOwnArtistIntent(query)?.let(session::exactVerifiedArtist) else null
     return AriaContributionPresentation(supplement,detail?.takeIf{d->
         if(d.origin==null)active&&committed else !active&&d.origin==editorialSurface

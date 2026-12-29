@@ -2002,7 +2002,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (source == SearchSource.CANONICAL &&
             _filter.value !in setOf(
                 SearchFilter.ALL, SearchFilter.SONGS,
-                SearchFilter.ALBUMS, SearchFilter.ARTISTS,
+                SearchFilter.ALBUMS, SearchFilter.ARTISTS, SearchFilter.PLAYLISTS,
             )
         ) _filter.value = SearchFilter.ALL
         cancelSearchSourceRequests()
@@ -7646,12 +7646,9 @@ data class MusicBrainzGenreDiscoverySession(
      * MBID into Song.videoId (that would route it through YouTube playback).
      * A provider-owned MediaAsset lookup must be wired before enabling play.
      */
-    private fun verifiedCatalogKinds(filter:SearchFilter):Set<CatalogSearchKind> = when(filter){
-        SearchFilter.ALL->CatalogSearchKind.entries.toSet()
-        SearchFilter.ARTISTS->setOf(CatalogSearchKind.ARTIST)
-        SearchFilter.ALBUMS->setOf(CatalogSearchKind.ALBUM)
-        SearchFilter.SONGS->setOf(CatalogSearchKind.TRACK)
-        else->emptySet()
+    private fun startVerifiedFilter(query:String,filter:SearchFilter){
+        val plan=ariaCommittedSearchPlan(query,filter,_searchCommitted.value)?:return
+        ariaContributionUi.start(plan.query,plan.kinds)
     }
 
     /** The committed public query has one owner. Cancel the old primary
@@ -7664,7 +7661,7 @@ data class MusicBrainzGenreDiscoverySession(
         clearLegacyPublicSearchNavigation()
         _searchScrollReset.value+=1
         ariaContributionUi.clear()
-        ariaContributionUi.start(query,verifiedCatalogKinds(_filter.value))
+        startVerifiedFilter(query,_filter.value)
     }
     private fun clearLegacyPublicSearchNavigation(){
         resetCanonicalSearchPagination();resetApplePublicSearchPaging()
@@ -8665,7 +8662,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (source == SearchSource.CANONICAL) {
             _searchScrollReset.value += 1
             if (searchSubmitted && _query.value.isNotBlank()) {
-                ariaContributionUi.start(_query.value.trim(),verifiedCatalogKinds(value))
+                startVerifiedFilter(_query.value.trim(),value)
             }
             return
         }

@@ -640,4 +640,32 @@ class AriaContributionUiSessionTest {
         assertEquals(2,ui.search.value.rows.size)
         ui.clear()
     }
+
+    @Test fun switchingFilterKeepsTypingSeparateAndRevocationRemovesPriorProof()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val calls=mutableMapOf<ProviderKey,Int>()
+        val ui=AriaContributionUiSession(this,{gate},{listOf(adapter(y,calls),adapter(s,calls))},
+            evidenceFactory=evidenceFactory)
+        fun submit(filter:SearchFilter){
+            val plan=checkNotNull(com.music.aria.ui.ariaCommittedSearchPlan("Artist",filter,true))
+            ui.start(plan.query,plan.kinds)
+            assertEquals(plan.kinds,ui.search.value.requestedKinds)
+        }
+        submit(SearchFilter.SONGS)
+        advanceUntilIdle()
+        val track=ui.search.value.rows.single().identity
+        submit(SearchFilter.ALBUMS)
+        advanceUntilIdle()
+        assertTrue(ui.search.value.rows.isEmpty())
+        submit(SearchFilter.SONGS)
+        advanceUntilIdle()
+        assertEquals(track,ui.search.value.rows.single().identity)
+        gate.replace(policy(setOf(s)))
+        submit(SearchFilter.SONGS)
+        advanceUntilIdle()
+        assertTrue(ui.visibleVerifiedRows().isEmpty())
+        ui.leaveSearch(null)
+        assertTrue(ui.search.value.requestedKinds.isEmpty())
+        ui.clear()
+    }
 }

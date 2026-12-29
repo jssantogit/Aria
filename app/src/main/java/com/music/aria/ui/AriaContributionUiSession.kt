@@ -75,6 +75,7 @@ internal class AriaContributionUiSession(
     internal data class SearchView(
         val query:String="",val rows:List<CatalogSearchItem> = emptyList(),
         val visibleLimit:Int=20,val hasMore:Boolean=false,val loading:Boolean=false,
+        val requestedKinds:Set<CatalogSearchKind> = emptySet(),
     )
     internal data class DetailView(
         val key:String,val title:String,val snapshot:AriaNativeDetailSnapshot?=null,
@@ -536,11 +537,11 @@ internal class AriaContributionUiSession(
         val newQuery=current!==owner||text!=_search.value.query
         if(newQuery){
             clear();owner=current;kinds=requested
-            _search.value=SearchView(query=text)
+            _search.value=SearchView(query=text,requestedKinds=requested)
         }else if(requested!=kinds){
             if(deferredEditions)lastProofInput=null
             deferredEditions=false
-            kinds=requested;_search.value=_search.value.copy(rows=emptyList(),visibleLimit=20)
+            kinds=requested;_search.value=_search.value.copy(rows=emptyList(),visibleLimit=20,requestedKinds=requested)
         }
         purgeDetails()
         val keys=current.ordered(ProviderCapability.CATALOG_SEARCH).map{it.key}.toSet()
