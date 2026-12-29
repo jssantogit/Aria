@@ -24,6 +24,15 @@ class AriaNativeArtworkIdentityTest {
         put("id",id);put("relations",JsonArray(rows.toList()))
         if(groupId!=null)putJsonObject("release-group"){put("id",groupId)}
     }.toString()
+    @Test fun backoffExpiresAndDoesNotSuppressOtherRenditions(){
+        var now=0L
+        val cache=com.music.aria.ui.CoverBackoff{now}
+        cache.failed("one")
+        assertTrue(cache.skip("one"))
+        assertFalse(cache.skip("two"))
+        now=30000
+        assertFalse(cache.skip("one"))
+    }
     @Test fun automaticCoverOrderAndDecodeFallback()=kotlinx.coroutines.runBlocking{
         val expected=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,
             BuiltInProviderKeys.YOUTUBE_MUSIC,BuiltInProviderKeys.ITUNES,BuiltInProviderKeys.COVER_ART_ARCHIVE)

@@ -42,17 +42,42 @@ internal suspend fun <T:Any> firstDecodedCover(
     return null
 }
 
+// An exact failed rendition can occur in many rows of the same album.
+// Only memoize failures briefly. Cancellation must never poison a later bind.
+internal class CoverBackoff(private val now:()->Long={android.os.SystemClock.elapsedRealtime()}){
+    private val misses=linkedMapOf<String,Long>()
+    @Synchronized fun skip(model:String):Boolean {
+        val at=misses[model]?:return false
+        if(now()-at in 0L until 30_000L)return true
+        misses.remove(model)
+        return false
+    }
+    @Synchronized fun failed(model:String){
+        if(misses.size>=128)misses.remove(misses.keys.first())
+        misses[model]=now()
+    }
+    @Synchronized fun reset()=misses.clear()
+}
+internal val searchCoverBackoff=CoverBackoff()
 private val coverLocks=Array(64){Mutex()}
 
 internal suspend fun loadRowImage(context:android.content.Context,loader:ImageLoader,url:String):BitmapImage? {
     val model=url.artworkAt(ROW_ART_PX)?:return null
-    return coverLocks[model.hashCode() and 63].withLock {
-        // Queue time does not consume the per-attempt network/decode budget.
-        withTimeoutOrNull(4500L){
-            val request=ImageRequest.Builder(context).data(model).size(ROW_ART_PX).build()
-            (loader.execute(request) as? SuccessResult)?.image as? BitmapImage
+    val original=com.music.aria.ui.components.appleVerifiedCdnCoverFallbackUrl(model)
+    for(rendition in listOfNotNull(model,original).distinct()){
+        val image=coverLocks[rendition.hashCode() and 63].withLock {
+            if(searchCoverBackoff.skip(rendition))return@withLock null
+            val decoded=withTimeoutOrNull(4500L){
+                val request=ImageRequest.Builder(context).data(rendition).size(ROW_ART_PX).build()
+                (loader.execute(request) as? SuccessResult)?.image as? BitmapImage
+            }
+            currentCoroutineContext().ensureActive()
+            if(decoded==null)searchCoverBackoff.failed(rendition)
+            decoded
         }
+        if(image!=null)return image
     }
+    return null
 }
 
 private val lookup by lazy { ItunesCatalogClient() }

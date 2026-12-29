@@ -50,22 +50,33 @@ class AriaArtworkDrawTest {
         detail.writeText("case\tmode\tsource\tcache\tload_ms\tbefore_decode_ms\tdecode_to_success_ms\n")
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         var label=""
-        val loader=ImageLoader.Builder(context).eventListenerFactory(object:coil3.EventListener.Factory{
+        val client=artworkHttpClient()
+        val loader=ImageLoader.Builder(context).components{
+            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory={client}))
+        }.eventListenerFactory(object:coil3.EventListener.Factory{
             override fun create(request:ImageRequest)=object:coil3.EventListener(){
                 val run=label
                 val start=now()
                 var decode=-1L
                 override fun decodeStart(request:ImageRequest,decoder:Decoder,options:Options){decode=now()}
-                override fun onSuccess(request:ImageRequest,result:SuccessResult){
-                    val finish=now()
+                override fun onError(request:ImageRequest,result:coil3.request.ErrorResult){
+                    val code=com.music.aria.data.catalog.metadata.catalogCoverFailureCategory(result.throwable)
+                    val size=if(request.data.toString().contains("100x100"))"thumb" else "normal"
+                    synchronized(detail){detail.appendText(listOf(run,source(request),code+"_"+size,now()-start,-1,-1).joinToString("\t")+"\n")}
+                }
+                private fun source(request:ImageRequest):String {
                     val hostName=runCatching{java.net.URI(request.data.toString()).host}.getOrNull().orEmpty()
-                    val source=when{
+                    return when{
                         hostName.endsWith(".mzstatic.com")->"apple"
                         hostName.endsWith(".scdn.co")||hostName.endsWith(".spotifycdn.com")->"spotify"
                         hostName.endsWith(".googleusercontent.com")||hostName.endsWith(".ytimg.com")->"ytm"
+                        hostName.endsWith("archive.org")||hostName.endsWith("coverartarchive.org")->"caa"
                         else->"other"
                     }
-                    synchronized(detail){detail.appendText(listOf(run,source,result.dataSource,finish-start,
+                }
+                override fun onSuccess(request:ImageRequest,result:SuccessResult){
+                    val finish=now()
+                    synchronized(detail){detail.appendText(listOf(run,source(request),result.dataSource,finish-start,
                         if(decode<0)-1 else decode-start,if(decode<0)-1 else finish-decode).joinToString("\t")+"\n")}
                 }
             }
@@ -75,7 +86,9 @@ class AriaArtworkDrawTest {
         val canvas=Canvas(Bitmap.createBitmap(1100,1650,Bitmap.Config.ARGB_8888))
         var total=0
         try {
-            files.forEachIndexed{case,file->
+            files.forEachIndexed{_,file->
+                val case=file.name.removePrefix("case-")
+                searchCoverBackoff.reset()
                 val rows=file.readLines().map{line->line.split('\t').mapNotNull{field->
                     val p=providers.singleOrNull{it.providerId==field.substringBefore('=')}?:return@mapNotNull null
                     SearchArtworkSource(p,field.substringAfter('='))
@@ -84,7 +97,7 @@ class AriaArtworkDrawTest {
                 loader.memoryCache?.clear()
                 loader.diskCache?.clear()
                 for(mode in listOf("cold","warm","disk")){
-                    if(mode=="disk")loader.memoryCache?.clear()
+                    if(mode=="disk"){loader.memoryCache?.clear();searchCoverBackoff.reset()}
                     label="$case\t$mode"
                     val draws=ConcurrentHashMap<Int,Long>()
                     val errors=AtomicInteger()

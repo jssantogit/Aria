@@ -54,7 +54,21 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaNativeArtworkIdentityTest
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaNativeArtworkIdentityTest --tests com.music.aria.AppleVerifiedEditionArtworkResolverTest --tests com.music.aria.AppleVerifiedGroupCardArtworkResolverTest --tests com.music.aria.CoverArtArchiveFallbackTest --tests com.music.aria.CanonicalPublicArtworkPriorityTest --tests com.music.aria.AppleCoverRecoveryTest --tests com.music.aria.data.canvas.VisualArtworkPrefetchTest
+      - name: Sample public release IDs with front covers for independent archive checks
+        run: |
+          mkdir -p "$ARIA_ART_SAMPLE"
+          python3 - <<'PY'
+          import urllib.request, json, os, pathlib, uuid
+          url="https://musicbrainz.org/ws/2/release?artist=b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d&status=official&fmt=json&limit=50"
+          try:
+              req=urllib.request.Request(url,headers={"User-Agent":"Aria/1.0 (https://github.com/jssantogit/Aria)"})
+              with urllib.request.urlopen(req,timeout=18) as r: rows=json.load(r)["releases"]
+              ids=[str(uuid.UUID(x["id"])) for x in rows if x.get("cover-art-archive",{}).get("front")][:3]
+              pathlib.Path(os.environ["ARIA_ART_SAMPLE"],"releases").write_text("\n".join(ids))
+              print("archive candidates",len(ids))
+          except (OSError,ValueError,KeyError): print("archive sample unavailable")
+          PY
       - name: Collect verified search samples
         run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaVerifiedSearchSessionLiveTest
       - name: Render cold and warm covers in Android

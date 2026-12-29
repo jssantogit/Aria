@@ -26,6 +26,7 @@ class AriaVerifiedSearchSessionLiveTest{
         val corpus=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
         val report=mutableListOf("case\tsettled\tvisible\tartists\talbums\ttracks\tmatching_artist\tmatching_track\tams_representatives\tspotify_representatives\tytm_representatives\tconsensus\tverified_single\tduplicate_identity\tlatency_ms\traw_candidates\tseeds\tcompound_hints\tsupplemental\tgraph_artists\tgraph_tracks\twith_artwork\tproof_target_tracks\tcandidate_target_tracks\tverified_official_labels\tfirst_visible_ms")
         var exactArtistCases=0;var exactTrackCases=0;var officialVariant=false
+        val exactAlbums=linkedSetOf<Long>()
         for((i,q) in corpus.withIndex()){
             val start=System.currentTimeMillis()
             session.start(q,CatalogSearchKind.entries.toSet())
@@ -35,6 +36,7 @@ class AriaVerifiedSearchSessionLiveTest{
             val all=session.visibleVerifiedRows().take(20)
             // Local handoff only. Never upload CDN URLs or use a user account.
             System.getenv("ARIA_ART_SAMPLE")?.let { folder->
+                exactAlbums+=all.flatMap{it.artworkSources}.mapNotNull{it.appleAlbumId}
                 val input=File(folder,"case-$i")
                 input.parentFile.mkdirs()
                 input.writeText(all.take(6).joinToString("\n"){row->
@@ -91,6 +93,35 @@ class AriaVerifiedSearchSessionLiveTest{
         assertTrue(repeatSettled&&repeated.count{it.identity.kind==CatalogSearchKind.ARTIST&&ariaSearchFold(it.title)=="newjeans"}==1)
         report+="repeat\t$repeatSettled\t${repeated.size}\tinstant_proven=${immediate.size}\tmemo_ms=$memoMs\trefresh_ms=${System.currentTimeMillis()-repeatStart}"
         session.clear()
+        System.getenv("ARIA_ART_SAMPLE")?.let{folder->
+            val cap=ProviderCapability.RELEASE_ARTWORK
+            val itunes=BuiltInProviderKeys.ITUNES
+            val caa=BuiltInProviderKeys.COVER_ART_ARCHIVE
+            val fallbackGate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                listOf(itunes,caa).map{ProviderDescriptor(it,setOf(cap),ProviderReadiness.READY)},
+                mapOf(cap to listOf(ProviderChoice(itunes,true,0),ProviderChoice(caa,true,1)))))
+            val client=ItunesCatalogClient(KtorItunesCatalogTransport(admission=RateLimitedProviderTransport{fallbackGate})){fallbackGate}
+            val archive=CoverArtArchive(PolicyGuardedCoverArtArchiveTransport(KtorCoverArtArchiveTransport(),{fallbackGate}))
+            val extras=mutableListOf<String>()
+            for(id in exactAlbums.take(3)){
+                val result=client.lookupAlbumForArtwork(id,"br") as? ItunesCatalogResult.Success
+                result?.items?.singleOrNull{it.id==id&&it.type==ItunesCatalogItemType.ALBUM&&it.storefront=="br"}?.artworkUrl?.let{
+                    extras+=itunes.providerId+"="+it
+                }
+            }
+            val mb=File(folder,"releases")
+            if(mb.exists())for(id in mb.readLines().take(3)){
+                kotlinx.coroutines.delay(1100)
+                archive.findPublicReleaseFront(id)?.let{extras+=caa.providerId+"="+it}
+            }
+            if(extras.isNotEmpty())File(folder,"case-extras").writeText(extras.joinToString("\n"))
+            // Independently exercise the alternatives, without changing the real source order.
+            for(key in keys){
+                val sample=File(folder).listFiles().orEmpty().filter{it.name.matches(Regex("case-[0-9]+"))}
+                    .flatMap{it.readLines()}.flatMap{it.split('\t')}.filter{it.startsWith(key.providerId+"=")}.distinct().take(5)
+                if(sample.isNotEmpty())File(folder,"case-provider-"+key.providerId).writeText(sample.joinToString("\n"))
+            }
+        }
         val dir=File(System.getenv("ARIA_VERIFIED_SESSION_REPORT")?:"build/verified-session")
         check(dir.exists()||dir.mkdirs())
         File(dir,"verified-search-session.tsv").writeText(report.joinToString("\n")+"\n")
