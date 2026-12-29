@@ -60,6 +60,25 @@ internal class AriaIndexEngine(
                 a.name.isNotBlank()&&a.ids.values.all{it.isNotBlank()}
         }}.orEmpty()
     }
+    /** Schedule only observed IDs. A match here neither admits a result nor
+     * removes competing names from the definitive verification pass. */
+    fun previewIds(query:String,observed:List<AriaDirectReferenceReader.Seed>):Map<AriaReferenceCatalog,String>{
+        val name=indexArtistKey(query)
+        if(name.isBlank())return emptyMap()
+        val page=candidates(query)
+        val literal=observed.filter{directReferenceArtistTitle(it.title)==directReferenceArtistTitle(query)}
+            .groupBy({it.catalog},{it.nativeId})
+        val match=page.singleOrNull{candidate->
+            indexArtistKey(candidate.name)==name &&
+                candidate.ids.count{(c,id)->id in literal[c].orEmpty()}>=2
+        }?:return emptyMap()
+        if(page.any{other->other!==match && other.ids.any{(c,id)->
+            match.ids[c]==id || id in literal[c].orEmpty()
+        }})return emptyMap()
+        val shared=match.ids.filterKeys{it in literal}
+        return if(shared.all{(c,id)->id in literal[c].orEmpty()})shared else emptyMap()
+    }
+
     fun seeds(query:String,observed:List<AriaDirectReferenceReader.Seed>):List<AriaDirectReferenceReader.Seed>{
         if(indexArtistKey(query).isEmpty())return emptyList()
         val page=candidates(query)

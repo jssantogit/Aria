@@ -308,11 +308,24 @@ internal class AriaContributionUiSession(
         val exact=all.filter{it.identity.kind==CatalogSearchKind.ARTIST&&
             directReferenceArtistTitle(it.title)==directReferenceArtistTitle(searchKey)}
         val artistLanes=lanes.filter{(l,_)->admitted(l)&&l.kind==CatalogSearchKind.ARTIST}
-        val provisional=loading&&!initialArtistProofAttempted&&kinds.size>1&&proofs.isEmpty()&&memoProof==null&&
-            artistLanes.size>=2&&artistLanes.values.none{it.loading||it.page==0}&&
-            exact.groupBy{it.identity.provider}.let{groups->groups.size>=2&&groups.values.all{items->items.map{it.identity.nativeId}.distinct().size==1}}
-        if(loading&&!provisional)return
-        val raw=if(provisional)exact else all
+        val provisional=loading
+        if(loading && (initialArtistProofAttempted || kinds.size<=1 || proofs.isNotEmpty() || memoProof!=null ||
+                artistLanes.size<2 || artistLanes.values.any{it.loading||it.page==0}))return
+        val raw=if(!loading)all else {
+            val groups=exact.groupBy{it.identity.provider}
+            if(groups.size<2)return
+            if(groups.values.all{items->items.map{it.identity.nativeId}.distinct().size==1})exact
+            else {
+                val ids=index.previewIds(searchKey,referenceArtistSeeds(exact,searchKey))
+                if(ids.isEmpty())return
+                val subset=exact.filter{row->
+                    val key=referenceSearchKey(row)
+                    key!=null && ids[key.catalog]==key.id
+                }
+                if(subset.map{it.identity.provider}.distinct().size<2)return
+                subset
+            }
+        }
         val special=raw.mapNotNull{row->referenceSearchKey(row)?.takeIf{officialSourceEditionLabel(it.catalog,row.title)}}.toSet()
         // An explicit Albums-tab artist query should sample exact credited
         // native album candidates as well as first shared source shelves.
@@ -330,7 +343,7 @@ internal class AriaContributionUiSession(
         val firstMixedPage=kinds==CatalogSearchKind.entries.toSet() && _search.value.visibleLimit==20 && page.isEmpty()
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verifyWindow(query,raw,page,firstMixedPage){partial->
+            val proof=try{trace.timedSearch("verify","-",if(!provisional)"final" else if(raw===exact)"early" else "indexed_early"){source.verifyWindow(query,raw,page,firstMixedPage){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch

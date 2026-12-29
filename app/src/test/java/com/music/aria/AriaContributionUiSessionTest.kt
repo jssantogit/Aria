@@ -180,6 +180,11 @@ class AriaContributionUiSessionTest {
         val seed=AriaDirectReferenceReader.Seed(spotify,"z".repeat(22),"Artist")
         assertEquals(youtube,index.seeds("Artist",listOf(seed)).single().catalog)
         assertTrue(index.seeds("Artist",listOf(seed,seed.copy(nativeId="other"))).isEmpty())
+        val homonyms=listOf(seed,seed.copy(nativeId="other"))
+        assertTrue(index.previewIds("Artist",homonyms).isEmpty())
+        val observed=homonyms+seed.copy(catalog=youtube,nativeId="UCartist")
+        assertEquals(a.ids,index.previewIds("Artist",observed))
+        assertTrue(index.previewIds("Unrelated",observed).isEmpty())
         assertNull(index.read("Artist",gate))
         val proof=evidenceFactory(gate).verify("Artist",emptyList())
         index.commit("Artist",gate,proof)
@@ -195,6 +200,7 @@ class AriaContributionUiSessionTest {
         val shared=AriaIndexEngine({listOf(a,other.copy(ids=mapOf(spotify to seed.nativeId)))})
         shared.commit("Artist",gate,proof)
         assertNull(shared.confirmedMbid("Artist",gate))
+        assertTrue(shared.previewIds("Artist",observed).isEmpty())
         assertTrue(shared.seeds("Artist",listOf(seed)).isEmpty())
         val conflict=AriaIndexEngine({listOf(a,other.copy(ids=a.ids))})
         conflict.commit("Artist",gate,proof)
@@ -395,7 +401,8 @@ class AriaContributionUiSessionTest {
     }
     @Test fun exactArtistLanesCanVerifyBeforeWorkLanesButFinalProofCanRevoke()=checkEarlyArtist(false)
     @Test fun failedFinalReadWithdrawsEarlyArtist()=checkEarlyArtist(true)
-    private fun checkEarlyArtist(fail:Boolean)=runTest{
+    @Test fun indexedHomonymsOnlyNarrowTheProvisionalPass()=checkEarlyArtist(false,true)
+    private fun checkEarlyArtist(fail:Boolean,homonyms:Boolean=false)=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         fun providerAdapter(provider:ProviderKey)=object:CatalogSearchAdapter{
             override val key=provider
@@ -406,19 +413,26 @@ class AriaContributionUiSessionTest {
                 val rows=if(request.kind==CatalogSearchKind.ARTIST)listOf(
                     CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,id,market),"Artist",null))
                 else {delay(100);emptyList()}
+                val extra=if(homonyms&&provider==s&&request.kind==CatalogSearchKind.ARTIST)
+                    listOf(CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,"x".repeat(22),market),"Artist",null)) else emptyList()
                 return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,
-                    request.kind,rows,request.page,false,false,null))
+                    request.kind,rows+extra,request.page,false,false,null))
             }
         }
         val pairs=matchDirectReferenceArtists(listOf(
             proofArtist(AriaReferenceCatalog.YOUTUBE_MUSIC,"UCartist",true),
             proofArtist(AriaReferenceCatalog.SPOTIFY,"z".repeat(22),false)))
         var calls=0
+        val sizes=mutableListOf<Int>()
         val ui=AriaContributionUiSession(this,{gate},{listOf(providerAdapter(y),providerAdapter(s))},
-            evidenceFactory={AriaReferenceSearchEvidence{_,_->
+            evidenceFactory={AriaReferenceSearchEvidence{_,input->
+                sizes+=input.size
                 calls++
                 if(calls==1)AriaReferenceSearchProof{pairs}else if(fail)error("unavailable")else AriaReferenceSearchProof{emptyList()}
             }})
+        if(homonyms)ui.attachIndex(AriaIndexEngine(lookup={listOf(AriaIndexArtist(
+            "02020202-0202-4202-a202-020202020202","Artist",mapOf(
+                AriaReferenceCatalog.SPOTIFY to "z".repeat(22),AriaReferenceCatalog.YOUTUBE_MUSIC to "UCartist")))}))
         ui.start("Artist",CatalogSearchKind.entries.toSet());runCurrent()
         assertEquals(1,calls)
         assertTrue(ui.search.value.loading)
@@ -426,6 +440,7 @@ class AriaContributionUiSessionTest {
         assertNotNull(ui.visibleProof(ui.visibleVerifiedRows().single()))
         advanceUntilIdle()
         assertEquals(2,calls)
+        if(homonyms)assertEquals(listOf(2,3),sizes)
         assertFalse(ui.search.value.loading)
         assertTrue(ui.visibleVerifiedRows().isEmpty())
         ui.clear()
