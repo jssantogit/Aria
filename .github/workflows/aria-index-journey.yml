@@ -61,7 +61,7 @@ jobs:
           rows=list(csv.DictReader(open("journey/journey.tsv"),delimiter="\t"))
           print("cases",len(rows),"bound",sum(r["bound"]=="true" for r in rows),"with_tracks",sum(int(r["tracks"])>0 for r in rows))
           print("Index paths",sum(int(r["index_tracks"])>0 for r in rows),"missing",[r["artist"] for r in rows if r["bound"]=="true" and r["index_tracks"]=="0"])
-          for field in ["index_ms","first_ms","settled_ms","new_session_ms","disk_ms"]:
+          for field in ["index_ms","first_ms","settled_ms","new_session_ms","disk_ms","page2_ms"]:
               t=sorted(int(r[field]) for r in rows if int(r[field])>=0)
               if t: print(field,"samples",len(t),"p50",statistics.median(t),"p95",t[math.ceil(.95*len(t))-1])
           PY
@@ -84,6 +84,8 @@ jobs:
           print("Reference root",json.load(open("journey/index.json"))["pins"]["reference"])
           print("Linked, bound, complete",sum(int(r["linked_candidates"])>0 for r in cases),
                 sum(r["bound"]=="true" for r in cases),sum(int(r["tracks"])>0 for r in cases))
+          advances=[int(r["page2"]) for r in cases if int(r["page2"])>=0]
+          print("Page totals",sum(advances),"full",advances.count(20),"of",len(advances))
           print("Page 2",[(r["artist"],r["page2"]) for r in cases if int(r["page2"])>=0])
           print("Unresolved",[(r["artist"],r["current_mb_check"]) for r in cases if not int(r["tracks"])])
           events=read("search-timing")

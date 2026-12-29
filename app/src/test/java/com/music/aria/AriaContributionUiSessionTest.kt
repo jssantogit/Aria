@@ -270,7 +270,10 @@ class AriaContributionUiSessionTest {
         assertNull(ui.detail.value)
         ui.open(key);assertNull(ui.detail.value)
     }
-    @Test fun userDrivenPagesKeepAllEarlierVerifiedRowsAndHonorTypeFilter()=runTest{
+    @Test fun userDrivenPagesKeepAllEarlierVerifiedRowsAndHonorTypeFilter()=checkPageWindows(false)
+    @Test fun shortMixedPageReadsEachWorkTypeAtMostOnce()=checkPageWindows(true)
+    private fun checkPageWindows(mixed:Boolean)=runTest{
+        val requested=mutableListOf<Pair<CatalogSearchKind,Int>>()
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         fun artistId(provider:ProviderKey)=if(provider==y)"UCartist"else "z".repeat(22)
         fun trackId(provider:ProviderKey,page:Int)=if(provider==y)"song$page"else ("t"+page).padEnd(22,'x')
@@ -287,7 +290,8 @@ class AriaContributionUiSessionTest {
                     CatalogSearchKind.TRACK->CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,trackId(provider,page),market),"Track $page","Artist",
                         artistNativeId=artistId(provider),albumNativeId=albumId(provider,page))
                 }
-                val more=request.kind==CatalogSearchKind.TRACK&&page<7
+                requested+=request.kind to page
+                val more=(request.kind==CatalogSearchKind.TRACK || mixed&&request.kind==CatalogSearchKind.ALBUM)&&page<7
                 return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,request.kind,listOf(item),
                     page,more,false,if(more)CatalogSearchContinuation(provider,request.kind,request.query,request.storefront,page+1,20,"next$page")else null))
             }
@@ -316,6 +320,19 @@ class AriaContributionUiSessionTest {
                     return AriaReferenceSearchProof{pairs}
                 }
             }})
+        if(mixed){
+            ui.start("Artist",CatalogSearchKind.entries.toSet());advanceUntilIdle()
+            requested.clear()
+            ui.more();advanceUntilIdle()
+            assertEquals(4,requested.size)
+            for(kind in listOf(CatalogSearchKind.ALBUM,CatalogSearchKind.TRACK)){
+                assertEquals(2,requested.count{it==(kind to 2)})
+            }
+            assertEquals(40,ui.search.value.visibleLimit)
+            assertFalse(ui.search.value.loading)
+            ui.clear()
+            return@runTest
+        }
         ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
         assertEquals(listOf("Track 1"),ui.visibleVerifiedRows().map{it.title})
         repeat(6){step->

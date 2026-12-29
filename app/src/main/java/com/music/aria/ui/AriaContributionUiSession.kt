@@ -294,7 +294,7 @@ internal class AriaContributionUiSession(
             hasMore=deferredEditions||rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
             loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
     }
-    private fun scheduleProof(fillDeferredPage:Boolean=false){
+    private fun scheduleProof(fillDeferredPage:Boolean=false,complement:CatalogSearchKind?=null){
         if(proofPending)return
         val current=owner?.takeIf{gate()===it}?:return
         val source=evidenceReader?:return
@@ -334,7 +334,10 @@ internal class AriaContributionUiSession(
             referencePageEditionCandidates(raw,raw,searchKey) else emptySet()
         val page=pagePreferred+albumPreferred
         val input=Triple(referenceArtistSeeds(raw,searchKey),preferredReferenceEditions(raw,searchKey)+page,special)
-        if(!provisional&&input==lastProofInput)return
+        if(!provisional&&input==lastProofInput){
+            completeShortWindow(complement)
+            return
+        }
         if((input.first+trace.timedSearch("index","-","seeds"){index.seeds(searchKey,input.first)}).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
             if(!loading){storeArtist(searchKey,null);index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
             return
@@ -364,12 +367,12 @@ internal class AriaContributionUiSession(
                 if(proof!=null)rememberQueryMemo(current)
             }
             proofPending=false
-            // One user gesture may need both the deferred editions and one
-            // native cursor. Never advance the visible limit a second time.
+            // Finish deferred editions before consuming any native cursors.
             if(fillDeferredPage && proof!=null && !deferredEditions &&
                 verifiedRows().size < _search.value.visibleLimit) {
                 if(loadNextWindow())return@launch
             }
+            if(proof!=null && completeShortWindow(complement))return@launch
             scheduleProof();publish()
         }
         proofJob=job;job.start()
@@ -455,7 +458,7 @@ internal class AriaContributionUiSession(
         for(lane in needed)if(lane !in lanes){lanes[lane]=LanePage();load(lane)}
         scheduleProof();publish()
     }
-    private fun load(lane:Lane,batch:MutableList<Job>?=null){
+    private fun load(lane:Lane,batch:MutableList<Job>?=null,complement:CatalogSearchKind?=null){
         val old=lanes[lane]?:return
         if(old.loading||old.exhausted||!admitted(lane))return
         val source=reader?:return
@@ -477,23 +480,38 @@ internal class AriaContributionUiSession(
                 }
                 else->lanes[lane]=old.copy(loading=false)
             }
-            scheduleProof();publish()
+            scheduleProof(complement=complement);publish()
         }
         jobs[lane]=job
         if(batch==null)job.start() else batch+=job
     }
 
+    // Only a mixed search can use a second type. The complementary batch
+    // cannot schedule another batch or advance the user-visible limit.
+    private fun completeShortWindow(kind:CatalogSearchKind?):Boolean {
+        if(kind==null || kinds.size<=1 || kind !in kinds || _search.value.visibleLimit<=20 ||
+            proofPending || deferredEditions || lanes.any{(l,p)->admitted(l)&&p.loading})return false
+        if(verifiedRows().size>=_search.value.visibleLimit)return false
+        return loadNextWindow(kind)
+    }
+
     // Request one matching window across providers. Register all lanes
     // before any adapter can finish synchronously and start verification.
-    private fun loadNextWindow():Boolean {
+    private fun loadNextWindow(only:CatalogSearchKind?=null):Boolean {
         val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys
         val choices=listOf(CatalogSearchKind.ALBUM,CatalogSearchKind.TRACK,CatalogSearchKind.ARTIST)
             .filter{kind->pending.any{it.kind==kind}}
         if(choices.isEmpty())return false
-        val kind=choices[laneTurn++ % choices.size]
+        if(only!=null && only !in choices)return false
+        val kind=only ?: choices[laneTurn++ % choices.size]
+        val complement=if(only!=null || kinds.size<=1)null else when(kind){
+            CatalogSearchKind.ALBUM -> CatalogSearchKind.TRACK
+            CatalogSearchKind.TRACK -> CatalogSearchKind.ALBUM
+            else -> null
+        }
         val batch=mutableListOf<Job>()
         pagePreferred=emptySet()
-        for(lane in pending)if(lane.kind==kind)load(lane,batch)
+        for(lane in pending)if(lane.kind==kind)load(lane,batch,complement)
         batch.forEach{it.start()}
         return batch.isNotEmpty()
     }

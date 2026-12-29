@@ -103,7 +103,7 @@ class AriaIndexEngineLiveTest{
             choices=mapOf(identity to listOf(ProviderChoice(mbKey,true,0)))))
         val client=MusicBrainzClient(admission={mbGate})
         val report=File(folder,"journey.tsv")
-        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\n")
+        report.writeText("genre\tartist\tindex_ms\tmb_candidates\tbound\tfirst_ms\tsettled_ms\tnew_session_ms\tvisible\tart\tpage2\talbums\ttracks\tmenu\tartist_art\talbum_art\tlinked_candidates\tbest_id_overlap\tverified_sources\tcurrent_mb_check\tcurrent_mb_ms\tindex_groups\tindex_tracks\tindex_format\tdisk_ms\tdisk_visible\tpage2_ms\n")
         var paths=0;var bound=0;var paged=0;var restored=0
         val timings=File(folder,"search-timing.tsv")
         timings.writeText("case\tstage\tsource\toperation\tstart_us\tend_us\toutcome\trepeat\n")
@@ -191,13 +191,16 @@ class AriaIndexEngineLiveTest{
             if(reused!=null){assertNotNull(group);assertEquals(group?.identity,fresh.visibleProof(reused)?.identity);restored++}
             fresh.clear()
             var second=-1
+            var pageMs=-1L
             if(rows.size==20&&ui.search.value.hasMore){
+                val pageStart=System.nanoTime()
                 ui.more()
                 withTimeout(180000){ui.search.first{!it.loading}}
                 val expanded=ui.visibleVerifiedRows().take(40).map{checkNotNull(ui.visibleProof(it)).identity}
                 assertEquals(prefix,ui.visibleVerifiedRows().take(ids.size).map{it.identity.kind to ariaSearchFold(it.title)})
                 assertEquals(expanded.distinct().size,expanded.size)
                 assertEquals(40,ui.search.value.visibleLimit)
+                pageMs=(System.nanoTime()-pageStart)/1_000_000
                 second=expanded.size-ids.size
                 if(second>0)paged++
             }
@@ -265,7 +268,7 @@ class AriaIndexEngineLiveTest{
             val checkMs=(System.nanoTime()-checkStart)/1_000_000
             report.appendText(listOf(c.field("genre"),q,c.field("index_ms"),data.getValue(sourceNameKey(q)).size,
                 mb!=null,firstMs,settled,reusedMs,rows.size,rows.count{!it.artworkUrl.isNullOrBlank()},
-                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format,diskMs,replay.size).joinToString("\t")+"\n")
+                second,albums,tracks,menu,artistArt,albumArt,linked,overlap,sources,check,checkMs,firstGroup?.total()?:0,trackTotal,format,diskMs,replay.size,pageMs).joinToString("\t")+"\n")
             ui.clear()
         }
         cacheDir.deleteRecursively()
