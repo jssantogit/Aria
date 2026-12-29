@@ -171,7 +171,7 @@ class AriaArtworkDrawTest {
             // Measure one continuous interval. Results are composed as they
             // arrive, including replacements before the session settles.
             val timeline=File("build/cover-report/search-to-draw.tsv")
-            timeline.writeText("arm\tquery_no\trows_ms\tfirst_cover_ms\tsettled_ms\tfinal_set_drawn_ms\tready_ms\tvisible\tdrawn\tmissing\n")
+            timeline.writeText("arm\tquery_no\trows_ms\tfirst_cover_ms\tsettled_ms\tfinal_set_drawn_ms\tready_ms\tvisible\tdrawn\tmissing\tstatus\tquery\n")
             val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
                 ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)
             val keys=providers.take(3)
@@ -193,6 +193,7 @@ class AriaArtworkDrawTest {
             }
             check(data.size==16)
             val completed=mutableSetOf<String>()
+            val failures=mutableListOf<String>()
             // Flip the order per query; use a fresh session and clear both image caches.
             for(pass in 0..1)for((index,query) in queries.withIndex()){
                 val indexed=(index+pass)%2==0
@@ -240,24 +241,49 @@ class AriaArtworkDrawTest {
                         }
                     }
                     worker.launch{ session.start(query,CatalogSearchKind.entries.toSet()); started=true }
-                    ui.waitUntil(timeoutMillis=200000){
+                    // Empty searches need no frame. Measure deadlines on the same
+                    // monotonic clock as live network reads, not Compose virtual time.
+                    var status="pending"
+                    try { ui.waitUntil(timeoutMillis=150000){
                         ui.runOnUiThread{
-                            if(session.search.value.rows.isNotEmpty())host.draw(canvas)
-                            settled>=0 && finalRows.all{times.containsKey(it)||it in absent}
+                            val state=session.search.value
+                            val rows=state.rows.take(6)
+                            if(rows.isNotEmpty())host.draw(canvas)
+                            val done=started && state.query==query && !state.loading
+                            val elapsed=now()-start
+                            status=when{
+                                done && rows.isEmpty()->"empty"
+                                done && settled>=0 && finalRows==rows && rows.all{times.containsKey(it)}->"drawn"
+                                done && settled>=0 && finalRows==rows && rows.all{times.containsKey(it)||it in absent}->"missing"
+                                !done && elapsed>=90000L->"search_timeout"
+                                done && elapsed>=(if(settled>=0)settled+30000L else 120000L)->"draw_timeout"
+                                else->"pending"
+                            }
+                            if(status!="pending"){
+                                finalRows=rows
+                                if(done && settled<0)settled=elapsed
+                            }
+                            status!="pending"
                         }
                     }
+                    } catch (_: androidx.compose.ui.test.ComposeTimeoutException) {
+                        status="compose_timeout"
+                        finalRows=session.search.value.rows.take(6)
+                    }
                     val finalTimes=finalRows.mapNotNull{times[it]}
-                    val last=if(finalTimes.size==finalRows.size)finalTimes.maxOrNull()?:-1L else -1L
+                    val last=if(status=="drawn")finalTimes.maxOrNull()?:-1L else -1L
                     val ready=if(last<0)-1L else maxOf(last,settled)
                     timeline.appendText(listOf(arm,index,firstRows,times.values.minOrNull()?:-1L,settled,last,
-                        ready,finalRows.size,finalTimes.size,finalRows.size-finalTimes.size).joinToString("\t")+"\n")
+                        ready,finalRows.size,finalTimes.size,finalRows.size-finalTimes.size,status,query).joinToString("\t")+"\n")
                     if(ready>=0)completed.add(arm)
+                    if(status!="drawn" && status!="empty")failures.add("$arm/$index=$status")
                 }finally{
                     worker.cancel()
                     ui.runOnIdle{screen={}}
                     ui.waitForIdle()
                 }
             }
+            check(failures.isEmpty()){"Incomplete cases: $failures"}
             check(completed.size==2){"No complete live search reached draw"}
         }finally{loader.shutdown()}
     }
