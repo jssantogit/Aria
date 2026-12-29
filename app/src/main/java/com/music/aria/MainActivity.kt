@@ -8620,7 +8620,27 @@ private fun AriaApp(
             // The original state owners remain in the parent composition.
             @Composable
             fun CanonicalSearchContextOverlays() {
+                val handle=authorialDetail
+                val seed=heldCatalogSearchRow
+                val startByGenre:((CanonicalCatalogSearchRow)->Unit)? =
+                    if(handle!=null && seed!=null && handle.canSeedGenreStation(seed) &&
+                        com.music.aria.ui.ariaPlaylistStationEnabled()){
+                        { row ->
+                            fun active()=row===seed && authorialOpened?.second===handle &&
+                                authorialOpened?.first==selectedTab && handle.canSeedGenreStation(row) &&
+                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() && !showSettings &&
+                                !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                            if(active()){
+                                val generation=++playRequestGeneration
+                                executeAriaStation(com.music.aria.ui.AriaStationRequest.Playlist(handle,row),
+                                    {generation==playRequestGeneration && active()}){
+                                    if(active())Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }else null
                 CanonicalSearchHeldMenus(
+                    onGenreStation = startByGenre,
                     catalogRow = heldCatalogSearchRow,
                     catalogOrigin = heldCatalogSearchOrigin,
                     publicPlaylist = heldPublicPlaylistSearchRow,

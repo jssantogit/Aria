@@ -52,6 +52,12 @@ internal data class AriaAuthorialPlaylist(
 internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlaylist,
     val signed:AriaSignedPlaylistPresentation?=null,val authorized:()->Boolean) {
     fun current()=authorized()&&signed?.current()!=false
+    // Only local Panorama has a pool built exclusively from the exact genre
+    // track route. Discovery can include context-only rows and is ineligible.
+    fun canSeedGenreStation(seed:CanonicalCatalogSearchRow):Boolean =
+        current() && signed==null && playlist.recipe==AriaAuthorialRecipe.PANORAMA &&
+            ariaGenreTrackSegment(playlist.scope)!=null && playlist.members.size>1 &&
+            playlist.members.any{it===seed}
     fun contains(row:CanonicalCatalogSearchRow)=current()&&row in (signed?.rows?:playlist.members)
     /** Whole-play and clicked-row suffix use complete current membership,
      * never the 20-card UI preview. The local playback gate resolves assets. */
@@ -205,11 +211,14 @@ internal class AriaPlaylistStation private constructor(
     private val allowed:()->Boolean,
     candidates:List<AriaStationCandidate>,
     private val years:Map<String,Int>,
+    seed:CanonicalCatalogSearchRow?,
 ){
     private val members=candidates.associateBy{it.recordingId}
     private val credits=candidates.associate{it.recordingId to it.credit.trim().lowercase(Locale.ROOT)}
     private val remaining=candidates.toMutableList()
-    private val recent=mutableListOf<String>()
+    private val recent=mutableListOf<String>().apply{
+        seed?.subtitle?.trim()?.lowercase(Locale.ROOT)?.let{add(it)}
+    }
     private val yearCounts=mutableMapOf<Int,Int>()
     @Volatile private var revoked=false
     fun current():Boolean{
@@ -235,14 +244,14 @@ internal class AriaPlaylistStation private constructor(
         return if(current())AriaStationWindow(batch,remaining.isNotEmpty()) else null
     }
     companion object{
-        fun open(handle:AriaAuthorialPlaylistHandle,allowed:()->Boolean):AriaPlaylistStation?{
-            if(!allowed())return null
+        fun open(handle:AriaAuthorialPlaylistHandle,seed:CanonicalCatalogSearchRow?=null,allowed:()->Boolean):AriaPlaylistStation?{
+            if(!allowed() || seed!=null && !handle.canSeedGenreStation(seed))return null
             val rows=handle.playback(null,false)?.rows?:return null
             val years=if(handle.playlist.recipe.id.endsWith("_decade")){
                 if(handle.stationDecade()==null)return null
                 handle.signed?.decadeYears(handle.playlist)?:return null
             }else emptyMap()
-            val candidates=rows.map{row->
+            val candidates=rows.filterNot{it.musicBrainzId==seed?.musicBrainzId}.map{row->
                 AriaStationCandidate(row.musicBrainzId,row.subtitle.orEmpty(),buildJsonObject{
                     putJsonObject("identity"){
                         put("namespace","musicbrainz_recording")
@@ -253,7 +262,7 @@ internal class AriaPlaylistStation private constructor(
                     put("credit",row.subtitle.orEmpty())
                 })
             }
-            return AriaPlaylistStation(handle,allowed,candidates,years).takeIf{it.current()}
+            return AriaPlaylistStation(handle,allowed,candidates,years,seed).takeIf{it.current()}
         }
     }
 }

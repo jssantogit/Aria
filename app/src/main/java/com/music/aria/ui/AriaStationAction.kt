@@ -16,7 +16,7 @@ import kotlinx.coroutines.*
 internal fun ariaPlaylistStationEnabled()=musicAllowed(MusicFeature.STATIONS)
 internal const val ARIA_STATION_PREFIX="aria_station_recipe:"
 internal sealed interface AriaStationRequest {
-    data class Playlist(val handle:AriaAuthorialPlaylistHandle):AriaStationRequest
+    data class Playlist(val handle:AriaAuthorialPlaylistHandle,val seed:com.music.aria.ui.screens.CanonicalCatalogSearchRow?=null):AriaStationRequest
     data class Genre(val segment:String,val descriptor:AriaSignedStationDescriptor):AriaStationRequest
     data class Artist(val profile:AriaSignedArtistProfile,val revision:String):AriaStationRequest
 }
@@ -47,7 +47,7 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                             gate.planCollection(refs,intent,requireFirst=false,shuffle=false,selectedIndex=null)?.plan
                         when(request){
                             is AriaStationRequest.Playlist->{
-                                val q=AriaPlaylistStation.open(request.handle,::authorized)?:return@withContext null
+                                val q=AriaPlaylistStation.open(request.handle,request.seed,::authorized)?:return@withContext null
                                 AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
                             }
                             is AriaStationRequest.Genre->{

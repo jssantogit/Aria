@@ -50,6 +50,7 @@ internal fun catalogTrackMenuEntries(
     onTogglePin: (() -> Unit)? = null,
     onViewSource: (() -> Unit)? = null,
     sourceLabel: String? = null,
+    onGenreStation: (() -> Unit)? = null,
 ): List<TrackMenuEntry> = buildList {
     addAll(trackMenuEntries(
         ContextualActionId.PLAY to onPlay,
@@ -58,6 +59,9 @@ internal fun catalogTrackMenuEntries(
         ContextualActionId.ADD_TO_PLAYLIST to onAddToPlaylist,
         ContextualActionId.EDIT_RATING to onEditRating,
     ))
+    onGenreStation?.let {
+        add(TrackMenuEntry.Action(ContextualActionId.START_RADIO, it, label = "Estação pelo gênero da faixa"))
+    }
     onOpen?.let {
         add(TrackMenuEntry.Action(
             if (openAlbum) ContextualActionId.OPEN_ALBUM else ContextualActionId.OPEN_DETAILS,

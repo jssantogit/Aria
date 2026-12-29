@@ -96,4 +96,22 @@ class AriaAuthorialPlaylistTest {
         assertNull(reopened.next())
         assertNull(AriaPlaylistStation.open(handle){true})
     }
+
+    @Test fun genreSeedRequiresExactPanoramaMembershipAndNeverReturnsToQueue(){
+        val tracks=module("tracks",(1..36).map{row(it)})
+        val playlist=ariaGenreAuthorialPlaylists("Example",listOf(tracks)).first()
+        var current=true
+        val handle=AriaAuthorialPlaylistHandle(playlist){current}
+        val seed=playlist.members.first()
+        assertNull(AriaPlaylistStation.open(handle,seed.copy()){true})
+        assertNull(AriaPlaylistStation.open(handle.copy(playlist=playlist.copy(
+            recipe=AriaAuthorialRecipe.DISCOVERY)),seed){true})
+        val queue=checkNotNull(AriaPlaylistStation.open(handle,seed){true})
+        val batch=checkNotNull(queue.next())
+        assertTrue(batch.candidates.none{it.recordingId==seed.musicBrainzId})
+        assertNotEquals(seed.subtitle,batch.candidates.first().credit)
+        current=false
+        assertNull(queue.next())
+        assertFalse(handle.canSeedGenreStation(seed))
+    }
 }

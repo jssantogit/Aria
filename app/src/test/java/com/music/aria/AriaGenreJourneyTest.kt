@@ -97,6 +97,19 @@ class AriaGenreJourneyTest {
                 assertEquals(selection.rows,fromLast.rows)
                 assertEquals(selection.rows.lastIndex,fromLast.selectedIndex)
                 assertNull(handle.playback(last,true))
+                val seed=selection.rows.first()
+                val seeded=AriaPlaylistStation.open(handle,seed){allowed}
+                if(playlist.recipe==AriaAuthorialRecipe.PANORAMA){
+                    val queue=checkNotNull(seeded)
+                    val seen=mutableSetOf<String>()
+                    while(true){
+                        val window=checkNotNull(queue.next())
+                        assertTrue(window.candidates.size in 1..20)
+                        for(item in window.candidates)check(seen.add(item.recordingId))
+                        if(!window.hasMore)break
+                    }
+                    assertEquals(selection.rows.drop(1).map{it.musicBrainzId}.toSet(),seen)
+                }else assertNull(seeded)
                 val rotation=checkNotNull(AriaPlaylistStation.open(handle){allowed})
                 val rotated=mutableSetOf<String>()
                 while(true){
