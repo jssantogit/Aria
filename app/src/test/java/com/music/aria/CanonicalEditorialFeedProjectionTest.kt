@@ -682,4 +682,31 @@ class CanonicalEditorialFeedProjectionTest {
         assertEquals(ytm,revoked.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
         assertEquals(stationB.items.single(),revoked.homeComplements.first().shelf.items.single())
     }
+
+    @Test fun homeRevocationRejectsStalePersonalTapsAndPreservesPublicShelves() {
+        val selection = CatalogEditorialSelection(state = UiState.Success(emptyList()), provider = null)
+        val item = ShelfItem("Track", "Artist", null, null, "catalog:RECORDING:a")
+        val personal = HomeShelf("Para você", listOf(item))
+        val shared = HomeShelf("Comunidade", listOf(item))
+        fun display(enabled: Boolean, token: String, fresh: Boolean) =
+            projectCanonicalHomeDisplay(emptyList(), selection, null,
+                communityShelf = shared,
+                personalRecommendationShelf = personal.takeIf {
+                    com.music.aria.ui.homePersonalAccessAllowed(enabled, token, fresh)
+                })
+        val initial = display(false, "", false)
+        val active = display(true, "session", true)
+        assertEquals(listOf("Comunidade", "Explore gêneros"), initial.map { it.title })
+        assertTrue(personal in active)
+        fun accepts(enabled: Boolean, token: String, fresh: Boolean, visible: List<HomeShelf>) =
+            com.music.aria.ui.homePersonalTapAllowed(enabled, token, fresh, visible, personal.title, item)
+        assertTrue(accepts(true, "session", true, active))
+        for ((enabled, token, fresh) in listOf(
+            Triple(false, "session", true), Triple(true, " ", true), Triple(true, "session", false),
+        )) {
+            assertEquals(initial.map { it.title }, display(enabled, token, fresh).map { it.title })
+            assertTrue(!accepts(enabled, token, fresh, active))
+        }
+        assertTrue(!accepts(true, "session", true, initial))
+    }
 }

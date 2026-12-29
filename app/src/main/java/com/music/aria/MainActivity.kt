@@ -1583,9 +1583,11 @@ private fun AriaApp(
         canonicalPersonalRecommendations, canonicalPersonalHeading,
         personalRecommendationNowMs, listenBrainzAccountEnabled, listenBrainzAccountToken,
     ) {
-        if (listenBrainzAccountEnabled && listenBrainzAccountToken.isNotBlank() &&
-            canonicalPersonalRecommendationIsFresh(
-                canonicalPersonalRecommendations, personalRecommendationNowMs,
+        if (com.music.aria.ui.homePersonalAccessAllowed(
+                listenBrainzAccountEnabled, listenBrainzAccountToken,
+                canonicalPersonalRecommendationIsFresh(
+                    canonicalPersonalRecommendations, personalRecommendationNowMs,
+                ),
             )
         ) canonicalPersonalRecommendationShelf(
             rows = canonicalPersonalRecommendations.verifiedRows,
@@ -3434,6 +3436,16 @@ private fun AriaApp(
             tabOrigin, shelfTitle, canonicalPersonalHeading, item.browseId,
             allowHome = true,
         )
+        // Reject stale taps before even resolving private rows from the cache.
+        if (isPersonalRecommendation && !com.music.aria.ui.homePersonalTapAllowed(
+                listenBrainzAccountEnabled, listenBrainzAccountToken,
+                canonicalPersonalRecommendationIsFresh(
+                    canonicalPersonalRecommendations, System.currentTimeMillis(),
+                ),
+                (latestCatalogHome.value as? UiState.Success)?.data.orEmpty(),
+                shelfTitle, item,
+            )
+        ) return@click
         val isWorldwideChart = tabOrigin == PlaybackSourceType.HOME &&
             shelfTitle == canonicalTrendingHeading &&
             worldwideTrendingShelf?.items?.any { it.browseId == item.browseId } == true

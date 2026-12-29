@@ -540,3 +540,16 @@ internal fun projectCanonicalGenreDisplay(
     // evidence. Use exactly the selection that composed the visible landing.
     return CatalogGenreDisplay(state, chosen.admittedProvider)
 }
+
+internal fun homePersonalAccessAllowed(enabled: Boolean, token: String, fresh: Boolean): Boolean =
+    enabled && token.isNotBlank() && fresh
+
+internal fun homePersonalTapAllowed(
+    enabled: Boolean,
+    token: String,
+    fresh: Boolean,
+    visible: List<HomeShelf>,
+    heading: String?,
+    item: com.music.aria.data.model.ShelfItem,
+): Boolean = homePersonalAccessAllowed(enabled, token, fresh) &&
+    visible.any { it.title == heading && item in it.items }
