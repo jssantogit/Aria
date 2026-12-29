@@ -210,6 +210,9 @@ internal object ProviderCapabilityRegistry {
         // MusicBrainz URL relation bridge requires the provider's editorial
         // capability as well; no automatic enablement or name-based match.
         for (capability in listOf(ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)){
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.APPLE_MUSIC_WEB,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="Apple Music",readiness=amsReadiness(),
+                supportsReordering=true,notes="Imagens vinculadas ao catálogo Apple Music."))
             add(ProviderInventoryEntry(key=BuiltInProviderKeys.YOUTUBE_MUSIC,capability=capability,
                 tab=ProviderSettingsTab.ARTWORK,displayName="YouTube Music",readiness=ProviderReadiness.READY,
                 supportsReordering=true,notes="Artwork por identidade nativa verificada; não inclui vídeo."))

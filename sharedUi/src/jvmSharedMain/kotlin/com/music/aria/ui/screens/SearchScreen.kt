@@ -212,6 +212,7 @@ data class IndexedCatalogSearchSupplement(
 /** Provider-neutral rows contributed to the same catalog result list. */
 data class NativeCatalogSearchUiRow(
     val key:String,val title:String,val subtitle:String,val artworkUri:String?,val artistPortrait:Boolean,
+    val cover:(@Composable (Modifier)->Unit)?=null,
 )
 data class NativeCatalogSearchSupplement(
     val rows:List<NativeCatalogSearchUiRow>,val hasMore:Boolean,val loading:Boolean,
@@ -991,7 +992,7 @@ fun SearchScreen(
                     itemsIndexed(source.rows,key={_,row->"catalog-native:"+row.key}){_,row->
                         NativeSearchResultRow(
                             row=NativeSearchRowUi(title=row.title,subtitle=row.subtitle,artworkUri=row.artworkUri,artistPortrait=row.artistPortrait),
-                            onClick={source.onOpen(row.key)},onLongPress=null,
+                            onClick={source.onOpen(row.key)},onLongPress=null,cover=row.cover,
                         )
                     }
                 }

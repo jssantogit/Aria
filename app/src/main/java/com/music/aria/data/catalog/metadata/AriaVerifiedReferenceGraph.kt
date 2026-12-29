@@ -174,14 +174,27 @@ internal fun verifiedReferenceSearchRows(
         val primary=chosen.second
         // Reuse only an admitted row in the same proof group, never a
         // similar name/image search. Alternate imagery needs its own lease.
-        val sameNativeArt=rowsForIdentity.asSequence().map{it.second.row}
-            .filter{it.identity==primary.row.identity}.mapNotNull{it.artworkUrl?.takeIf{url->url.startsWith("https://")}}.firstOrNull()
-        val art=if(primary.row.artworkUrl.isNullOrBlank())sameNativeArt?:rowsForIdentity.asSequence()
-            .map{it.second.row}
-            .filter{it.identity.provider!=primary.row.identity.provider&&allowAlternateArtwork(it)}
-            .mapNotNull{it.artworkUrl?.takeIf{url->url.startsWith("https://")}}
-            .firstOrNull() else null
-        val representative=if(art==null)primary else primary.copy(row=primary.row.copy(artworkUrl=art))
+        val admittedArt=rowsForIdentity.map{it.second.row}.filter{
+            it.identity==primary.row.identity || allowAlternateArtwork(it)
+        }
+        val sources=admittedArt.mapNotNull{row->
+            // A restored proof can predate template expansion in the adapter.
+            val image=if(row.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                row.artworkUrl?.contains('{')==true)
+                com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl(row.artworkUrl,160)
+                else row.artworkUrl
+            image?.takeIf{it.startsWith("https://")}?.let{SearchArtworkSource(row.identity.provider,it)}
+        }.distinctBy{it.provider}.toMutableList()
+        val album=admittedArt.filter{it.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+            it.identity.storefront=="br"}.mapNotNull{row->when(row.identity.kind){
+                CatalogSearchKind.ALBUM -> row.identity.nativeId
+                CatalogSearchKind.TRACK -> row.albumNativeId
+                else -> null
+            }?.toLongOrNull()?.takeIf{it>0}
+        }.distinct().singleOrNull()
+        if(album!=null)sources+=SearchArtworkSource(BuiltInProviderKeys.ITUNES,appleAlbumId=album)
+        val art=sources.firstOrNull{it.provider==primary.row.identity.provider}?.url ?: sources.firstOrNull()?.url
+        val representative=primary.copy(row=primary.row.copy(artworkUrl=art,artworkSources=sources))
         chosen.first.copy(sourceRank=rowsForIdentity.minOf{it.first.sourceRank}) to representative
     }
     // Seeing the literal artist name independently can restrict search

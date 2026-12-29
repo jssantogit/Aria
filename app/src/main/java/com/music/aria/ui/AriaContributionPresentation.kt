@@ -56,7 +56,8 @@ internal data class AriaContributionPresentation(
             rows=visible.take(state.visibleLimit).mapNotNull{r->
                 session.cardKey(r)?.let{key->NativeCatalogSearchUiRow(key,r.title,
                     if(r.identity.kind==CatalogSearchKind.ARTIST)"Artista" else r.subtitle.orEmpty(),
-                    r.artworkUrl,r.identity.kind==CatalogSearchKind.ARTIST)}
+                    r.artworkUrl,r.identity.kind==CatalogSearchKind.ARTIST,
+                    cover={modifier-> VerifiedSearchCover(r,modifier) })}
             },hasMore=matching&&state.hasMore,loading=!matching||state.loading,onOpen=session::open,onLoadMore=session::more,
         )
     }else null

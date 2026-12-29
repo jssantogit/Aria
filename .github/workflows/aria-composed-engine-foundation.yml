@@ -1,7 +1,7 @@
 name: Aria — combined engine foundation
 on:
   push:
-    branches: [feat/aria-composed-engine-20261227]
+    branches: [feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
     paths:
       - 'app/src/**'
       - 'shared/src/**'

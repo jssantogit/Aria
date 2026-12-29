@@ -24,6 +24,57 @@ class AriaNativeArtworkIdentityTest {
         put("id",id);put("relations",JsonArray(rows.toList()))
         if(groupId!=null)putJsonObject("release-group"){put("id",groupId)}
     }.toString()
+    @Test fun nativeCoverExpandsBeforeCoilAndRejectsUnknownTokens(){
+        val prefix="https://is1-ssl.mzstatic.com/image/thumb/Music/sample/"
+        fun expand(url:String)=com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl(url,160)
+        assertEquals(prefix+"160x160bb.jpg",expand(prefix+"{w}x{h}{c}.{f}"))
+        assertNull(expand(prefix+"{w}x{h}{missing}.jpg"))
+    }
+    @Test fun backoffExpiresAndDoesNotSuppressOtherRenditions(){
+        var now=0L
+        val cache=com.music.aria.ui.CoverBackoff{now}
+        cache.failed("one")
+        assertTrue(cache.skip("one"))
+        assertFalse(cache.skip("two"))
+        now=30000
+        assertFalse(cache.skip("one"))
+    }
+    @Test fun automaticCoverOrderAndDecodeFallback()=kotlinx.coroutines.runBlocking{
+        val expected=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,
+            BuiltInProviderKeys.YOUTUBE_MUSIC,BuiltInProviderKeys.ITUNES,BuiltInProviderKeys.COVER_ART_ARCHIVE)
+        val reverse=expected.reversed().mapIndexed{i,key->ProviderChoice(key,true,i)}
+        val order=musicOrder(ProviderCapability.RELEASE_ARTWORK,reverse,emptySet()).map{it.key}
+        assertEquals(expected,order)
+        assertEquals(reverse,musicOrder(ProviderCapability.RELEASE_ARTWORK,reverse,setOf(MusicFeature.AUTO)))
+        val sources=expected.mapIndexed{i,key->SearchArtworkSource(key,"https://example.org/$i")}
+        for(winner in expected.indices){
+            val seen=mutableListOf<Int>()
+            val result=com.music.aria.ui.firstDecodedCover(sources.reversed(),order,{true},{null}){url->
+                val i=url.last().digitToInt()
+                seen+=i
+                if(i<winner)error("decoder rejected asset")
+                i
+            }
+            assertEquals(winner,result)
+            assertEquals((0..winner).toList(),seen)
+        }
+        var revoked=false
+        val before=com.music.aria.ui.firstDecodedCover(sources,order,
+            {it.provider!=expected[1] && (!revoked || it.provider!=expected[0])},{null}){url->revoked=true;url}
+        assertEquals(sources[2].url,before)
+        try{
+            com.music.aria.ui.firstDecodedCover<String>(sources,order,{true},{null}){throw kotlinx.coroutines.CancellationException()}
+            fail("cancelled image advanced to fallback")
+        }catch(_:kotlinx.coroutines.CancellationException){}
+    }
+    @Test fun exactAppleEditionLinksOnly(){
+        val good=row(release,"https://music.apple.com/br/album/title/12345")
+        val wrong=row(release,"https://music.apple.com/br/album/title/12345?i=67")
+        val parsed=parseNativeArtLinks(NativeArtEntity.RELEASE,mbid,raw(good,wrong))
+        assertEquals("12345",parsed?.single()?.nativeId)
+        assertTrue(parseNativeArtLinks(NativeArtEntity.RELEASE,mbid,raw(good,
+            row(release,"https://music.apple.com/br/album/title/99")))!!.isEmpty())
+    }
     @Test fun publicSpotifyArtworkNeedsChoiceNotPersonalLogin(){
         val registry=ProviderCapabilityRegistry.inventory(spotifyConfigured=false)
         val entries=registry.filter{it.key==BuiltInProviderKeys.SPOTIFY&&

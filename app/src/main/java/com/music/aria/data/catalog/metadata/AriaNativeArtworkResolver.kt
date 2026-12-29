@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.metadata
 
 import com.music.aria.data.catalog.provider.spotify.*
+import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.catalog.provider.youtubemusic.*
 import com.music.aria.data.providers.*
 import java.net.URI
@@ -40,6 +41,12 @@ private fun link(kind:NativeArtEntity,type:String,url:String):NativeArtLink?{
     if(u.scheme!="https"||u.port!=-1||u.rawUserInfo!=null||u.rawFragment!=null||u.rawPath?.contains('%')!=false)return null
     val path=u.rawPath.trim('/').split('/')
     val allowed=when(kind){NativeArtEntity.ARTIST->artistSpotify;NativeArtEntity.RELEASE->releaseStreaming;NativeArtEntity.RECORDING->recordingStreaming;else->return null}
+    if(u.host=="music.apple.com" && u.rawQuery==null && path.size in 3..4 &&
+        path[0]=="br" && path.last().matches(Regex("[1-9][0-9]{0,17}")) &&
+        ((kind==NativeArtEntity.RELEASE && type in releaseStreaming && path[1]=="album") ||
+         (kind==NativeArtEntity.ARTIST && type in artistSpotify && path[1]=="artist"))){
+        return NativeArtLink(BuiltInProviderKeys.APPLE_MUSIC_WEB,kind,path.last())
+    }
     if(u.host=="open.spotify.com"&&type in allowed&&u.rawQuery==null){
         val k=when(kind){NativeArtEntity.ARTIST->Kind.ARTIST;NativeArtEntity.RELEASE->Kind.ALBUM;else->Kind.TRACK}
         if(path.size!=2||path[0]!=k.wire||!path[1].matches(Regex("[A-Za-z0-9]{22}")))return null
@@ -98,6 +105,22 @@ internal class AriaNativeArtworkResolver(
     private val cache=LinkedHashMap<String,Memo>(128,.75f,true)
     private val mb=MusicBrainzClient()
     private val graph=MusicBrainzCatalogGraph(mb)
+    private val apple by lazy { AppleMusicWebEditorialGateway(
+        AppleMusicWebCatalog(AppleMusicWebPolicyTransport(admission=RateLimitedProviderTransport{gate})),gate) }
+    private fun <T> appleValue(result:ProviderCallResult<AppleMusicWebEditorialResult<T>>):T? =
+        when(val outcome=(result as? ProviderCallResult.Success)?.value?.outcome){
+            is AppleMusicWebOutcome.Complete->outcome.value
+            is AppleMusicWebOutcome.Partial->outcome.value
+            else->null
+        }
+    private suspend fun appleImage(ref:NativeArtLink):String? {
+        val row=when(ref.kind){
+            NativeArtEntity.RELEASE->appleValue(apple.album(ref.nativeId,"br"))?.identity
+            NativeArtEntity.ARTIST->appleValue(apple.artist(ref.nativeId,"br"))?.identity
+            else->null
+        }
+        return appleMusicWebArtworkUrl(row?.takeIf{it.id==ref.nativeId&&it.storefront=="br"}?.artworkUrl)
+    }
     private val ytm by lazy{YouTubeMusicCatalogGateway(YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{gate}),gate)}
     private fun spotifyArtworkAllowed(capability:ProviderCapability)=
         ProviderRuntime.gateOrNull()===gate&&gate.open(capability,BuiltInProviderKeys.SPOTIFY)!=null&&
@@ -118,24 +141,27 @@ internal class AriaNativeArtworkResolver(
         ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
         capability(target) to provider,ProviderCapability.EDITORIAL_DISCOGRAPHY to provider))
     fun eligible(target:NativeArtTarget)=gate.ordered(capability(target)).map{it.key}
-        .filter{it in setOf(BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)&&lease(target,it)!=null}
-    suspend fun resolve(target:NativeArtTarget):String?=nativeArtworkWorkers.withPermit {
+        .filter{it in setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)&&lease(target,it)!=null}
+    suspend fun resolve(target:NativeArtTarget,providers:List<ProviderKey> = eligible(target),accept:suspend(String)->Boolean={true}):String?=nativeArtworkWorkers.withPermit {
         var identityLinks:List<NativeArtLink>?=null
-        for(provider in eligible(target)){
+        for(provider in providers.filter{it in eligible(target)}){
             val proof=lease(target,provider)?:continue
             fun allowed()=ProviderRuntime.gateOrNull()===gate&&proof.isCurrent()
             if(!allowed())continue
             val key=target.toString()+"|"+provider.providerId
             val memo=synchronized(cache){cache[key]}?.takeIf{clock()-it.at in 0L until 900_000L}
-            if(memo!=null&&allowed())return@withPermit memo.value.url
+            if(memo!=null&&allowed()){
+                if(accept(memo.value.url)&&allowed())return@withPermit memo.value.url
+                continue
+            }
             try{
                 val links=identityLinks?:links(target,::allowed).also{if(allowed())identityLinks=it}
                 for(ref in links.filter{it.provider==provider}){
                     if(!allowed())break
-                    val image=if(provider==BuiltInProviderKeys.SPOTIFY){
+                    val image=if(provider==BuiltInProviderKeys.APPLE_MUSIC_WEB)appleImage(ref) else if(provider==BuiltInProviderKeys.SPOTIFY){
                         spotify(ref,if(target.kind==NativeArtEntity.ARTIST)spotifyArtist else spotifyRelease)
                     }else youtube(ref)
-                    if(image!=null&&allowed()){
+                    if(image!=null&&allowed()&&accept(image)&&allowed()){
                         synchronized(cache){cache[key]=Memo(ResolvedNativeArtwork(ref,image),clock());while(cache.size>128)cache.remove(cache.keys.first())}
                         return@withPermit image
                     }

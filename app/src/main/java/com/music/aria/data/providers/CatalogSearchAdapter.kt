@@ -51,6 +51,8 @@ internal data class CatalogNativeIdentity(
 }
 
 /** Metadata only. No videoId, stream URL or implicit playable state. */
+internal data class SearchArtworkSource(val provider:ProviderKey,val url:String?=null,val appleAlbumId:Long?=null)
+
 internal data class CatalogSearchItem(
     val identity: CatalogNativeIdentity,
     val title: String,
@@ -67,6 +69,7 @@ internal data class CatalogSearchItem(
     val hasAudioPreview: Boolean = false,
     /** Source-reported recording code, never an audio URL or canonical claim. */
     val recordingIsrc: String? = null,
+    val artworkSources:List<SearchArtworkSource> = emptyList(),
 )
 
 /** Complete here means this requested PAGE; hasMore tracks remaining pages. */
