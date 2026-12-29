@@ -292,7 +292,9 @@ internal class AriaContributionUiSession(
             group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
                 group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(searchKey)}
         } else null
-        val visible=if(focus==null)projected else projected.filter { row->
+        val visible=if(focus==null){
+            if(correctionRetried && artistSpelling!=null && kinds.size>1)emptyList() else projected
+        }else projected.filter { row->
             val group=referenceSearchKey(row)?.let(current::find)
             if(row.identity.kind==CatalogSearchKind.ARTIST)group?.identity==focus.identity
             else artistSpelling==null || (group!=null && focus.identity in group.artists)
@@ -399,6 +401,7 @@ internal class AriaContributionUiSession(
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
+            val hadProvisional=partialProof!=null
             if(provisional){
                 // This may show already-corroborated artist/works, but a
                 // definitive result can revoke it; never archive it among
@@ -428,7 +431,7 @@ internal class AriaContributionUiSession(
                 if(proof!=null && artistSpelling==null)rememberQueryMemo(current)
             }
             proofPending=false
-            if(!provisional && proof!=null && refillSparseCorrection())return@launch
+            if(!provisional && refillSparseCorrection(hadProvisional))return@launch
             // Finish deferred editions before consuming any native cursors.
             if(fillDeferredPage && proof!=null && !deferredEditions &&
                 verifiedRows().size < _search.value.visibleLimit) {
@@ -440,31 +443,48 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     // A typo may yield the right artist but almost no native work candidates.
-    // Retry only a sparse mixed first page, once per work lane. Keep existing
-    // evidence and the literal artist lane. A cursor belongs to its query.
+    // Allow one correction batch per mixed first page. Only an empty result
+    // can request fresh artist candidates. Keep literal artist pagination.
     private var speculativeSpelling=false
-    private var correctionRetried=false
-    private fun refillSparseCorrection():Boolean {
+    internal var correctionRetried=false
+        private set
+    private fun refillSparseCorrection(hadProvisional:Boolean):Boolean {
         val corrected=artistSpelling?:return false
         if(kinds!=CatalogSearchKind.entries.toSet() || _search.value.visibleLimit!=20 ||
             correctionRetried || lanes.values.any{it.loading})return false
         val verified=graph()
-        val artist=verified.groups.singleOrNull{group->
-            group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
-                group.keys.map{it.catalog}.distinct().size>=2 &&
-                group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(corrected)}
-        }?:return false
-        val visible=verifiedRows()
-        if(visible.size>=10 || visible.none{row->row.identity.kind==CatalogSearchKind.ARTIST &&
-                referenceSearchKey(row)?.let(verified::find)?.identity==artist.identity})return false
+        val visible=verifiedRows(verified)
+        if(visible.size>=10)return false
+        val needsArtist=visible.isEmpty()
+        if(needsArtist){
+            // The first pass may have found a spelling but no identity.
+            // A fresh, unambiguous vote can authorize another lookup only.
+            val names=rawRows().filter{it.identity.kind==CatalogSearchKind.ARTIST}
+                .groupBy{it.identity.provider}.values.map{rows->rows.map{it.title}}
+            val typed=_search.value.query
+            if(names.flatten().any{ariaSearchFold(it)==ariaSearchFold(typed)})return false
+            val winner=dominantArtistSpelling(typed,names)?:return false
+            if(ariaSearchFold(winner)!=ariaSearchFold(corrected))return false
+            if(verified.groups.any{it.type==AriaSearchType.ARTIST})return false
+        }else{
+            val artist=verified.groups.singleOrNull{group->
+                group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
+                    group.keys.map{it.catalog}.distinct().size>=2 &&
+                    group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(corrected)}
+            }?:return false
+            if(visible.none{row->row.identity.kind==CatalogSearchKind.ARTIST &&
+                    referenceSearchKey(row)?.let(verified::find)?.identity==artist.identity})return false
+        }
         val batch=mutableListOf<Job>()
+        projectionMemo=null
         for(lane in lanes.keys.toList()){
-            if(lane.kind==CatalogSearchKind.ARTIST || !admitted(lane))continue
+            if((lane.kind==CatalogSearchKind.ARTIST && !needsArtist) || !admitted(lane))continue
             load(lane,batch,restart=corrected)
         }
         if(batch.isEmpty())return false
         correctionRetried=true
-        lastProofInput=null
+        // Never revive withdrawn evidence by rechecking identical candidates.
+        if(!needsArtist || !hadProvisional)lastProofInput=null
         batch.forEach{it.start()}
         return true
     }
@@ -573,7 +593,9 @@ internal class AriaContributionUiSession(
                     // A spelling retry starts at page one with a fresh cursor.
                     // Schedule the same bounded edition checks as pagination.
                     if(page.page>1 || restart!=null)pagePreferred=pagePreferred+referencePageEditionCandidates(rawRows(),page.items,searchKey)
-                    lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null,correctedQuery=old.correctedQuery)
+                    // Additional artist candidates never replace the literal Artists cursor.
+                    lanes[lane]=if(restart!=null && lane.kind==CatalogSearchKind.ARTIST)prior
+                        else LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null,correctedQuery=old.correctedQuery)
                 }
                 else->lanes[lane]=prior.copy(loading=false)
             }

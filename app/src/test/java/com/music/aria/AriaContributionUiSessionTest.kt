@@ -289,7 +289,10 @@ class AriaContributionUiSessionTest {
     @Test fun userDrivenPagesKeepAllEarlierVerifiedRowsAndHonorTypeFilter()=checkPageWindows(false)
     @Test fun shortMixedPageReadsEachWorkTypeAtMostOnce()=checkPageWindows(true)
     @Test fun sparseCorrectionTargetsActualEditionIdsOnlyOnce()=checkPageWindows(true,true)
-    private fun checkPageWindows(mixed:Boolean,typo:Boolean=false)=runTest{
+    @Test fun repeatedLetterColdMissRecoversOnlyAfterFreshProof()=checkPageWindows(true,true,true)
+    @Test fun repeatedLetterPersistentMissStopsWithoutPublishingGuesses()=checkPageWindows(true,true,true,true)
+    private fun checkPageWindows(mixed:Boolean,typo:Boolean=false,cold:Boolean=false,unavailable:Boolean=false)=runTest{
+        val lookups=mutableListOf<String>()
         val targeted=mutableSetOf<Pair<AriaReferenceCatalog,String>>()
         val requested=mutableListOf<Pair<CatalogSearchKind,Int>>()
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
@@ -301,6 +304,7 @@ class AriaContributionUiSessionTest {
             override val kinds=CatalogSearchKind.entries.toSet()
             override suspend fun search(request:CatalogSearchRequest):ProviderCallResult<CatalogSearchPage>{
                 val market=if(provider==y)"br"else null
+                lookups+=request.query
                 val page=request.page
                 val item=when(request.kind){
                     CatalogSearchKind.ARTIST->CatalogSearchItem(CatalogNativeIdentity(provider,request.kind,artistId(provider),market),"Artist")
@@ -309,6 +313,9 @@ class AriaContributionUiSessionTest {
                         artistNativeId=artistId(provider),albumNativeId=albumId(provider,page))
                 }
                 requested+=request.kind to page
+                if(cold && request.query=="Artistt" && request.kind!=CatalogSearchKind.ARTIST)
+                    return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,
+                        request.kind,emptyList(),page,false,false,null))
                 val more=(request.kind==CatalogSearchKind.TRACK || mixed&&request.kind==CatalogSearchKind.ALBUM)&&page<7
                 return ProviderCallResult.Success(CatalogSearchPage(provider,ProviderCapability.CATALOG_SEARCH,market,request.kind,listOf(item),
                     page,more,false,if(more)CatalogSearchContinuation(provider,request.kind,request.query,request.storefront,page+1,20,"next$page")else null))
@@ -331,6 +338,8 @@ class AriaContributionUiSessionTest {
             evidenceFactory={object:AriaReferenceSearchEvidence{
                 override suspend fun verify(query:String,rows:List<CatalogSearchItem>)=verify(query,rows,emptySet())
                 override suspend fun verify(query:String,rows:List<CatalogSearchItem>,pagePreferred:Set<Pair<AriaReferenceCatalog,String>>):AriaReferenceSearchProof{
+                    if(cold && (unavailable || rows.none{it.identity.kind!=CatalogSearchKind.ARTIST}))
+                        return AriaReferenceSearchProof{emptyList()}
                     targeted.addAll(pagePreferred)
                     proofCalls++
                     val pages=pagePreferred.mapNotNull{(_,id)->(1..7).singleOrNull{page->id==albumId(y,page)||id==albumId(s,page)}}
@@ -339,6 +348,24 @@ class AriaContributionUiSessionTest {
                     return AriaReferenceSearchProof{pairs}
                 }
             }})
+        if(cold){
+            ui.start("Artistt",CatalogSearchKind.entries.toSet())
+            advanceUntilIdle()
+            assertEquals("Artistt",ui.search.value.query)
+            assertTrue(ui.correctionRetried)
+            assertEquals(6,lookups.count{it=="Artistt"})
+            assertEquals(6,lookups.count{it=="Artist"})
+            assertFalse(ui.search.value.loading)
+            val result=ui.visibleVerifiedRows()
+            if(unavailable)assertTrue(result.isEmpty()) else {
+                assertTrue(result.any{it.identity.kind==CatalogSearchKind.ARTIST})
+                assertTrue(result.any{it.identity.kind==CatalogSearchKind.TRACK})
+                assertTrue(result.all{ui.visibleProof(it)!=null})
+            }
+            ui.clear()
+            assertFalse(ui.correctionRetried)
+            return@runTest
+        }
         if(typo){
             ui.start("Artisz",CatalogSearchKind.entries.toSet());advanceUntilIdle()
             assertEquals("Artist",ui.artistSpelling)

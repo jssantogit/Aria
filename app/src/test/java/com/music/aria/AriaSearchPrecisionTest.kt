@@ -42,7 +42,7 @@ class AriaSearchPrecisionTest {
             appendText(fields.joinToString("\t"){it.toString().replace('\t',' ').replace('\n',' ').replace('\r',' ')}+"\n")
         }
         rows.writeText("query\ttab\trank\ttype\ttitle\tcredit\tprovider\tnative_id\tproof\tartist_links\tlinked_to_target\n")
-        totals.writeText("query\ttab\texpected\thint\tsettled\tfirst_ms\ttotal_ms\ttop_artist\tsame_artist\tartists\ttracks\talbums\tlinked_tracks\tlinked_albums\tduplicates\n")
+        totals.writeText("query\ttab\texpected\thint\tsettled\tfirst_ms\ttotal_ms\ttop_artist\tsame_artist\tartists\ttracks\talbums\tlinked_tracks\tlinked_albums\tduplicates\tcorrection_retry\n")
         val failures=mutableListOf<String>()
         val cases=linkedMapOf("NewJeans" to listOf("newjeans","newjeanz","newjean","newjaens","newjeanss"),
             "Metallica" to listOf("metallica","metalica"),"The Beatles" to listOf("the beatles","the beatlez"),
@@ -80,7 +80,7 @@ class AriaSearchPrecisionTest {
                         }
                         fun count(kind:CatalogSearchKind)=result.count{it.identity.kind==kind}
                         totals.line(q,tab,target,session.artistSpelling.orEmpty(),settled,firstMs,ms,top?.title.orEmpty(),same,
-                            count(CatalogSearchKind.ARTIST),count(CatalogSearchKind.TRACK),count(CatalogSearchKind.ALBUM),tracks,albums,dup)
+                            count(CatalogSearchKind.ARTIST),count(CatalogSearchKind.TRACK),count(CatalogSearchKind.ALBUM),tracks,albums,dup,session.correctionRetried)
                         if(tab=="ALL" && q==queries.first())exactWorks=tracks+albums
                         if(!settled||dup>0||proofs.any{it==null}|| (tab=="ALL" && (!same||top==null||tracks==0||
                             (tracks+albums)*2<exactWorks||
