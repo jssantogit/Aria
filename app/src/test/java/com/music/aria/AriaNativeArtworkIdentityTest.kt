@@ -24,6 +24,12 @@ class AriaNativeArtworkIdentityTest {
         put("id",id);put("relations",JsonArray(rows.toList()))
         if(groupId!=null)putJsonObject("release-group"){put("id",groupId)}
     }.toString()
+    @Test fun nativeCoverExpandsBeforeCoilAndRejectsUnknownTokens(){
+        val prefix="https://is1-ssl.mzstatic.com/image/thumb/Music/sample/"
+        fun expand(url:String)=com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl(url,160)
+        assertEquals(prefix+"160x160bb.jpg",expand(prefix+"{w}x{h}{c}.{f}"))
+        assertNull(expand(prefix+"{w}x{h}{missing}.jpg"))
+    }
     @Test fun backoffExpiresAndDoesNotSuppressOtherRenditions(){
         var now=0L
         val cache=com.music.aria.ui.CoverBackoff{now}

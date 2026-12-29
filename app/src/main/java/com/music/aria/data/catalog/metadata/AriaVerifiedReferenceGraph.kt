@@ -178,7 +178,12 @@ internal fun verifiedReferenceSearchRows(
             it.identity==primary.row.identity || allowAlternateArtwork(it)
         }
         val sources=admittedArt.mapNotNull{row->
-            row.artworkUrl?.takeIf{it.startsWith("https://")}?.let{SearchArtworkSource(row.identity.provider,it)}
+            // A restored proof can predate template expansion in the adapter.
+            val image=if(row.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                row.artworkUrl?.contains('{')==true)
+                com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl(row.artworkUrl,160)
+                else row.artworkUrl
+            image?.takeIf{it.startsWith("https://")}?.let{SearchArtworkSource(row.identity.provider,it)}
         }.distinctBy{it.provider}.toMutableList()
         val album=admittedArt.filter{it.identity.provider==BuiltInProviderKeys.APPLE_MUSIC_WEB &&
             it.identity.storefront=="br"}.mapNotNull{row->when(row.identity.kind){

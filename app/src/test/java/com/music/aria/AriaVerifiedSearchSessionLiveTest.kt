@@ -37,6 +37,7 @@ class AriaVerifiedSearchSessionLiveTest{
             // Local handoff only. Never upload CDN URLs or use a user account.
             System.getenv("ARIA_ART_SAMPLE")?.let { folder->
                 exactAlbums+=all.flatMap{it.artworkSources}.mapNotNull{it.appleAlbumId}
+                check(all.flatMap{it.artworkSources}.none{it.url?.contains('{')==true})
                 val input=File(folder,"case-$i")
                 input.parentFile.mkdirs()
                 input.writeText(all.take(6).joinToString("\n"){row->

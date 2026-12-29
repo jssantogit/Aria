@@ -119,7 +119,7 @@ internal class AriaNativeArtworkResolver(
             NativeArtEntity.ARTIST->appleValue(apple.artist(ref.nativeId,"br"))?.identity
             else->null
         }
-        return row?.takeIf{it.id==ref.nativeId&&it.storefront=="br"}?.artworkUrl
+        return appleMusicWebArtworkUrl(row?.takeIf{it.id==ref.nativeId&&it.storefront=="br"}?.artworkUrl)
     }
     private val ytm by lazy{YouTubeMusicCatalogGateway(YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{gate}),gate)}
     private fun spotifyArtworkAllowed(capability:ProviderCapability)=

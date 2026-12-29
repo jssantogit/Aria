@@ -55,20 +55,10 @@ jobs:
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
           ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaNativeArtworkIdentityTest --tests com.music.aria.AppleVerifiedEditionArtworkResolverTest --tests com.music.aria.AppleVerifiedGroupCardArtworkResolverTest --tests com.music.aria.CoverArtArchiveFallbackTest --tests com.music.aria.CanonicalPublicArtworkPriorityTest --tests com.music.aria.AppleCoverRecoveryTest --tests com.music.aria.data.canvas.VisualArtworkPrefetchTest
-      - name: Sample public release IDs with front covers for independent archive checks
+      - name: Pin public release IDs for independent archive checks
         run: |
           mkdir -p "$ARIA_ART_SAMPLE"
-          python3 - <<'PY'
-          import urllib.request, json, os, pathlib, uuid
-          url="https://musicbrainz.org/ws/2/release?artist=afb680ac-daf8-4f49-a7ad-12575f410a1f&fmt=json&limit=25"
-          try:
-              req=urllib.request.Request(url,headers={"User-Agent":"Aria/1.0 (https://github.com/jssantogit/Aria)"})
-              with urllib.request.urlopen(req,timeout=18) as r: rows=json.load(r)["releases"]
-              ids=[str(uuid.UUID(x["id"])) for x in rows if x.get("cover-art-archive",{}).get("front")][:3]
-              pathlib.Path(os.environ["ARIA_ART_SAMPLE"],"releases").write_text("\n".join(ids))
-              print("archive candidates",len(ids))
-          except (OSError,ValueError,KeyError) as err: print("archive sample unavailable",type(err).__name__,getattr(err,"code",0))
-          PY
+          printf '%s\n' f8f79f3a-3a63-3286-a43d-0135c1a59fea eef3606d-0843-370f-8ea9-73b949e8bdfc ca6b19c7-08b3-4d98-a5db-d73a08562a73 > "$ARIA_ART_SAMPLE/releases"
       - name: Collect verified search samples
         run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaVerifiedSearchSessionLiveTest
       - name: Render cold and warm covers in Android

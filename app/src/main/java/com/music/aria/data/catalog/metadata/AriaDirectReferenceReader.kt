@@ -86,10 +86,10 @@ internal class AriaDirectReferenceReader(
             AriaReferenceCatalog.AMS->{
                 val r=appleValue(bounded(seed.catalog,"artist",seed.nativeId){apple.artist(seed.nativeId,"br")})?:return null
                 if(r.identity.id!=seed.nativeId||r.identity.storefront!="br"||r.identity.kind!=AppleMusicWebKind.ARTIST)return null
-                artistArt=r.identity.artworkUrl
+                artistArt=appleMusicWebArtworkUrl(r.identity.artworkUrl,160)
                 topSongs=r.topSongs.filter{it.kind==AppleMusicWebKind.SONG&&
                     (it.artistId?.let{id->id==seed.nativeId}?: (ariaSearchFold(it.artistName.orEmpty())==ariaSearchFold(seed.title)))}
-                    .map{candidate(it.id,it.title,it.artistName,it.artworkUrl,it.artistId,it.albumId,it.durationMillis,it.isrc)}
+                    .map{candidate(it.id,it.title,it.artistName,appleMusicWebArtworkUrl(it.artworkUrl,160),it.artistId,it.albumId,it.durationMillis,it.isrc)}
                 r.identity.title to (r.albums+r.singlesAndEps).filter{it.kind==AppleMusicWebKind.ALBUM}.map{EditionRef(it.id,it.title,it.releaseDate?.take(4)?.toIntOrNull())}
             }
             AriaReferenceCatalog.YOUTUBE_MUSIC->{
@@ -239,10 +239,10 @@ internal class AriaDirectReferenceReader(
         val year=album.releaseDate?.take(4)?.toIntOrNull()
         val exactContext=album.kind==AppleMusicWebKind.ALBUM&&album.isCompilation!=true&&id in credits&&year!=null
         val display=if(!exactContext)emptyList() else listOf(nativeRow(anchor,CatalogSearchKind.ALBUM,album.id,album.title,
-            album.artistName?:title.takeIf{credits==setOf(id)},album.artworkUrl,id.takeIf{credits==setOf(id)},date=album.releaseDate))+
+            album.artistName?:title.takeIf{credits==setOf(id)},appleMusicWebArtworkUrl(album.artworkUrl,160),id.takeIf{credits==setOf(id)},date=album.releaseDate))+
             response.tracks.zip(tracks).filter{(_,proof)->proof.explicitAudio&&id in proof.artistNativeIds}.map{(t,proof)->
                 nativeRow(anchor,CatalogSearchKind.TRACK,t.id,t.title,t.artistName?:title.takeIf{proof.artistNativeIds==setOf(id)},
-                    t.artworkUrl?:album.artworkUrl,id.takeIf{proof.artistNativeIds==setOf(id)},album.id,album.releaseDate,t.durationMillis,t.isrc,proof.position)
+                    appleMusicWebArtworkUrl(t.artworkUrl,160)?:appleMusicWebArtworkUrl(album.artworkUrl,160),id.takeIf{proof.artistNativeIds==setOf(id)},album.id,album.releaseDate,t.durationMillis,t.isrc,proof.position)
             }
         return EditionRead(DirectReferenceEdition(anchor.seed.catalog,album.id,id,album.title,year,
             official&&physical!=null,credits,tracks,exactContext),

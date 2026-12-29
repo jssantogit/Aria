@@ -117,7 +117,7 @@ internal class AppleMusicWebSearchAdapter(
                 ),
                 title = item.title,
                 subtitle = item.artistName,
-                artworkUrl = item.artworkUrl,
+                artworkUrl = appleMusicWebArtworkUrl(item.artworkUrl,160),
                 storeUrl = item.storeUrl,
                 sourcePosition = index + 1,
                 artistNativeId = item.artistId,
