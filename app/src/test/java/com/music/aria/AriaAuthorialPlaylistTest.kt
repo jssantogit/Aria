@@ -72,4 +72,28 @@ class AriaAuthorialPlaylistTest {
             buildJsonObject{it.forEach{(k,v)->if(k!="inferred_artist_mbid")put(k,v)}}
         }))
     }
+
+    @Test fun playlistStationSpreadsCreditsAndStopsOnRevocation(){
+        val tracks=module("tracks",(1..36).map{row(it)})
+        val base=ariaGenreAuthorialPlaylists("Example",listOf(tracks)).first()
+        val playlist=base.copy(members=base.members.mapIndexed{i,r->r.copy(subtitle=if(i<2)"Same" else "Artist $i")})
+        var active=true
+        var enabled=true
+        val handle=AriaAuthorialPlaylistHandle(playlist){active}
+        val queue=checkNotNull(AriaPlaylistStation.open(handle){enabled})
+        val window=checkNotNull(queue.next())
+        assertEquals(20,window.candidates.size)
+        assertEquals("Same",window.candidates.first().credit)
+        assertTrue(window.candidates.drop(1).take(3).none{it.credit=="Same"})
+        enabled=false
+        assertNull(queue.next())
+        assertFalse(queue.contains(window.candidates.first()))
+        assertNull(AriaPlaylistStation.open(handle){enabled})
+        enabled=true
+        assertNull(queue.next())
+        val reopened=checkNotNull(AriaPlaylistStation.open(handle){enabled})
+        active=false
+        assertNull(reopened.next())
+        assertNull(AriaPlaylistStation.open(handle){true})
+    }
 }

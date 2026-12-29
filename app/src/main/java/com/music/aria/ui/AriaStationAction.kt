@@ -13,8 +13,10 @@ import com.music.aria.ui.screens.catalogLibraryPlaybackGate
 import com.music.aria.ui.screens.submitCanonicalBatch
 import kotlinx.coroutines.*
 
+internal fun ariaPlaylistStationEnabled()=musicAllowed(MusicFeature.STATIONS)
 internal const val ARIA_STATION_PREFIX="aria_station_recipe:"
 internal sealed interface AriaStationRequest {
+    data class Playlist(val handle:AriaAuthorialPlaylistHandle):AriaStationRequest
     data class Genre(val segment:String,val descriptor:AriaSignedStationDescriptor):AriaStationRequest
     data class Artist(val profile:AriaSignedArtistProfile,val revision:String):AriaStationRequest
 }
@@ -41,11 +43,15 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                         val cfg=MusicBrainzIndexAndroidRuntime.current()?:return@withContext null
                         fun authorized()=musicAllowed(MusicFeature.STATIONS) && ProviderRuntime.gateOrNull()===provider&&discovery.isCurrent()&&editorial.isCurrent()&&
                             MusicBrainzIndexAndroidRuntime.current()===cfg
-                        val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
                         suspend fun resolve(refs:List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,intent:CanonicalCollectionIntent)=
                             gate.planCollection(refs,intent,requireFirst=false,shuffle=false,selectedIndex=null)?.plan
                         when(request){
+                            is AriaStationRequest.Playlist->{
+                                val q=AriaPlaylistStation.open(request.handle,::authorized)?:return@withContext null
+                                AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
+                            }
                             is AriaStationRequest.Genre->{
+                                val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
                                 val expected=request.descriptor
                                 val d=owner.genreStation(request.segment,expected.localLabel?:expected.title)
                                     ?.takeIf{it==expected}?:return@withContext null
@@ -53,6 +59,7 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                                 AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
                             }
                             is AriaStationRequest.Artist->{
+                                val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
                                 if(owner.generation!=request.profile.generation||owner.revision!=request.revision)return@withContext null
                                 val p=owner.artistProfile(request.profile.artistId)?.takeIf{it==request.profile}?:return@withContext null
                                 val mixed=owner.artistMixedStationQueue(p)

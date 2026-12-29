@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
     padding:PaddingValues,
     onCollection:(com.music.aria.ui.AriaAuthorialPlaybackSelection)->Unit,
     onMembershipUnavailable:()->Unit,
+    onStation:()->Unit,
 ){
     if(!handle.current()){
         MessageState("Esta playlist não está disponível.")
@@ -60,6 +61,7 @@ import kotlinx.coroutines.withContext
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
         onSectionItemClick={},onArtistClick={_,_->},onAddSuggested={},contentPadding=padding,
         listState=listState,canonicalTracks=rows.take(limit),
+        onPlaylistStation=if(com.music.aria.ui.ariaPlaylistStationEnabled())onStation else null,
         onCanonicalTrackPlay={row->requestPlayback(row,false)},
         onCanonicalCollectionPlay={_,_,shuffle->requestPlayback(null,shuffle)})
 }

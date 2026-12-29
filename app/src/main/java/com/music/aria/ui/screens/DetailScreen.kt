@@ -457,6 +457,7 @@ internal fun DetailScreen(
     artistShelfCanContinue: (HomeShelf) -> Boolean = { false },
     /** Exact product link accompanying a verified external promotional cover. */
     sourceArtworkStoreUrl: String? = null,
+    onPlaylistStation: (() -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -1187,6 +1188,14 @@ internal fun DetailScreen(
                         onSongSwipe = onSongSwipe,
                     )
                 } else if (!isArtist && canonicalTracks.isNotEmpty()) {
+                    if (onPlaylistStation != null && page.type == BrowseType.PLAYLIST) {
+                        item(key = "aria:playlist-station") {
+                            androidx.compose.material3.TextButton(
+                                onClick = onPlaylistStation,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Iniciar estação da playlist", color = palette.onBackground) }
+                        }
+                    }
                     val albumCreditForRows = albumRowCredit.orEmpty()
                     // Keep the original release-page typography and numbered
                     // tracklist. A metadata-only row is simply non-playable;

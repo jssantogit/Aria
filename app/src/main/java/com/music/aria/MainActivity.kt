@@ -5172,6 +5172,14 @@ private fun AriaApp(
                                             }
                                         }
                                     }
+                                },onStation={
+                                    if(authorialCurrent()){
+                                        val generation=++playRequestGeneration
+                                        executeAriaStation(com.music.aria.ui.AriaStationRequest.Playlist(handle),
+                                            {generation==playRequestGeneration&&authorialCurrent()}){
+                                            if(authorialCurrent())Toast.makeText(context,"Nenhuma faixa da estação está disponível na biblioteca.",Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 },onMembershipUnavailable={
                                     if(authorialCurrent())Toast.makeText(context,"Não foi possível carregar a playlist completa.",Toast.LENGTH_SHORT).show()
                                 })

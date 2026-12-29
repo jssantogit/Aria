@@ -178,3 +178,50 @@ internal fun ariaGenreAuthorialPlaylists(label:String,modules:List<AriaPagedGenr
 
 internal fun ariaGenreTrackSegment(route:String):String? =
     Regex("genre/([A-Za-z0-9_-]{1,512})/tracks").matchEntire(route)?.groupValues?.get(1)
+
+/** Finite rotation of the exact, complete playlist. Never expand by title or
+ * mistake an unresolved recording for a playable asset. */
+internal class AriaPlaylistStation private constructor(
+    private val handle:AriaAuthorialPlaylistHandle,
+    private val allowed:()->Boolean,
+    candidates:List<AriaStationCandidate>,
+){
+    private val members=candidates.associateBy{it.recordingId}
+    private val remaining=candidates.toMutableList()
+    private val recent=mutableListOf<String>()
+    @Volatile private var revoked=false
+    fun current():Boolean{
+        if(!revoked && (!allowed() || !handle.current()))revoked=true
+        return !revoked
+    }
+    fun contains(row:AriaStationCandidate)=current() && members[row.recordingId]==row
+    @Synchronized fun next():AriaStationWindow?{
+        if(!current()||remaining.isEmpty())return null
+        val batch=mutableListOf<AriaStationCandidate>()
+        while(batch.size<20 && remaining.isNotEmpty()){
+            val i=remaining.indexOfFirst{it.credit.trim().lowercase(Locale.ROOT) !in recent}
+            val row=remaining.removeAt(i.coerceAtLeast(0))
+            batch+=row
+            recent+=row.credit.trim().lowercase(Locale.ROOT)
+            if(recent.size>3)recent.removeAt(0)
+        }
+        return if(current())AriaStationWindow(batch,remaining.isNotEmpty()) else null
+    }
+    companion object{
+        fun open(handle:AriaAuthorialPlaylistHandle,allowed:()->Boolean):AriaPlaylistStation?{
+            if(!allowed())return null
+            val rows=handle.playback(null,false)?.rows?:return null
+            val candidates=rows.map{row->
+                AriaStationCandidate(row.musicBrainzId,row.subtitle.orEmpty(),buildJsonObject{
+                    putJsonObject("identity"){
+                        put("namespace","musicbrainz_recording")
+                        put("id",row.musicBrainzId)
+                    }
+                    put("title",row.title)
+                    put("credit",row.subtitle.orEmpty())
+                })
+            }
+            return AriaPlaylistStation(handle,allowed,candidates).takeIf{it.current()}
+        }
+    }
+}
