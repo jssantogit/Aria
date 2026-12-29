@@ -1,0 +1,18 @@
+name: Aria — Android artwork paths
+on:
+  push:
+    branches: [study/aria-artwork-fallback-20261229]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate Android artwork consumers and policy boundaries
+        run: |
+          git ls-files app/src | grep -Ei '(Artwork|Fallback|Image|Cover|Thumbnail|VerifiedSearch|CatalogSearch|AriaReference).*kt$' || true
+          git grep -nE 'fun verifiedReferenceSearchRows|class CatalogSearchItem|class .*ImageLoader|fun newImageLoader|fun .*Artwork|fun .*CoverImage|class .*Artwork|fun .*Thumbnail|fun .*AsyncImage|fun .*SearchRow' -- app/src/main/java | cut -c1-220 || true
+          git grep -cE 'AsyncImage\(|SubcomposeAsyncImage\(|rememberAsyncImagePainter\(' -- app/src/main/java || true
