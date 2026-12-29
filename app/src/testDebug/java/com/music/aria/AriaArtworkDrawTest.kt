@@ -54,10 +54,28 @@ class AriaArtworkDrawTest {
         // the first concurrent set of real Coil requests.
         val bytes=java.io.ByteArrayOutputStream()
         val sample=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
-        sample.compress(Bitmap.CompressFormat.JPEG,90,bytes)
-        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes.toByteArray(),0,bytes.size()))
+        // Exercise the JNI NIO bridge as well as BitmapFactory. Decoding
+        // a byte array alone does not initialise the direct buffer path.
+        val pixels=java.nio.ByteBuffer.allocateDirect(sample.byteCount)
+        sample.copyPixelsToBuffer(pixels)
+        pixels.rewind()
+        sample.copyPixelsFromBuffer(pixels)
+        check(sample.compress(Bitmap.CompressFormat.JPEG,90,bytes))
+        val encoded=bytes.toByteArray()
+        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(encoded,0,encoded.size))
+        val buffer=java.nio.ByteBuffer.allocateDirect(encoded.size)
+        buffer.put(encoded)
+        buffer.flip()
+        val nioSource=android.graphics.ImageDecoder.createSource(buffer)
+        val decoded=android.graphics.ImageDecoder.decodeBitmap(nioSource){decoder,_,_->
+            decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        check(decoded.width==8 && decoded.height==8)
         val client=artworkHttpClient()
-        val loader=ImageLoader.Builder(context).components{
+        // Test-only: isolate Robolectric native decodes, keeping HTTP parallel.
+        val loader=ImageLoader.Builder(context)
+            .decoderCoroutineContext(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1))
+            .components{
             add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory={client}))
         }.eventListenerFactory(object:coil3.EventListener.Factory{
             override fun create(request:ImageRequest)=object:coil3.EventListener(){
