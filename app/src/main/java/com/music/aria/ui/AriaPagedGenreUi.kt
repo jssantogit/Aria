@@ -432,6 +432,12 @@ internal fun ariaGenreNativeUniqueCount(base:List<HomeShelf>,role:CatalogShelfRo
     return combinedGroupCards(group,base,emptyList()).size
 }
 internal fun ariaAdvanceVisibleLimit(limit:Int):Int=(limit.toLong()+ARIA_VISIBLE_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+internal fun ariaGenreLanding(base:CatalogGenreDisplay,modules:List<AriaPagedGenreModule>,own:List<HomeShelf>,
+    limits:Map<String,Int>,prefix:Map<String,List<String>>):CatalogGenreDisplay{
+    val native=(base.state as? UiState.Success)?.data
+    if(native==null && modules.isEmpty() && own.isEmpty())return base
+    return base.copy(state=UiState.Success(ariaPagedGenreShelves(native.orEmpty()+own,modules,limits,prefix)))
+}
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
     private val alive=AtomicBoolean(true)
     private var session:AriaGenrePageSession?=null
@@ -517,7 +523,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             }
             if(!global&&candidate is AriaAuthorialGenreSession){
                 val segment=candidate.route(nativeId,canonicalMusicBrainzGenreLabel(tag)?:tag,"tracks")
-                    ?.removePrefix("genre/")?.substringBefore("/")
+                    ?.let(::ariaGenreTrackSegment)
                 if(segment!=null){
                     val result=withContext(Dispatchers.IO){
                         val owner=candidate.authorial()?:return@withContext null
@@ -525,7 +531,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         val station=if(!musicAllowed(MusicFeature.STATIONS))null else owner.stations(segment)?.takeIf{it.total==1&&it.rows.size==1&&it.next==null}?.rows?.single()
                         Triple(owner,page,station)
                     }
-                    if(result!=null&&current()&&session===candidate){
+                    if(result!=null&&current()&&session===candidate&&result.first.isCurrent()){
                         signedOwner=result.first;signedSegment=segment
                         signedDescriptors=result.second?.rows.orEmpty();signedCursor=result.second?.next;signedTotal=result.second?.total?:0
                         stationDescriptor=result.third
@@ -556,38 +562,47 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             }
             return CatalogGenreDisplay(state,null)
         }
-        val shelves=(base.state as? UiState.Success)?.data
-        if(!current()||modules.isEmpty())return if(shelves!=null)base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves,emptyList(),limits,visiblePrefix)))else base
-        return base.copy(state=UiState.Success(ariaPagedGenreShelves(shelves.orEmpty()+ownShelves(),modules,limits,visiblePrefix)))
+        val active=current()
+        return ariaGenreLanding(base,if(active)modules else emptyList(),if(active)ownShelves()else emptyList(),limits,visiblePrefix)
     }
     private fun ownShelves():List<HomeShelf> =listOfNotNull(ownShelf(),
-        stationDescriptor?.takeIf{current()&&signedOwner?.isCurrent()==true}?.let{
+        stationDescriptor?.takeIf{current()&&signedOwner?.isCurrent()==true&&musicAllowed(MusicFeature.STATIONS)}?.let{
             HomeShelf("Estações",listOf(ariaSignedStationCard(it)),catalogRole=CatalogShelfRole.GENRE_STATIONS)
         })
     fun openStation(card:ShelfItem,visibleTag:String):AriaStationRequest?{
-        if(tag!=visibleTag||!current()||signedOwner?.isCurrent()!=true)return null
+        if(tag!=visibleTag||!current()||signedOwner?.isCurrent()!=true||!musicAllowed(MusicFeature.STATIONS))return null
         val segment=signedSegment?:return null
         val d=stationDescriptor?.takeIf{ariaSignedStationCard(it)==card}?:return null
         return AriaStationRequest.Genre(segment,d)
     }
     private fun ownShelf():HomeShelf? {
-        val cards=if(signedOwner?.isCurrent()==true)signedDescriptors.map(::ariaSignedPlaylistCard)else authorialPlaylists().map{it.card}
+        if(!current() || signedOwner?.isCurrent()==false)return null
+        val cards=signedDescriptors.map(::ariaSignedPlaylistCard)+authorialPlaylists().map{it.card}
         return cards.takeIf{it.isNotEmpty()}?.let{HomeShelf("Playlists",it,catalogRole=CatalogShelfRole.GENRE_PLAYLISTS)}
     }
     private fun authorialPlaylists():List<AriaAuthorialPlaylist>{
         if(tag==null||tag==ARIA_GLOBAL_CATALOG_TAG||!current())return emptyList()
+        if(signedOwner?.isCurrent()==false || signedCursor!=null)return emptyList()
+        val tracks=modules.singleOrNull{it.kind=="tracks"}?:return emptyList()
+        if(signedSegment!=null && ariaGenreTrackSegment(tracks.route)!=signedSegment)return emptyList()
+        // Panorama and Discovery share exclusions. Never mix independently
+        // computed versions of that pair. Period-only pages can coexist.
+        if(signedDescriptors.any{it.recipe==AriaAuthorialRecipe.PANORAMA.id ||
+                it.recipe==AriaAuthorialRecipe.DISCOVERY.id})return emptyList()
         return ariaGenreAuthorialPlaylists(canonicalMusicBrainzGenreLabel(tag)?:tag,modules)
     }
     fun openAuthorial(card:ShelfItem,visibleTag:String):AriaAuthorialPlaylistHandle?{
         if(tag!=visibleTag||!current())return null
         val owner=session?:return null
-        if(signedOwner?.isCurrent()==true){
+        if(signedOwner?.isCurrent()==false)return null
+        val d=signedDescriptors.singleOrNull{ariaSignedPlaylistCard(it)==card}
+        if(d!=null){
             val source=signedOwner?:return null
-            val d=signedDescriptors.singleOrNull{ariaSignedPlaylistCard(it)==card}?:return null
             return AriaSignedPlaylistPresentation(source,d).handle{current()&&session===owner&&signedOwner===source}
         }
         val chosen=authorialPlaylists().singleOrNull{it.card==card}?:return null
-        return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner}
+        return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner&&signedOwner?.isCurrent()!=false&&
+            signedDescriptors.none{it.recipe==AriaAuthorialRecipe.PANORAMA.id||it.recipe==AriaAuthorialRecipe.DISCOVERY.id}}
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()+ownShelves()
@@ -632,7 +647,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         if(!alive.get())return
         val g=(if(tag==ARIA_GLOBAL_CATALOG_TAG)globalGroups else genreGroups).singleOrNull{marker(it)==destination}?:return
         val original=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()
-        val shelves=original+listOfNotNull(ownShelf())
+        val shelves=original+ownShelves()
         val members=if(current())groupModules(g,modules)else emptyList()
         val oldLimit=visibleLimit(g,modules,limits)
         val limit=ariaAdvanceVisibleLimit(oldLimit)
@@ -647,7 +662,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         if(eligibleCount(g,latest,modules,limits,visiblePrefix)>=limit)break
                         val cursor=signedCursor?:break
                         val page=withContext(Dispatchers.IO){source.playlists(segment,cursor)}?:break
-                        if(!current()||signedOwner!==source||signedCursor!=cursor)return@launch
+                        if(!current()||!source.isCurrent()||signedOwner!==source||signedCursor!=cursor)return@launch
                         val merged=signedDescriptors+page.rows
                         if(page.total!=signedTotal||merged.size>signedTotal||
                             merged.map{it.id}.distinct().size!=merged.size||((page.next==null)!=(merged.size==signedTotal)))break

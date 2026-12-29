@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.ui.*
+import com.music.aria.data.model.*
 import java.util.UUID
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -120,9 +121,29 @@ class AriaSignedAuthorialCatalogTest{
             if(n==23)put("evidence","official_tagged_release_context")
         }}
         val source=AriaSignedAuthorialCatalog(generation,revision,
-            Pages("genre-root",mapOf("genre/$segment/aria_station_recipes" to listOf(station),scope to seed)),
-            Pages("catalog-root",emptyMap()),Pages("entity-root",emptyMap())){allowed}
+            Pages("genre-root",mapOf("genre/$segment/aria_station_recipes" to listOf(station),scope to seed,
+                "genre/$segment/aria_editorial_playlists" to listOf(descriptor()))),
+            Pages("catalog-root",emptyMap()),Pages("entity-root",mapOf(route to (0..52).map(::member)))){allowed}
+        assertNull(source.stations("other"))
+        assertNull(source.playlists("other"))
         val d=source.stations(segment)!!.rows.single()
+        val playlist=source.playlists(segment)!!.rows.single()
+        val own=listOf(
+            HomeShelf("Estações",listOf(ariaSignedStationCard(d)),catalogRole=CatalogShelfRole.GENRE_STATIONS),
+            HomeShelf("Playlists",listOf(ariaSignedPlaylistCard(playlist)),catalogRole=CatalogShelfRole.GENRE_PLAYLISTS))
+        val base=CatalogGenreDisplay(UiState.Loading,null)
+        val result=ariaGenreLanding(base,emptyList(),own,emptyMap(),emptyMap())
+        val shelves=(result.state as UiState.Success).data
+        assertEquals(listOf("Playlists","Estações"),shelves.map{it.title})
+        val ui=AriaSignedPlaylistPresentation(source,playlist)
+        val handle=ui.handle{allowed}!!
+        assertEquals(handle.playlist.card,shelves.first().items.single())
+        assertTrue(ui.load());assertTrue(ui.load());assertEquals(53,ui.rows.size)
+        assertEquals(ariaSignedStationCard(d),shelves.last().items.single())
+        val nav=HomeShelf("Subgêneros",shelves.first().items,catalogRole=CatalogShelfRole.GENRE_RELATIONS)
+        val merged=ariaPagedGenreShelves(listOf(nav)+own+own,emptyList())
+        assertEquals(listOf("Playlists","Estações","Subgêneros"),merged.map{it.title})
+        assertEquals(1,merged.first().items.size)
         assertNull(source.stationQueue(d.copy(title="Foreign")))
         val q=source.stationQueue(d)!!
         val one=q.next()!!;val two=q.next()!!;val three=q.next()!!
@@ -132,6 +153,9 @@ class AriaSignedAuthorialCatalogTest{
         assertTrue(rows.none{it.recordingId in listOf(UUID(0,23).toString(),UUID(0,24).toString())})
         assertTrue(q.contains(three.candidates.first()));assertFalse(q.contains(one.candidates.first()))
         allowed=false;assertNull(q.next());assertFalse(q.contains(three.candidates.first()))
+        assertFalse(handle.contains(ui.rows.first()))
+        assertNull(source.stationQueue(d));assertNull(source.playlists(segment))
+        assertSame(base,ariaGenreLanding(base,emptyList(),emptyList(),emptyMap(),ariaGenreVisiblePrefix(shelves)))
     }
     @Test fun artistProfileAdmitsExactScopeAndDirectStationDoesNotCooldownItsSeed(){
         var allowed=true
@@ -244,6 +268,24 @@ class AriaSignedAuthorialCatalogTest{
         val s=source(2024);assertNull(s.playlists())
         val d=s.globalPlaylists()!!.rows.single();assertEquals(6,s.members(d)!!.members.size)
         val wrong=source(2019);assertNull(wrong.members(wrong.globalPlaylists()!!.rows.single()))
+    }
+    @Test fun descriptorWindowsRejectBrokenTotalsSkippedPagesAndWrongRoutes(){
+        val path="genre/$segment/aria_editorial_playlists"
+        fun catalog(total:Int,next:AriaPagedCursor?):AriaSignedAuthorialCatalog {
+            val bad=object:AriaStaticPageAccess{
+                override val binding="root"
+                override fun page(route:String,cursor:AriaPagedCursor?)=pageAt(route,0)
+                override fun pageAt(route:String,page:Int)=AriaPagedCatalogPage(listOf(descriptor()),total,next)
+            }
+            return AriaSignedAuthorialCatalog(generation,revision,bad,bad,bad){true}
+        }
+        assertNull(catalog(2,null).playlists(segment))
+        assertNull(catalog(1,AriaPagedCursor("root",path,1)).playlists(segment))
+        assertNull(catalog(51,AriaPagedCursor("root",path,2)).playlists(segment))
+        val source=catalog(1,null)
+        assertNull(source.playlists(segment,AriaPagedCursor("root","genre/parent/aria_editorial_playlists",1)))
+        assertNull(source.playlists(segment,AriaPagedCursor("old",path,1)))
+        assertEquals(id,source.playlists(segment)!!.rows.single().id)
     }
     @Test fun rejectsForeignDescriptorAndWrongMemberOrdinal(){
         val wrong=buildJsonObject{descriptor().forEach{(k,v)->put(k,v)};put("scope","genre/foreign/tracks")}

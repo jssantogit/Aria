@@ -1,7 +1,7 @@
 name: Aria — combined engine foundation
 on:
   push:
-    branches: [feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
+    branches: [feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
     paths:
       - 'app/src/**'
       - 'shared/src/**'
@@ -42,6 +42,12 @@ jobs:
               count=sum(family in n for n in names)
               print('ARIA_FOUNDATION_FAMILY',family,count)
               assert count>0,family
+          required={'subgenreCannotBorrowDiscoveryFromParentOrSibling',
+                    'descriptorWindowsRejectBrokenTotalsSkippedPagesAndWrongRoutes',
+                    'stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows'}
+          missing=required-{t.get('name','').split('(')[0] for t in tests}
+          assert not missing, sorted(missing)
+          print('ARIA_GENRE_CONTRACT',len(required))
           print('ARIA_FOUNDATION_TOTAL',len(tests))
           for p in Path('app/build/test-results/testDevDebugUnitTest').glob('*AriaSearchRelevanceBenchmarkTest.xml'):
               for node in ET.parse(p).iter('system-out'):

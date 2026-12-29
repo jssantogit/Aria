@@ -51,6 +51,18 @@ class AriaAuthorialPlaylistTest {
         current=false
         assertFalse(handle.contains(panorama.members.first()))
     }
+    @Test fun subgenreCannotBorrowDiscoveryFromParentOrSibling(){
+        val tracks=module("tracks",(1..28).map{row(it)})
+        val context=module("related_releases",(31..58).map{row(it,"official_tagged_release_context")})
+        assertEquals("exact",ariaGenreTrackSegment(tracks.route))
+        for(route in listOf("genre/parent/related_releases","genre/sibling/related_releases",
+                "genre/exact/related_artists","catalog/related_releases")){
+            val playlists=ariaGenreAuthorialPlaylists("Child",listOf(tracks,context.copy(route=route)))
+            assertEquals(listOf(AriaAuthorialRecipe.PANORAMA),playlists.map{it.recipe})
+        }
+        for(route in listOf("catalog/tracks","genre/exact/tracks/more","genre//tracks","genre/exact/albums"))
+            assertNull(ariaGenreTrackSegment(route))
+    }
     @Test fun sparseOrContextOnlyDoesNotManufactureGenrePanorama(){
         val sparse=module("tracks",(1..4).map{row(it)})
         assertTrue(ariaGenreAuthorialPlaylists("Example",listOf(sparse)).isEmpty())

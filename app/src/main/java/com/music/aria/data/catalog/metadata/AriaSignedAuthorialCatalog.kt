@@ -62,6 +62,23 @@ internal class AriaSignedAuthorialCatalog(
     private val admittedStations=linkedMapOf<String,AriaSignedStationDescriptor>()
     private val admittedArtists=linkedMapOf<String,AriaSignedArtistProfile>()
     fun isCurrent()=authorized()&&aHash.matches(generation)&&aHash.matches(revision)
+    // Descriptor pages use the same fixed-size signed transport as members.
+    // Validate the entire window before admitting any action from the page.
+    private fun descriptorPage(source:AriaStaticPageAccess,route:String,cursor:AriaPagedCursor?):AriaPagedCatalogPage?{
+        val index=cursor?.page?:0
+        if(index<0 || !isCurrent() || cursor!=null &&
+            (cursor.route!=route || cursor.generation!=source.binding || index==0))return null
+        val page=source.page(route,cursor)?:return null
+        val size=AriaPagedCatalogReader.PAGE
+        val start=index.toLong()*size
+        val remaining=page.total.toLong()-start
+        if(!isCurrent() || remaining<0 || (remaining==0L && index!=0) ||
+            page.rows.size!=minOf(size.toLong(),remaining).toInt())return null
+        val next=page.next
+        if((next!=null)!=(remaining>size))return null
+        if(next!=null && (next.page!=index+1 || next.route!=route || next.generation!=source.binding))return null
+        return page
+    }
     private fun scopeMatches(recipe:String,scope:String,segment:String?,global:Boolean=false):Boolean{
         if(global){
             val m=Regex("catalog/recordings:(year|decade):([0-9]{4})").matchEntire(scope)?:return false
@@ -91,7 +108,7 @@ internal class AriaSignedAuthorialCatalog(
         val rev=raw.aText("editorial_revision")?.takeIf(aHash::matches)?:return null
         val count=raw.aInt("member_count")?.takeIf{it in 6..1000}?:return null
         val route="entity/aria_editorial_playlist/$id/members"
-        if(identity.aText("namespace")!="aria_editorial_playlist"||
+        if(recipe=="genre"||identity.aText("namespace")!="aria_editorial_playlist"||
             raw.aText("generation")!=generation||raw.aText("ownership")!="aria"||
             raw.aText("recipe_version")!="aria-authorial-bank-v1"||raw.aText("member_route")!=route||
             !scopeMatches(recipe,scope,segment,global)||id!=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope))
@@ -102,9 +119,7 @@ internal class AriaSignedAuthorialCatalog(
         if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
         val source=if(segment==null)catalog else genre
         val route=if(segment==null)"catalog/aria_editorial_playlists"else "genre/$segment/aria_editorial_playlists"
-        if(cursor!=null&&(cursor.route!=route||cursor.generation!=source.binding))return null
-        val p=source.page(route,cursor)?:return null
-        if(p.next?.let{it.route!=route||it.generation!=source.binding}==true)return null
+        val p=descriptorPage(source,route,cursor)?:return null
         val rows=p.rows.map{descriptor(it,segment)?:return null}
         if(rows.map{it.id}.distinct().size!=rows.size||!isCurrent())return null
         for(row in rows){
@@ -117,9 +132,7 @@ internal class AriaSignedAuthorialCatalog(
     fun globalPlaylists(cursor:AriaPagedCursor?=null):AriaSignedAuthorialPage<AriaSignedPlaylistDescriptor>?{
         if(!isCurrent())return null
         val route="catalog/aria_global_editorial_playlists"
-        if(cursor!=null&&(cursor.route!=route||cursor.generation!=catalog.binding))return null
-        val p=catalog.page(route,cursor)?:return null
-        if(p.next?.let{it.route!=route||it.generation!=catalog.binding||it.page!=(cursor?.page?:0)+1}==true)return null
+        val p=descriptorPage(catalog,route,cursor)?:return null
         val rows=p.rows.map{descriptor(it,null,true)?:return null}
         if(rows.map{it.id}.distinct().size!=rows.size||!isCurrent())return null
         for(row in rows){val prior=admitted[row.id];if(prior!=null&&prior!=row)return null}
@@ -202,8 +215,7 @@ internal class AriaSignedAuthorialCatalog(
         if(!isCurrent()||segment?.matches(Regex("[A-Za-z0-9_-]{1,512}"))==false)return null
         val source=if(segment==null)catalog else genre
         val route=if(segment==null)"catalog/aria_station_recipes"else "genre/$segment/aria_station_recipes"
-        if(cursor!=null&&(cursor.route!=route||cursor.generation!=source.binding))return null
-        val p=source.page(route,cursor)?:return null
+        val p=descriptorPage(source,route,cursor)?:return null
         val rows=p.rows.map{raw->
             val identity=raw.aObj("identity")?:return null
             val id=aUuid(identity.aText("id"))?:return null

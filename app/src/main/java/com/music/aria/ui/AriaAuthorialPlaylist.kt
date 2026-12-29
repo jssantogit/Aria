@@ -168,9 +168,13 @@ internal fun ariaAuthorialCandidates(module:AriaPagedGenreModule):List<AriaAutho
 
 internal fun ariaGenreAuthorialPlaylists(label:String,modules:List<AriaPagedGenreModule>):List<AriaAuthorialPlaylist>{
     val tracks=modules.singleOrNull{it.kind=="tracks"}?:return emptyList()
+    val segment=ariaGenreTrackSegment(tracks.route)?:return emptyList()
     val panorama=composeAriaAuthorialPlaylist(AriaAuthorialRecipe.PANORAMA,tracks.route,label,ariaAuthorialCandidates(tracks))
     val discovery=composeAriaAuthorialPlaylist(AriaAuthorialRecipe.DISCOVERY,tracks.route,label,
-        modules.filter{it.kind in setOf("related_releases","related_artists")}.flatMap(::ariaAuthorialCandidates),
+        modules.filter{it.kind in setOf("related_releases","related_artists") && it.route=="genre/$segment/${it.kind}"}.flatMap(::ariaAuthorialCandidates),
         panorama?.members.orEmpty().mapTo(hashSetOf()){it.musicBrainzId})
     return listOfNotNull(panorama,discovery)
 }
+
+internal fun ariaGenreTrackSegment(route:String):String? =
+    Regex("genre/([A-Za-z0-9_-]{1,512})/tracks").matchEntire(route)?.groupValues?.get(1)
