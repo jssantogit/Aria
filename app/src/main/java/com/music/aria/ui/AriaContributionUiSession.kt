@@ -161,7 +161,9 @@ internal class AriaContributionUiSession(
     private var laneTurn=0
     private var detailJob:Job?=null
     private val stack=mutableListOf<Frame>()
-    private val searchKey get()=_search.value.query
+    internal var artistSpelling:String?=null
+        private set
+    private val searchKey get()=artistSpelling?:_search.value.query
 
     private fun admitted(lane:Lane):Boolean =
         owner!=null&&gate()===owner&&owner?.open(ProviderCapability.CATALOG_SEARCH,lane.provider)!=null
@@ -264,7 +266,7 @@ internal class AriaContributionUiSession(
         }.distinct().flatMap{(cap,key)->listOf(gateOwner?.open(cap,key),gateOwner?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key))}
         projectionMemo?.takeIf{it.owner===gateOwner&&it.graph===current&&it.query==searchKey&&it.kinds==kinds&&
             it.prefix==prefix&&it.candidates==rows&&it.artwork==artTickets}?.let{return it.rows}
-        val visible=verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
+        val projected=verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
             committedPrefix=prefix,allowAlternateArtwork={row->
                 val capability=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK
                     else ProviderCapability.RELEASE_ARTWORK
@@ -272,6 +274,13 @@ internal class AriaContributionUiSession(
                 g!=null&&gate()===g&&g.open(capability,row.identity.provider)!=null&&
                     g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,row.identity.provider)!=null
             }).map{it.row}.filter{it.identity.kind in kinds}
+        val focus=if(kinds.size>1)current.groups.singleOrNull { group->
+            group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
+                group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(searchKey)}
+        } else null
+        val visible=if(focus==null)projected else projected.filter { row->
+            row.identity.kind!=CatalogSearchKind.ARTIST || referenceSearchKey(row)?.let(current::find)?.identity==focus.identity
+        }.sortedBy { if(it.identity.kind==CatalogSearchKind.ARTIST)0 else 1 }
         projectionMemo=ProjectionMemo(gateOwner,current,searchKey,kinds.toSet(),prefix,rows,artTickets,visible)
         return visible
     }
@@ -300,6 +309,16 @@ internal class AriaContributionUiSession(
         val source=evidenceReader?:return
         val all=rawRows()
         val loading=lanes.any{(l,p)->admitted(l)&&p.loading}
+        // Reuse the original native results and cursors. A spelling is
+        // only a hint for the usual independent cross-catalog verification.
+        if(!loading && artistSpelling==null && kinds!=setOf(CatalogSearchKind.ARTIST) &&
+            proofs.isEmpty() && memoProof==null && partialProof==null && lastProofInput==null &&
+            _search.value.visibleLimit==20 && all.none{it.identity.kind!=CatalogSearchKind.ARTIST &&
+                ariaSearchFold(it.title)==ariaSearchFold(searchKey)}){
+            val candidates=all.filter{it.identity.kind==CatalogSearchKind.ARTIST}
+                .groupBy{it.identity.provider}.values.map{rows->rows.map{it.title}}
+            artistSpelling=dominantArtistSpelling(searchKey,candidates)
+        }
         // For a literal artist in Top Results, the independently completed
         // ARTIST lanes can begin genuine verification before slower work
         // lanes finish. Never use work-credit guesses for this provisional
@@ -339,7 +358,7 @@ internal class AriaContributionUiSession(
             return
         }
         if((input.first+trace.timedSearch("index","-","seeds"){index.seeds(searchKey,input.first)}).map{it.catalog}.distinct().size<2&&referenceCompoundHints(searchKey,raw).isEmpty()){
-            if(!loading){storeArtist(searchKey,null);index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
+            if(!loading && artistSpelling==null){storeArtist(searchKey,null);index.forget(searchKey);memoProof=null;queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))}
             return
         }
         if(provisional)initialArtistProofAttempted=true else lastProofInput=input
@@ -363,8 +382,8 @@ internal class AriaContributionUiSession(
                 partialProof=null;memoProof=null
                 queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
-                if(_search.value.visibleLimit==20){index.commit(query,current,proof);storeArtist(query,proof)}
-                if(proof!=null)rememberQueryMemo(current)
+                if(artistSpelling==null && _search.value.visibleLimit==20){index.commit(query,current,proof);storeArtist(query,proof)}
+                if(proof!=null && artistSpelling==null)rememberQueryMemo(current)
             }
             proofPending=false
             // Finish deferred editions before consuming any native cursors.
@@ -378,6 +397,7 @@ internal class AriaContributionUiSession(
         proofJob=job;job.start()
     }
     private fun resetProof(){
+        artistSpelling=null
         diskJob?.cancel();diskJob=null;indexJob?.cancel();indexJob=null;publishedArtists=emptyList();pagePreferred=emptySet();graphMemo=null;projectionMemo=null;partialProof=null;memoProof=null
         proofEpoch++;proofJob?.cancel();proofJob=null;proofPending=false;deferredEditions=false;initialArtistProofAttempted=false;lastProofInput=null;proofs.clear()
     }
@@ -419,7 +439,8 @@ internal class AriaContributionUiSession(
         val current=gate()
         val text=query.trim()
         if(text.isBlank()||requested.isEmpty()||current==null){if(searchKey.isNotEmpty())clear();return}
-        val newQuery=current!==owner||text!=searchKey
+        val newQuery=current!==owner||text!=_search.value.query||
+            (artistSpelling!=null&&requested==setOf(CatalogSearchKind.ARTIST))
         if(newQuery){
             clear();owner=current;kinds=requested
             _search.value=SearchView(query=text)
@@ -463,7 +484,7 @@ internal class AriaContributionUiSession(
         if(old.loading||old.exhausted||!admitted(lane))return
         val source=reader?:return
         val epoch=generation
-        val request=CatalogSearchRequest(lane.kind,searchKey,"br",old.page+1,20,old.cursor)
+        val request=CatalogSearchRequest(lane.kind,_search.value.query,"br",old.page+1,20,old.cursor)
         lanes[lane]=old.copy(loading=true);publish()
         val job=scope.launch(start=CoroutineStart.LAZY){
             val result=try{trace.timedSearch("search",searchTraceSource(lane.provider),lane.kind.name,searchKey){
