@@ -5172,6 +5172,25 @@ private fun AriaApp(
                                             }
                                         }
                                     }
+                                },onTrackHold={row->
+                                    val origin=LongPressOrigin.consume()
+                                    if(origin!=null&&authorialCurrent()&&handle.contains(row)){
+                                        heldCatalogSearchOrigin=origin
+                                        heldCatalogSearchRow=row
+                                        heldCatalogTrackAction={intent->
+                                            if(authorialCurrent()&&handle.contains(row)){
+                                                val generation=++playRequestGeneration
+                                                executeCatalogLibraryTrack(
+                                                    com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                                        "musicbrainz",row.musicBrainzId,row.recordingTitle?:row.title,
+                                                        row.subtitle.orEmpty(),row.durationMs),
+                                                    intent,
+                                                    {generation==playRequestGeneration&&authorialCurrent()&&handle.contains(row)},
+                                                    { Toast.makeText(context,"Faixa indisponível na biblioteca.",Toast.LENGTH_SHORT).show() },
+                                                )
+                                            }
+                                        }
+                                    }
                                 },onStation={
                                     if(authorialCurrent()){
                                         val generation=++playRequestGeneration

@@ -100,6 +100,19 @@ internal class AriaSignedPlaylistPresentation(
         buffer=next;rows=converted
         return true
     }
+    /** Read dates only from the validated signed member buffer, never a display caption. */
+    @Synchronized fun decadeYears(playlist:AriaAuthorialPlaylist):Map<String,Int>?{
+        if(!current() || descriptor.id!=playlist.id || descriptor.revision!=playlist.revision ||
+            descriptor.recipe!=playlist.recipe.id || descriptor.scope!=playlist.scope)return null
+        val decade=descriptor.scope.substringAfterLast(":decade:","").toIntOrNull()?:return null
+        val raw=buffer?.members?:return null
+        if(raw.size!=descriptor.memberCount || rows.size!=raw.size)return null
+        return raw.mapIndexed{index,member->
+            val year=member["original_year"]?.jsonPrimitive?.intOrNull?:return null
+            if(year/10*10!=decade || member["year_evidence"]?.jsonPrimitive?.content!="earliest_known_ordinary_group_year")return null
+            rows[index].musicBrainzId to year
+        }.toMap()
+    }
     fun handle(authorized:()->Boolean):AriaAuthorialPlaylistHandle?{
         val recipe=AriaAuthorialRecipe.values().singleOrNull{it.id==descriptor.recipe}?:return null
         val p=AriaAuthorialPlaylist(descriptor.id,recipe,descriptor.scope,descriptor.revision,descriptor.title,emptyList())
@@ -179,16 +192,25 @@ internal fun ariaGenreAuthorialPlaylists(label:String,modules:List<AriaPagedGenr
 internal fun ariaGenreTrackSegment(route:String):String? =
     Regex("genre/([A-Za-z0-9_-]{1,512})/tracks").matchEntire(route)?.groupValues?.get(1)
 
+internal fun AriaAuthorialPlaylistHandle.stationDecade():Int?{
+    if(playlist.recipe !in setOf(AriaAuthorialRecipe.DECADE,AriaAuthorialRecipe.ARTIST_DECADE,
+            AriaAuthorialRecipe.GLOBAL_DECADE) || signed==null)return null
+    return playlist.scope.substringAfterLast(":decade:","").toIntOrNull()?.takeIf{it%10==0}
+}
+
 /** Finite rotation of the exact, complete playlist. Never expand by title or
  * mistake an unresolved recording for a playable asset. */
 internal class AriaPlaylistStation private constructor(
     private val handle:AriaAuthorialPlaylistHandle,
     private val allowed:()->Boolean,
     candidates:List<AriaStationCandidate>,
+    private val years:Map<String,Int>,
 ){
     private val members=candidates.associateBy{it.recordingId}
+    private val credits=candidates.associate{it.recordingId to it.credit.trim().lowercase(Locale.ROOT)}
     private val remaining=candidates.toMutableList()
     private val recent=mutableListOf<String>()
+    private val yearCounts=mutableMapOf<Int,Int>()
     @Volatile private var revoked=false
     fun current():Boolean{
         if(!revoked && (!allowed() || !handle.current()))revoked=true
@@ -199,10 +221,15 @@ internal class AriaPlaylistStation private constructor(
         if(!current()||remaining.isEmpty())return null
         val batch=mutableListOf<AriaStationCandidate>()
         while(batch.size<20 && remaining.isNotEmpty()){
-            val i=remaining.indexOfFirst{it.credit.trim().lowercase(Locale.ROOT) !in recent}
+            val i=if(years.isEmpty())remaining.indexOfFirst{credits.getValue(it.recordingId) !in recent}
+            else remaining.indices.minWithOrNull(compareBy<Int>(
+                {credits.getValue(remaining[it].recordingId) in recent},
+                {yearCounts[years.getValue(remaining[it].recordingId)]?:0}
+            ))?:0
             val row=remaining.removeAt(i.coerceAtLeast(0))
+            years[row.recordingId]?.let{yearCounts[it]=(yearCounts[it]?:0)+1}
             batch+=row
-            recent+=row.credit.trim().lowercase(Locale.ROOT)
+            recent+=credits.getValue(row.recordingId)
             if(recent.size>3)recent.removeAt(0)
         }
         return if(current())AriaStationWindow(batch,remaining.isNotEmpty()) else null
@@ -211,17 +238,22 @@ internal class AriaPlaylistStation private constructor(
         fun open(handle:AriaAuthorialPlaylistHandle,allowed:()->Boolean):AriaPlaylistStation?{
             if(!allowed())return null
             val rows=handle.playback(null,false)?.rows?:return null
+            val years=if(handle.playlist.recipe.id.endsWith("_decade")){
+                if(handle.stationDecade()==null)return null
+                handle.signed?.decadeYears(handle.playlist)?:return null
+            }else emptyMap()
             val candidates=rows.map{row->
                 AriaStationCandidate(row.musicBrainzId,row.subtitle.orEmpty(),buildJsonObject{
                     putJsonObject("identity"){
                         put("namespace","musicbrainz_recording")
                         put("id",row.musicBrainzId)
                     }
+                    years[row.musicBrainzId]?.let{put("original_year",it)}
                     put("title",row.title)
                     put("credit",row.subtitle.orEmpty())
                 })
             }
-            return AriaPlaylistStation(handle,allowed,candidates).takeIf{it.current()}
+            return AriaPlaylistStation(handle,allowed,candidates,years).takeIf{it.current()}
         }
     }
 }

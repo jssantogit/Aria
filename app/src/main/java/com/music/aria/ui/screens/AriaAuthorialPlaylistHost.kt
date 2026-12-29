@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.aria.ui.AriaAuthorialPlaylistHandle
+import com.music.aria.ui.stationDecade
 import com.music.aria.ui.CanonicalGenreGranularPagingEffect
 import com.music.aria.ui.components.MessageState
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withContext
     onCollection:(com.music.aria.ui.AriaAuthorialPlaybackSelection)->Unit,
     onMembershipUnavailable:()->Unit,
     onStation:()->Unit,
+    onTrackHold:(CanonicalCatalogSearchRow)->Unit,
 ){
     if(!handle.current()){
         MessageState("Esta playlist não está disponível.")
@@ -61,6 +63,8 @@ import kotlinx.coroutines.withContext
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
         onSectionItemClick={},onArtistClick={_,_->},onAddSuggested={},contentPadding=padding,
         listState=listState,canonicalTracks=rows.take(limit),
+        onCanonicalTrackHold=onTrackHold,
+        playlistStationDecade=handle.stationDecade(),
         onPlaylistStation=if(com.music.aria.ui.ariaPlaylistStationEnabled())onStation else null,
         onCanonicalTrackPlay={row->requestPlayback(row,false)},
         onCanonicalCollectionPlay={_,_,shuffle->requestPlayback(null,shuffle)})

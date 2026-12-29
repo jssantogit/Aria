@@ -291,13 +291,24 @@ class AriaSignedAuthorialCatalogTest{
         }
         fun dated(year:Int)= (0..5).map{n->buildJsonObject{
             member(n).forEach{(k,v)->put(k,v)}
-            put("evidence","exact_ordinary_release_group_year");put("original_year",year);put("year_evidence","earliest_known_ordinary_group_year")
+            put("evidence","exact_ordinary_release_group_year");put("original_year",if(n<3)year else 2021);put("year_evidence","earliest_known_ordinary_group_year")
         }}
         fun source(year:Int)=AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),
             Pages("catalog",mapOf("catalog/aria_global_editorial_playlists" to listOf(descriptor),"catalog/aria_editorial_playlists" to listOf(descriptor))),
             Pages("entities",mapOf(route to dated(year)))){true}
         val s=source(2024);assertNull(s.playlists())
         val d=s.globalPlaylists()!!.rows.single();assertEquals(6,s.members(d)!!.members.size)
+        val handle=checkNotNull(AriaSignedPlaylistPresentation(s,d).handle{true})
+        assertEquals(2020,handle.stationDecade())
+        val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
+        val window=checkNotNull(queue.next())
+        assertEquals(listOf(2024,2021,2024,2021,2024,2021),
+            window.candidates.map{it.row.getValue("original_year").jsonPrimitive.int})
+        assertFalse(window.hasMore)
+        assertNull(queue.next())
+        assertNull(AriaPlaylistStation.open(handle.copy(signed=null)){true})
+        val foreign=handle.copy(playlist=handle.playlist.copy(scope="catalog/recordings:decade:2010"))
+        assertNull(AriaPlaylistStation.open(foreign){true})
         val wrong=source(2019);assertNull(wrong.members(wrong.globalPlaylists()!!.rows.single()))
     }
     @Test fun descriptorWindowsRejectBrokenTotalsSkippedPagesAndWrongRoutes(){

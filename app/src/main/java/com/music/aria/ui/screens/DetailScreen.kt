@@ -458,6 +458,7 @@ internal fun DetailScreen(
     /** Exact product link accompanying a verified external promotional cover. */
     sourceArtworkStoreUrl: String? = null,
     onPlaylistStation: (() -> Unit)? = null,
+    playlistStationDecade: Int? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -1193,7 +1194,7 @@ internal fun DetailScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = onPlaylistStation,
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Iniciar estação da playlist", color = palette.onBackground) }
+                            ) { Text(playlistStationDecade?.let { "Iniciar estação dos anos $it" } ?: "Iniciar estação da playlist", color = palette.onBackground) }
                         }
                     }
                     val albumCreditForRows = albumRowCredit.orEmpty()
