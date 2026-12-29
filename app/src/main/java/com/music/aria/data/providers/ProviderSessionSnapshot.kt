@@ -43,7 +43,7 @@ internal fun musicOrder(cap:ProviderCapability,rows:List<ProviderChoice>,disable
     val standard=listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB,BuiltInProviderKeys.SPOTIFY,BuiltInProviderKeys.YOUTUBE_MUSIC)
     val order=when(cap){
         ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,ProviderCapability.ARTIST_ARTWORK -> standard
-        ProviderCapability.RELEASE_ARTWORK -> standard+listOf(BuiltInProviderKeys.COVER_ART_ARCHIVE,BuiltInProviderKeys.ITUNES)
+        ProviderCapability.RELEASE_ARTWORK -> standard+listOf(BuiltInProviderKeys.ITUNES,BuiltInProviderKeys.COVER_ART_ARCHIVE)
         ProviderCapability.COMMUNITY_DISCOVERY -> listOf(standard[1],standard[0],standard[2],BuiltInProviderKeys.LASTFM)
         else -> return rows
     }

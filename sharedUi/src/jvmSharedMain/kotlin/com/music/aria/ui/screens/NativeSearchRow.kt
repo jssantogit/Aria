@@ -55,6 +55,7 @@ fun NativeSearchResultRow(
     horizontalPadding: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
     genreCategoryArtworkTitle: String? = null,
     recordingRatingId: String? = null,
+    cover: (@Composable (Modifier)->Unit)? = null,
 ) {
     val rating = recordingRatingId?.let {
         com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
@@ -75,6 +76,9 @@ fun NativeSearchResultRow(
                         title = genreCategoryArtworkTitle,
                         modifier = Modifier.matchParentSize().clip(shape),
                     )
+                } else if(cover!=null){
+                    cover(Modifier.matchParentSize().clip(shape).thumbnailBorder(shape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant))
                 } else {
                     AsyncImage(
                         model = row.artworkUri.artworkAt(ROW_ART_PX),

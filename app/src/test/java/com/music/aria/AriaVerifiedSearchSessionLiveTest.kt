@@ -33,6 +33,16 @@ class AriaVerifiedSearchSessionLiveTest{
             val firstMs=if(first?.rows?.isNotEmpty()==true)System.currentTimeMillis()-start else -1L
             val settled=withTimeoutOrNull(180_000L){session.search.first{it.query==q&&!it.loading}}!=null
             val all=session.visibleVerifiedRows().take(20)
+            // Local handoff only. Never upload CDN URLs or use a user account.
+            System.getenv("ARIA_ART_SAMPLE")?.let { folder->
+                val input=File(folder,"case-$i")
+                input.parentFile.mkdirs()
+                input.writeText(all.take(6).joinToString("\n"){row->
+                    row.artworkSources.mapNotNull{src->src.url?.takeIf{url->
+                        url.startsWith("https://") && url.none(Char::isISOControl)
+                    }?.let{src.provider.providerId+"="+it}}.joinToString("\t").ifEmpty{"-"}
+                })
+            }
             val proof=all.mapNotNull{session.visibleProof(it)}
             val artists=all.filter{it.identity.kind==CatalogSearchKind.ARTIST}
             val tracks=all.filter{it.identity.kind==CatalogSearchKind.TRACK}

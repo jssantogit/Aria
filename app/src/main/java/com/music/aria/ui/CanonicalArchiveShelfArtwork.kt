@@ -2,6 +2,15 @@ package com.music.aria.ui
 
 import androidx.compose.runtime.Composable
 import android.os.SystemClock
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import com.music.aria.data.catalog.metadata.AppleVerifiedEditionArtworkResolver
+import com.music.aria.data.catalog.metadata.AppleVerifiedGroupCardArtworkResolver
+import com.music.aria.data.catalog.metadata.AppleGroupCardArtworkSource
+import com.music.aria.data.catalog.metadata.NativeArtEntity
+import com.music.aria.data.catalog.metadata.nativeArtTarget
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -111,6 +120,10 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
     }
     val workers = publicCatalogArtworkWorkers
     val nativeArtwork=remember(gate,policy){gate?.let{com.music.aria.data.catalog.metadata.AriaNativeArtworkResolver(it)}}
+    val editions=remember(gate){AppleVerifiedEditionArtworkResolver(artworkGate={ProviderRuntime.gateOrNull()})}
+    val groups=remember(gate){AppleVerifiedGroupCardArtworkResolver(
+        editions=AppleGroupCardArtworkSource{release,country->editions.resolve(release,country)},
+        artworkGate={ProviderRuntime.gateOrNull()})}
     return { browseId, currentArtwork ->
         val group = publicArchiveGroupId(browseId)
         val recordingRelease = publicArchiveRecordingArtworkReleaseId(browseId)
@@ -206,12 +219,20 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
                 ) value = resolved
             }
             image
-        } else if (id == null || gate == null || artworkTicket == null || editorialTicket == null ||
-            !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
-            (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket))) ||
-            !publicArchiveMayResolve(ordered, currentArtwork)
-        ) null else key(browseId, gate, artworkTicket, editorialTicket, recordingIdentityTicket, currentArtwork) {
-            val image by produceState<String?>(null, id) {
+        } else null
+        val target=nativeArtTarget(browseId)
+        val fallback=if(active && gate!=null && policy!=null && nativeArtwork!=null && target!=null &&
+            (currentArtwork.isNullOrBlank() || (id!=null && publicArchiveIsPreferred(ordered))) &&
+            existing.isNullOrBlank()) key(target,gate,policy,currentArtwork) {
+            val image by produceState<String?>(null,target){
+                suspend fun usable(url:String):Boolean {
+                    if(!url.startsWith("https://"))return false
+                    return withTimeoutOrNull(4500L){
+                        context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(512).build()) is SuccessResult
+                    }==true
+                }
+                suspend fun archiveImage():String? {
+                if(id==null || artworkTicket==null || editorialTicket==null)return null
                 fun authorized() = ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
                     (recordingRelease == null || (recordingIdentityTicket != null && gate.accept(recordingIdentityTicket))) &&
@@ -234,24 +255,56 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
                         }
                     }
                     if (authorized()) {
-                        value = resolved
+
                         trace?.attributes("cover_resolution",
                             if (resolved.isNullOrBlank()) "no_model" else "model_available",
                             cardFields + (if (trace != null && !resolved.isNullOrBlank())
                                 mapOf("imageRef" to CatalogDecisionTrace.scopeRef(resolved)) else emptyMap()))
+                        return resolved
                     } else trace?.attributes("cover_resolution", "not_authorized", cardFields)
                 } catch (cancelled: CancellationException) {
                     trace?.attributes("cover_resolution", "cancelled", cardFields)
                     throw cancelled
                 }
-            }
-            image
-        }
-        val target=com.music.aria.data.catalog.metadata.nativeArtTarget(browseId)
-        val fallback=if(active&&currentArtwork.isNullOrBlank()&&existing.isNullOrBlank()&&
-            target!=null&&nativeArtwork!=null&&nativeArtwork.eligible(target).isNotEmpty()) key(browseId,gate,policy) {
-            val image by produceState<String?>(null,target){
-                value=withContext(Dispatchers.IO){nativeArtwork.resolve(target)}
+                return null
+                }
+                val native=nativeArtwork.eligible(target)
+                val plan=if(target.kind==NativeArtEntity.ARTIST)native else ordered
+                val pending=plan.toMutableList()
+                while(pending.isNotEmpty() && ProviderRuntime.gateOrNull()===gate){
+                    val provider=pending.removeAt(0)
+                    try {
+                        if(provider in native){
+                            val batch=mutableListOf(provider)
+                            while(pending.isNotEmpty()&&pending.first() in native)batch+=pending.removeAt(0)
+                            val url=withContext(Dispatchers.IO){nativeArtwork.resolve(target,batch,::usable)}
+                            if(url!=null){value=url;break}
+                            continue
+                        }
+                        val ticket=gate.open(ProviderCapability.RELEASE_ARTWORK,provider)?:continue
+                        val url=when(provider){
+                            BuiltInProviderKeys.ITUNES->{
+                                if(mbArtistEditorialTicket==null || mbArtistIdentityTicket==null ||
+                                    !gate.accept(mbArtistEditorialTicket) || !gate.accept(mbArtistIdentityTicket))continue
+                                withContext(Dispatchers.IO){
+                                    when{
+                                        group!=null->groups.resolve(group)
+                                        target.kind==NativeArtEntity.RELEASE->editions.resolve(target.mbid)
+                                        else->null
+                                    }?.artworkUrl
+                                }
+                            }
+                            BuiltInProviderKeys.COVER_ART_ARCHIVE->archiveImage()
+                            else->null
+                        }
+                        if(url!=null && gate.accept(ticket) && usable(url) &&
+                            ProviderRuntime.gateOrNull()===gate && gate.accept(ticket)){
+                            value=url
+                            break
+                        }
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){continue}
+                }
             }
             image
         }else null
