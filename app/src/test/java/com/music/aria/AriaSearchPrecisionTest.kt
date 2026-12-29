@@ -13,6 +13,11 @@ import org.junit.Test
 
 class AriaSearchPrecisionTest {
     @Test fun consensusAndAmbiguity(){
+        val verified=listOf(listOf("Metallica","Metallica"))
+        assertEquals("Metallica",verifiedArtistSpelling("metalica",verified))
+        assertNull(verifiedArtistSpelling("metalica",verified+verified))
+        assertNull(verifiedArtistSpelling("metalica",verified+listOf(listOf("Metalica"))))
+        assertNull(verifiedArtistSpelling("metalica",verified+listOf(listOf("Metalico"))))
         val votes=listOf(listOf("NewJeans","NewJean"),listOf("NewJeans"),listOf("NewJean"))
         for(q in listOf("newjeanz","newjean","newjeanss","newjaens"))
             assertEquals("NewJeans",dominantArtistSpelling(q,votes))
@@ -75,7 +80,8 @@ class AriaSearchPrecisionTest {
                         fun count(kind:CatalogSearchKind)=result.count{it.identity.kind==kind}
                         totals.line(q,tab,target,session.artistSpelling.orEmpty(),settled,firstMs,ms,top?.title.orEmpty(),same,
                             count(CatalogSearchKind.ARTIST),count(CatalogSearchKind.TRACK),count(CatalogSearchKind.ALBUM),tracks,albums,dup)
-                        if(!settled||dup>0||proofs.any{it==null}|| (tab=="ALL" && (!same||top==null||
+                        if(!settled||dup>0||proofs.any{it==null}|| (tab=="ALL" && (!same||top==null||tracks==0||
+                            tracks!=count(CatalogSearchKind.TRACK)||albums!=count(CatalogSearchKind.ALBUM)||
                             proofs.firstOrNull()?.identity!=artist?.identity||count(CatalogSearchKind.ARTIST)!=1)))failures+="$q/$tab"
                         if(!settled)break
                     }

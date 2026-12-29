@@ -266,7 +266,7 @@ internal class AriaContributionUiSession(
         }.distinct().flatMap{(cap,key)->listOf(gateOwner?.open(cap,key),gateOwner?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,key))}
         projectionMemo?.takeIf{it.owner===gateOwner&&it.graph===current&&it.query==searchKey&&it.kinds==kinds&&
             it.prefix==prefix&&it.candidates==rows&&it.artwork==artTickets}?.let{return it.rows}
-        val projected=verifiedReferenceSearchRows(searchKey,rows,current,topResults=kinds.size>1,
+        fun project(text:String)=verifiedReferenceSearchRows(text,rows,current,topResults=kinds.size>1,
             committedPrefix=prefix,allowAlternateArtwork={row->
                 val capability=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK
                     else ProviderCapability.RELEASE_ARTWORK
@@ -274,12 +274,19 @@ internal class AriaContributionUiSession(
                 g!=null&&gate()===g&&g.open(capability,row.identity.provider)!=null&&
                     g.open(ProviderCapability.EDITORIAL_DISCOGRAPHY,row.identity.provider)!=null
             }).map{it.row}.filter{it.identity.kind in kinds}
-        val focus=if(kinds.size>1)current.groups.singleOrNull { group->
+        val projected=if(artistSpelling!=null && kinds==setOf(CatalogSearchKind.ARTIST)){
+            (project(searchKey)+project(_search.value.query)).distinctBy { row->
+                referenceSearchKey(row)?.let(current::find)?.identity ?: row.identity
+            }
+        }else project(searchKey)
+        val focus=if(kinds.size>1 || artistSpelling!=null && kinds!=setOf(CatalogSearchKind.ARTIST))current.groups.singleOrNull { group->
             group.type==AriaSearchType.ARTIST && !group.singleOfficial &&
                 group.titles.values.any{ariaSearchFold(it)==ariaSearchFold(searchKey)}
         } else null
         val visible=if(focus==null)projected else projected.filter { row->
-            row.identity.kind!=CatalogSearchKind.ARTIST || referenceSearchKey(row)?.let(current::find)?.identity==focus.identity
+            val group=referenceSearchKey(row)?.let(current::find)
+            if(row.identity.kind==CatalogSearchKind.ARTIST)group?.identity==focus.identity
+            else artistSpelling==null || (group!=null && focus.identity in group.artists)
         }.sortedBy { if(it.identity.kind==CatalogSearchKind.ARTIST)0 else 1 }
         projectionMemo=ProjectionMemo(gateOwner,current,searchKey,kinds.toSet(),prefix,rows,artTickets,visible)
         return visible
@@ -380,8 +387,20 @@ internal class AriaContributionUiSession(
                 deferredEditions=settled?.deferredEditions()==true
                 if(deferredEditions && kinds!=CatalogSearchKind.entries.toSet())lastProofInput=null
                 partialProof=null;memoProof=null
-                queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
+                if(artistSpelling==null)queryMemo.remove(QueryMemoKey(searchKey,kinds.toSet()))
                 if(settled!=null)proofs+=settled // preserve proof across user-driven pages; cleared on query change
+                if(settled!=null && artistSpelling==null && _search.value.visibleLimit==20 &&
+                    proofs.size==1 && kinds!=setOf(CatalogSearchKind.ARTIST)){
+                    val artists=graph().groups.filter{it.type==AriaSearchType.ARTIST && !it.singleOfficial &&
+                        it.keys.map{key->key.catalog}.distinct().size>=2}
+                    artistSpelling=verifiedArtistSpelling(query,artists.map{it.titles.values.toList()})
+                    if(artistSpelling!=null){
+                        // The typed text and provider cursors remain literal. Reuse
+                        // verified evidence, never cache a correction under that text.
+                        lastProofInput=null
+                        projectionMemo=null
+                    }
+                }
                 if(artistSpelling==null && _search.value.visibleLimit==20){index.commit(query,current,proof);storeArtist(query,proof)}
                 if(proof!=null && artistSpelling==null)rememberQueryMemo(current)
             }
@@ -439,8 +458,7 @@ internal class AriaContributionUiSession(
         val current=gate()
         val text=query.trim()
         if(text.isBlank()||requested.isEmpty()||current==null){if(searchKey.isNotEmpty())clear();return}
-        val newQuery=current!==owner||text!=_search.value.query||
-            (artistSpelling!=null&&requested==setOf(CatalogSearchKind.ARTIST))
+        val newQuery=current!==owner||text!=_search.value.query
         if(newQuery){
             clear();owner=current;kinds=requested
             _search.value=SearchView(query=text)
