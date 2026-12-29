@@ -1,11 +1,16 @@
 """Sample authenticated pages for replay by the Android discography reader."""
 import json, os
 from pathlib import Path
-from aria_engine_index import roots, get_page, PINS, require
+from aria_engine_index import roots, get_page, PINS, require, project
 
 folder = Path("journey")
-projection = json.loads((folder/"index.json").read_bytes())
+folder.mkdir(exist_ok=True)
 bank = roots(Path(os.environ["RUNNER_TEMP"]))
+if os.environ.get("REFERENCE_RUN"):
+    projection = project(bank)
+    (folder/"index.json").write_text(json.dumps(projection))
+else:
+    projection = json.loads((folder/"index.json").read_bytes())
 for family in bank:
     require(PINS[family] == projection["pins"][family], "projection revision changed")
 _, root, reader = bank["entities"]

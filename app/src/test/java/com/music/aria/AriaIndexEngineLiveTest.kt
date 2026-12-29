@@ -190,13 +190,14 @@ class AriaIndexEngineLiveTest{
             val reusedMs=if(reused!=null)(System.nanoTime()-begin)/1_000_000 else -1L
             if(reused!=null){assertNotNull(group);assertEquals(group?.identity,fresh.visibleProof(reused)?.identity);restored++}
             fresh.clear()
-            var second=0
-            if(rows.size==20&&ui.search.value.hasMore&&paged<3){
+            var second=-1
+            if(rows.size==20&&ui.search.value.hasMore){
                 ui.more()
                 withTimeout(180000){ui.search.first{!it.loading}}
                 val expanded=ui.visibleVerifiedRows().take(40).map{checkNotNull(ui.visibleProof(it)).identity}
                 assertEquals(prefix,ui.visibleVerifiedRows().take(ids.size).map{it.identity.kind to ariaSearchFold(it.title)})
                 assertEquals(expanded.distinct().size,expanded.size)
+                assertEquals(40,ui.search.value.visibleLimit)
                 second=expanded.size-ids.size
                 if(second>0)paged++
             }

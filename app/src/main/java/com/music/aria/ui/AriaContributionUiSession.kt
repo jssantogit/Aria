@@ -294,7 +294,7 @@ internal class AriaContributionUiSession(
             hasMore=deferredEditions||rows.size>_search.value.visibleLimit||lanes.any{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted},
             loading=proofPending||lanes.any{(l,p)->admitted(l)&&p.loading})
     }
-    private fun scheduleProof(){
+    private fun scheduleProof(fillDeferredPage:Boolean=false){
         if(proofPending)return
         val current=owner?.takeIf{gate()===it}?:return
         val source=evidenceReader?:return
@@ -350,7 +350,14 @@ internal class AriaContributionUiSession(
                 if(_search.value.visibleLimit==20){index.commit(query,current,proof);storeArtist(query,proof)}
                 if(proof!=null)rememberQueryMemo(current)
             }
-            proofPending=false;scheduleProof();publish()
+            proofPending=false
+            // One user gesture may need both the deferred editions and one
+            // native cursor. Never advance the visible limit a second time.
+            if(fillDeferredPage && proof!=null && !deferredEditions &&
+                verifiedRows().size < _search.value.visibleLimit) {
+                nextLane()?.let { load(it); return@launch }
+            }
+            scheduleProof();publish()
         }
         proofJob=job;job.start()
     }
@@ -462,6 +469,11 @@ internal class AriaContributionUiSession(
         jobs[lane]=job
         job.start()
     }
+    private fun nextLane():Lane? {
+        val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
+        if(pending.isEmpty())return null
+        return pending[laneTurn++ % pending.size]
+    }
     fun more(){
         val s=_search.value
         if(s.loading)return
@@ -472,14 +484,12 @@ internal class AriaContributionUiSession(
             deferredEditions=false
             lastProofInput=null
             _search.value=s.copy(visibleLimit=s.visibleLimit+20)
-            scheduleProof()
+            scheduleProof(fillDeferredPage=true)
             publish()
             return
         }
-        val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
-        if(pending.isEmpty())return
+        val lane=nextLane()?:return
         _search.value=s.copy(visibleLimit=s.visibleLimit+20)
-        val lane=pending[laneTurn%pending.size];laneTurn++
         load(lane)
     }
     private fun exactItem(key:String):CatalogSearchItem? =

@@ -1,8 +1,5 @@
 name: Aria Index — integrated Android search
 on:
-  push:
-    branches: [feat/aria-composed-engine-20261227]
-    paths: ['.github/workflows/aria-index-engine.yml','scripts/aria_engine_index.py','scripts/aria_engine_cases.tsv']
   workflow_dispatch:
 permissions:
   actions: read
@@ -21,7 +18,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52254456742
+          run-id: 52365505708
           name: aria-reference-candidate-lookup
           path: ${{ runner.temp }}/reference
       - name: Resolve exact signed Index pages via read-only HTTP ranges

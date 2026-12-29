@@ -206,7 +206,7 @@ class AriaContributionUiSessionTest {
         gate.replace(policy(setOf(y)))
         assertNull(index.read("Artist",gate))
     }
-    @Test fun expandDeferredProofBeforeConsumingNativeCursor()=runTest{
+    @Test fun shortDeferredPageUsesOneCursorWithoutAdvancingLimitTwice()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()
         val windows=mutableListOf<Boolean>()
@@ -229,11 +229,10 @@ class AriaContributionUiSessionTest {
         val prefix=ui.visibleVerifiedRows().map{it.identity}
         assertTrue(prefix.isNotEmpty())
         ui.more();advanceUntilIdle()
-        assertEquals(listOf(true,false),windows)
-        assertEquals(initial,calls)
-        assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.identity})
-        ui.more();advanceUntilIdle()
+        assertEquals(listOf(true,false),windows.take(2))
         assertEquals(initial.values.sum()+1,calls.values.sum())
+        assertEquals(40,ui.search.value.visibleLimit)
+        assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.identity})
         ui.clear()
     }
     @Test fun committedResultsCollapseVerifiedIdentitiesAndRevocationRemovesUnconfirmed()=runTest{

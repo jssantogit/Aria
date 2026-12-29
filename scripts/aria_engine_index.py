@@ -7,7 +7,7 @@ from aria_source_index import digest, require
 import base64, hashlib, functools
 from aria_index_static_channel_publish import (api, REPO, CHANNEL, configure_key, decode_envelope,
     RangeTransport, asset_bytes, MAX_ROOT, verify_sig)
-PINS={"reference":"eb97dc5f94543f1313b673453eb3b0c2858ea5f66c73fe8237258c9cc4c2c596"}
+PINS={"reference":"6e16ca81a9f5d62aae3c18f9540a8fee00ce529fb1af152b0fcabf9715503ba2"}
 def roots(base):
     folder=base/"reference"
     ref=folder/"catalog-root-v2.json"
@@ -58,8 +58,7 @@ def resolve(bank, name):
         artists.append(dict(mbid=uid,name=row["name"],refs=refs))
     return artists
 
-if __name__=="__main__":
-    bank=roots(Path(os.environ["RUNNER_TEMP"]))
+def project(bank):
     cases=[]
     for line in Path("scripts/aria_engine_cases.tsv").read_text().splitlines():
         genre,name=line.split("\t")
@@ -68,5 +67,9 @@ if __name__=="__main__":
         cases.append(dict(genre=genre,query=name,artists=rows,index_ms=round((time.monotonic()-start)*1000)))
         print("INDEX",name,len(rows),sum(bool(r["refs"]) for r in rows),cases[-1]["index_ms"],flush=True)
     require(any(r["refs"] for c in cases for r in c["artists"]),"no exact links")
+    return dict(pins=dict(PINS),cases=cases)
+
+if __name__=="__main__":
+    projection=project(roots(Path(os.environ["RUNNER_TEMP"])))
     Path("projection").mkdir(exist_ok=True)
-    Path("projection/index.json").write_text(json.dumps(dict(pins=PINS,cases=cases)))
+    Path("projection/index.json").write_text(json.dumps(projection))
