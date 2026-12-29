@@ -18,7 +18,7 @@ class AriaGenreJourneyTest {
         val pins=input.getValue("pins").jsonObject
         val pages=input.getValue("pages").jsonObject
         val report=File(path+".tsv")
-        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\n")
+        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\n")
         fun source(family:String)=object:AriaStaticPageAccess{
             override val binding=generation+":"+pins.getValue(family).jsonPrimitive.content
             override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?{
@@ -32,6 +32,7 @@ class AriaGenreJourneyTest {
                 return pageAt(route,cursor?.page?:0)
             }
         }
+        val incomplete=mutableListOf<String>()
         var opened=0
         var queued=0
         var advanced=0
@@ -59,9 +60,10 @@ class AriaGenreJourneyTest {
             val local=ariaGenreAuthorialPlaylists(label,modules)
             assertTrue(local.all{it.scope==base+"tracks"})
             val own=mutableListOf<HomeShelf>()
-            val cards=playlists.rows.map(::ariaSignedPlaylistCard)
+            val cards=if(playlists.total==0)local.map{it.card}else playlists.rows.map(::ariaSignedPlaylistCard)
             if(cards.isNotEmpty())own+=HomeShelf("Playlists",cards,catalogRole=CatalogShelfRole.GENRE_PLAYLISTS)
-            val station=stations.rows.singleOrNull()
+            val station=catalog.genreStation(segment,label)
+            if(stations.total>0)assertEquals(stations.rows.single(),station)
             assertTrue(stations.total in 0..1)
             if(station!=null)own+=HomeShelf("Estações",listOf(ariaSignedStationCard(station)),catalogRole=CatalogShelfRole.GENRE_STATIONS)
             val landing=ariaGenreLanding(CatalogGenreDisplay(UiState.Loading,null),modules,own,emptyMap(),emptyMap())
@@ -82,9 +84,20 @@ class AriaGenreJourneyTest {
                 assertTrue(handle.contains(presentation.rows.first()))
                 opened++
             }
+            val handles=if(playlists.total==0)local.map{playlist->
+                check(playlist.card in shown)
+                val handle=AriaAuthorialPlaylistHandle(playlist){catalog.isCurrent()}
+                val selection=checkNotNull(handle.playback(null,false))
+                assertEquals(playlist.members,selection.rows)
+                assertTrue(handle.contains(playlist.members.first()))
+                count+=selection.rows.size
+                opened++
+                handle
+            }else emptyList()
             var candidates=0
             if(station!=null){
                 assertTrue(ariaSignedStationCard(station) in shown)
+                assertEquals(station,catalog.genreStation(segment,label))
                 val queue=checkNotNull(catalog.stationQueue(station))
                 val ids=mutableSetOf<String>()
                 for(window in 1..2){
@@ -98,13 +111,18 @@ class AriaGenreJourneyTest {
                 assertNull(queue.next())
             }
             allowed=false
+            handles.forEach{assertNull(it.playback(null,false))}
+            assertNull(catalog.genreStation(segment,label))
             assertNull(catalog.playlists(segment))
             assertNull(catalog.stations(segment))
             report.appendText(listOf(label,modules.firstOrNull{it.kind=="tracks"}?.rows?.size?:0,
-                playlists.total,local.size,count,candidates).joinToString("\t")+"\n")
+                playlists.total,local.size,count,candidates,
+                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size).joinToString("\t")+"\n")
+            if(count==0 || candidates==0)incomplete.add(label)
         }
+        assertTrue("Incomplete genres: $incomplete",incomplete.isEmpty())
         assertTrue("No genre page advance",advanced>0)
-        assertTrue("No signed playlist opened",opened>0)
-        assertTrue("No signed station candidates",queued>0)
+        assertTrue("No verified playlist opened",opened>0)
+        assertTrue("No verified station candidates",queued>0)
     }
 }

@@ -103,6 +103,37 @@ class AriaSignedAuthorialCatalogTest{
         val handle=AriaSignedPlaylistPresentation(source,d).handle{true}!!
         assertNull(handle.playback(null,false))
     }
+    @Test fun localGenreStationRequiresVerifiedAbsenceExactScopeAndCurrentGeneration(){
+        var allowed=true
+        val stationRoute="genre/$segment/aria_station_recipes"
+        val tracks=(0..19).map{n->buildJsonObject{
+            member(n).forEach{(k,v)->put(k,v)}
+            put("credit","Artist ${n%6}");put("direct_votes",3)
+        }}
+        fun source(records:Map<String,List<JsonObject>>):AriaSignedAuthorialCatalog{
+            val access=object:AriaStaticPageAccess{
+                override val binding="genre-root"
+                override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?{
+                    if(page!=0)return null
+                    val rows=records[route]?:return null
+                    return AriaPagedCatalogPage(rows,rows.size,null)
+                }
+                override fun page(route:String,cursor:AriaPagedCursor?)=pageAt(route,cursor?.page?:0)
+            }
+            return AriaSignedAuthorialCatalog(generation,revision,access,access,access){allowed}
+        }
+        assertNull(source(mapOf(scope to tracks)).genreStation(segment,"Style"))
+        assertNull(source(mapOf(scope to tracks,stationRoute to listOf(descriptor()))).genreStation(segment,"Style"))
+        val active=source(mapOf(scope to tracks,stationRoute to emptyList()))
+        assertNull(active.genreStation("other","Style"))
+        val local=checkNotNull(active.genreStation(segment,"Style"))
+        assertEquals("Style",local.localLabel)
+        assertNull(active.stationQueue(local.copy(seedRoute="genre/other/tracks")))
+        val queue=checkNotNull(active.stationQueue(local))
+        assertEquals(20,queue.next()!!.candidates.size)
+        allowed=false
+        assertNull(queue.next());assertNull(active.genreStation(segment,"Style"))
+    }
     @Test fun stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows(){
         var allowed=true
         val sid=ariaSignedCollectionId("aria_station_recipe","genre",scope)

@@ -58,6 +58,9 @@ internal class AriaOwnCollectionSearchState(
 ){
     private sealed interface Hit{
         val card:ShelfItem
+        data class Local(val playlist:AriaAuthorialPlaylist):Hit{
+            override val card get()=playlist.card
+        }
         data class Playlist(val descriptor:AriaSignedPlaylistDescriptor):Hit{
             override val card get()=ariaSignedPlaylistCard(descriptor)
         }
@@ -69,7 +72,7 @@ internal class AriaOwnCollectionSearchState(
         }
     }
     private enum class Kind{GLOBAL,GENRE,CATALOG,STATIONS,ARTIST}
-    private data class Lane(val kind:Kind,val segment:String?=null,val cursor:AriaPagedCursor?=null,val exhausted:Boolean=false)
+    private data class Lane(val kind:Kind,val segment:String?=null,val cursor:AriaPagedCursor?=null,val exhausted:Boolean=false,val label:String?=null)
     private val alive=AtomicBoolean(true)
     private var owner:AriaSignedAuthorialCatalog?=null
     private var artistBound=false
@@ -92,6 +95,9 @@ internal class AriaOwnCollectionSearchState(
     fun contains(key:String)=current()&&matches().take(limit).any{it.card.browseId==key}
     fun openPlaylist(key:String):AriaAuthorialPlaylistHandle?{
         val s=owner?.takeIf{current()}?:return null
+        matches().take(limit).filterIsInstance<Hit.Local>().singleOrNull{it.card.browseId==key}?.let{hit->
+            return AriaAuthorialPlaylistHandle(hit.playlist){current()&&owner===s}
+        }
         val hit=matches().take(limit).filterIsInstance<Hit.Playlist>().singleOrNull{it.card.browseId==key}?:return null
         return AriaSignedPlaylistPresentation(s,hit.descriptor).handle{current()&&owner===s}
     }
@@ -179,13 +185,13 @@ internal class AriaOwnCollectionSearchState(
             val prepared=withContext(Dispatchers.IO){
                 if(selected.isEmpty()){
                     val s=cfg.prepareStaticAuthorial(::permitted)?:return@withContext null
-                    s to emptyList<String>()
+                    s to emptyList<Pair<String,String>>()
                 }else{
                     val signed=cfg.prepareStaticGenre(::permitted) as? AriaAuthorialGenreSession?:return@withContext null
                     val s=signed.authorial()?:return@withContext null
                     val segments=selected.mapNotNull{g->signed.route(musicBrainzNativeGenreId(g.tag),canonicalMusicBrainzGenreLabel(g.tag)?:g.tag,"tracks")
-                        ?.takeIf{it.startsWith("genre/")}?.removePrefix("genre/")?.substringBefore("/")}
-                    s to segments.distinct()
+                        ?.let(::ariaGenreTrackSegment)?.let{it to g.title}}
+                    s to segments.distinctBy{it.first}
                 }
             }?:return
             if(!permitted())return
@@ -193,19 +199,31 @@ internal class AriaOwnCollectionSearchState(
             lanes=buildList{
                 if(playlists && global)add(Lane(Kind.GLOBAL))
                 if(playlists && general)add(Lane(Kind.CATALOG))
-                prepared.second.forEach{segment->
-                    if(playlists)add(Lane(Kind.GENRE,segment))
-                    if(stations)add(Lane(Kind.STATIONS,segment))
+                prepared.second.forEach{(segment,label)->
+                    if(playlists)add(Lane(Kind.GENRE,segment,label=label))
+                    if(stations)add(Lane(Kind.STATIONS,segment,label=label))
                 }
                 if(stationOnly)add(Lane(Kind.STATIONS))
             }
             // At most six signed page reads on a committed query. Further
             // pages remain user-driven, not a catalogue-wide bulk scan.
+            var remainingReads=6
             repeat(6){
                 if(!current()||hits.size>=20)return@repeat
                 val pending=lanes.indices.filter{!lanes[it].exhausted}
                 if(pending.isEmpty())return@repeat
-                read(pending[turn++%pending.size])
+                val next=pending[turn%pending.size]
+                val lane=lanes[next]
+                val cost=when {
+                    lane.label==null -> 1
+                    lane.kind==Kind.GENRE -> 4
+                    lane.kind==Kind.STATIONS -> 2
+                    else -> 1
+                }
+                if(cost>remainingReads)return@repeat
+                remainingReads-=cost
+                turn++
+                read(next)
             }
         }finally{loading=false}
     }
@@ -226,8 +244,19 @@ internal class AriaOwnCollectionSearchState(
             when(lane.kind){
                 Kind.ARTIST->null
                 Kind.GLOBAL->s.globalPlaylists(lane.cursor)?.let{it.rows.map{d->Hit.Playlist(d)} to it.next}
-                Kind.GENRE,Kind.CATALOG->s.playlists(lane.segment,lane.cursor)?.let{it.rows.map{d->Hit.Playlist(d)} to it.next}
-                Kind.STATIONS->s.stations(lane.segment,lane.cursor)?.let{p->
+                Kind.GENRE,Kind.CATALOG->s.playlists(lane.segment,lane.cursor)?.let{page->
+                    val segment=lane.segment
+                    if(page.total==0 && segment!=null && lane.label!=null && lane.cursor==null){
+                        val modules=listOf("tracks","related_releases","related_artists").mapNotNull{kind->
+                            val input=s.localGenrePage(segment,kind)?:return@mapNotNull null
+                            if(input.rows.isEmpty())null else appendAriaPagedModule(null,"genre/$segment/$kind",kind,input)
+                        }
+                        ariaGenreAuthorialPlaylists(lane.label,modules).map{Hit.Local(it)} to null
+                    }else page.rows.map{d->Hit.Playlist(d)} to page.next
+                }
+                Kind.STATIONS->if(lane.segment!=null && lane.label!=null){
+                    s.genreStation(lane.segment,lane.label)?.let{listOf(Hit.Station(it,lane.segment)) to null}
+                }else s.stations(lane.segment,lane.cursor)?.let{p->
                     p.rows.mapNotNull{d->
                         val segment=d.scope.takeIf{it.startsWith("genre/")&&it.endsWith("/tracks")}
                             ?.removePrefix("genre/")?.substringBefore("/")?:return@mapNotNull null

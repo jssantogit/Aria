@@ -31,6 +31,7 @@ internal data class AriaSignedPlaylistDescriptor(
 )
 internal data class AriaSignedStationDescriptor(
     val id:String,val scope:String,val title:String,val revision:String,val generation:String,val seedRoute:String,
+    val localLabel:String?=null,
 )
 internal data class AriaSignedAuthorialPage<T>(val rows:List<T>,val total:Int,val next:AriaPagedCursor?)
 internal fun ariaArtistRecipeTitle(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):String?=when(recipe.recipe){
@@ -238,6 +239,27 @@ internal class AriaSignedAuthorialCatalog(
         for(row in rows){ val prior=admittedStations[row.id];if(prior!=null&&prior!=row)return null }
         rows.forEach{admittedStations[it.id]=it}
         return AriaSignedAuthorialPage(rows,p.total,p.next)
+    }
+    /** Only a valid empty descriptor page allows a local recipe. Failed reads,
+     * malformed descriptors and revoked generations never authorize a fallback. */
+    fun genreStation(segment:String,label:String):AriaSignedStationDescriptor?{
+        val page=stations(segment)?:return null
+        if(page.total!=0)return page.rows.singleOrNull()?.takeIf{page.total==1 && page.next==null}
+        if(label.isBlank() || label.length>240 || label.any(Char::isISOControl))return null
+        val scope="genre/$segment/tracks"
+        val candidates=descriptorPage(genre,scope,null)?.rows?.mapNotNull(::ariaStationCandidate)
+            ?.distinctBy{it.recordingId}?:return null
+        if(candidates.size<6 || candidates.map{it.credit.trim().lowercase()}.distinct().size<4 || !isCurrent())return null
+        val id=ariaSignedCollectionId("aria_station_recipe","local_genre_v1",scope)
+        val local=AriaSignedStationDescriptor(id,scope,"Estação: "+label,revision,generation,scope,label)
+        admittedStations[id]=local
+        return local
+    }
+
+    fun localGenrePage(segment:String,kind:String):AriaPagedCatalogPage?{
+        if(!segment.matches(Regex("[A-Za-z0-9_-]{1,512}")) ||
+            kind !in setOf("tracks","related_releases","related_artists"))return null
+        return descriptorPage(genre,"genre/$segment/$kind",null)
     }
     fun stationQueue(d:AriaSignedStationDescriptor):AriaStationQueue?{
         if(!isCurrent()||admittedStations[d.id]!=d)return null

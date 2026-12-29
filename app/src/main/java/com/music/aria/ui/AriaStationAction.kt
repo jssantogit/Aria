@@ -46,8 +46,9 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                             gate.planCollection(refs,intent,requireFirst=false,shuffle=false,selectedIndex=null)?.plan
                         when(request){
                             is AriaStationRequest.Genre->{
-                                val page=owner.stations(request.segment)?:return@withContext null
-                                val d=page.rows.singleOrNull{it==request.descriptor}?:return@withContext null
+                                val expected=request.descriptor
+                                val d=owner.genreStation(request.segment,expected.localLabel?:expected.title)
+                                    ?.takeIf{it==expected}?:return@withContext null
                                 val q=owner.stationQueue(d)?:return@withContext null
                                 AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
                             }
