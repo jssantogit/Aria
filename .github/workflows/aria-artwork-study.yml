@@ -60,21 +60,24 @@ jobs:
           mkdir -p "$ARIA_ART_SAMPLE"
           python3 - <<'PY'
           import urllib.request, json, os, pathlib, uuid
-          url="https://musicbrainz.org/ws/2/release?artist=b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d&status=official&fmt=json&limit=50"
+          url="https://musicbrainz.org/ws/2/release?artist=afb680ac-daf8-4f49-a7ad-12575f410a1f&fmt=json&limit=25"
           try:
               req=urllib.request.Request(url,headers={"User-Agent":"Aria/1.0 (https://github.com/jssantogit/Aria)"})
               with urllib.request.urlopen(req,timeout=18) as r: rows=json.load(r)["releases"]
               ids=[str(uuid.UUID(x["id"])) for x in rows if x.get("cover-art-archive",{}).get("front")][:3]
               pathlib.Path(os.environ["ARIA_ART_SAMPLE"],"releases").write_text("\n".join(ids))
               print("archive candidates",len(ids))
-          except (OSError,ValueError,KeyError): print("archive sample unavailable")
+          except (OSError,ValueError,KeyError) as err: print("archive sample unavailable",type(err).__name__,getattr(err,"code",0))
           PY
       - name: Collect verified search samples
         run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaVerifiedSearchSessionLiveTest
       - name: Render cold and warm covers in Android
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaArtworkDrawTest
-          cat app/build/cover-report/*.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report available timing even on Android runtime failure
+        if: always()
+        run: |
+          if test -d app/build/cover-report; then cat app/build/cover-report/*.tsv | tee -a "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

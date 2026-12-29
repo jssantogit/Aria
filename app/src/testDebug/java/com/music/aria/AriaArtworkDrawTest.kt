@@ -50,6 +50,12 @@ class AriaArtworkDrawTest {
         detail.writeText("case\tmode\tsource\tcache\tload_ms\tbefore_decode_ms\tdecode_to_success_ms\n")
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         var label=""
+        // Initialise the native decoder on the Android test thread before
+        // the first concurrent set of real Coil requests.
+        val bytes=java.io.ByteArrayOutputStream()
+        val sample=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+        sample.compress(Bitmap.CompressFormat.JPEG,90,bytes)
+        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes.toByteArray(),0,bytes.size()))
         val client=artworkHttpClient()
         val loader=ImageLoader.Builder(context).components{
             add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory={client}))

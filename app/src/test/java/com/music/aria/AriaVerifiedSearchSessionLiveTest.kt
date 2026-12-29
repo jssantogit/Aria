@@ -122,6 +122,38 @@ class AriaVerifiedSearchSessionLiveTest{
                 if(sample.isNotEmpty())File(folder,"case-provider-"+key.providerId).writeText(sample.joinToString("\n"))
             }
         }
+        System.getenv("ARIA_ART_SAMPLE")?.let{folder->
+            val client=artworkHttpClient()
+            val report=File("build/cover-report/http.tsv")
+            report.parentFile.mkdirs()
+            report.writeText("provider\tstatus\tmime\tbytes\tms\n")
+            val probes=File(folder).listFiles().orEmpty().filter{it.name.startsWith("case-provider")||it.name=="case-extras"}
+                .flatMap{it.readLines()}.distinct()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                for(record in probes){
+                    val source=record.substringBefore('=')
+                    val url=record.substringAfter('=')
+                    if(!url.startsWith("https://"))continue
+                    val start=System.nanoTime()
+                    try{
+                        client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use{response->
+                            val mime=response.header("Content-Type").orEmpty().substringBefore(';')
+                            var size=0
+                            if(response.isSuccessful&&mime.startsWith("image/")){
+                                val buffer=ByteArray(16384)
+                                val input=response.body.byteStream()
+                                while(size<5_000_000){
+                                    val read=input.read(buffer)
+                                    if(read<0)break
+                                    size+=read
+                                }
+                            }
+                            report.appendText(listOf(source,response.code,mime,size,(System.nanoTime()-start)/1000000).joinToString("\t")+"\n")
+                        }
+                    }catch(e:java.io.IOException){report.appendText(source+"\t"+e.javaClass.simpleName+"\t-\t0\t-1\n")}
+                }
+            }
+        }
         val dir=File(System.getenv("ARIA_VERIFIED_SESSION_REPORT")?:"build/verified-session")
         check(dir.exists()||dir.mkdirs())
         File(dir,"verified-search-session.tsv").writeText(report.joinToString("\n")+"\n")
