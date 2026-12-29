@@ -4,12 +4,14 @@ on:
     branches: [study/aria-artwork-fallback-20261229]
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 jobs:
   artwork:
     runs-on: ubuntu-latest
     timeout-minutes: 38
     env:
+      ARIA_COVER_PROJECTION: ${{ runner.temp }}/cover-projection/index.json
       ARIA_ART_SAMPLE: ${{ github.workspace }}/app/build/cover-input
       ARIA_VERIFIED_SESSION_LIVE: '1'
     steps:
@@ -61,6 +63,12 @@ jobs:
           printf '%s\n' f8f79f3a-3a63-3286-a43d-0135c1a59fea eef3606d-0843-370f-8ea9-73b949e8bdfc ca6b19c7-08b3-4d98-a5db-d73a08562a73 > "$ARIA_ART_SAMPLE/releases"
       - name: Collect verified search samples
         run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaVerifiedSearchSessionLiveTest
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52520757412
+          name: aria-engine-projection
+          path: ${{ runner.temp }}/cover-projection
       - name: Render cold and warm covers in Android
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaArtworkDrawTest

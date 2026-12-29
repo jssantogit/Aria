@@ -14,6 +14,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import com.music.aria.data.catalog.metadata.AriaIndexEngine
+import com.music.aria.data.catalog.metadata.AriaIndexArtist
+import kotlinx.serialization.json.*
 import coil3.decode.Decoder
 import coil3.request.ImageRequest
 import coil3.request.Options
@@ -168,22 +171,41 @@ class AriaArtworkDrawTest {
             // Measure one continuous interval. Results are composed as they
             // arrive, including replacements before the session settles.
             val timeline=File("build/cover-report/search-to-draw.tsv")
-            timeline.writeText("query_no\trows_ms\tfirst_cover_ms\tsettled_ms\tfinal_set_drawn_ms\tready_ms\tvisible\tdrawn\tmissing\n")
+            timeline.writeText("arm\tquery_no\trows_ms\tfirst_cover_ms\tsettled_ms\tfinal_set_drawn_ms\tready_ms\tvisible\tdrawn\tmissing\n")
             val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
                 ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)
             val keys=providers.take(3)
             val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
                 descriptors=keys.map{ProviderDescriptor(it,caps,ProviderReadiness.READY)},
                 choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
-            val queries=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
-            var completed=0
-            for((index,query) in queries.withIndex()){
+            val projection=File(checkNotNull(System.getenv("ARIA_COVER_PROJECTION")))
+            val cases=Json.parseToJsonElement(projection.readText()).jsonObject.getValue("cases").jsonArray
+            fun JsonObject.field(k:String)=getValue(k).jsonPrimitive.content
+            val queries=cases.map{it.jsonObject.field("query")}
+            val data=cases.associate{element->
+                val c=element.jsonObject
+                c.field("query").trim().lowercase() to c.getValue("artists").jsonArray.map{
+                    val a=it.jsonObject
+                    AriaIndexArtist(a.field("mbid"),a.field("name"),a.getValue("refs").jsonObject.entries.associate{(k,v)->
+                        AriaReferenceCatalog.valueOf(k.uppercase()) to v.jsonPrimitive.content
+                    })
+                }
+            }
+            check(data.size==16)
+            val completed=mutableSetOf<String>()
+            // Flip the order per query; use a fresh session and clear both image caches.
+            for(pass in 0..1)for((index,query) in queries.withIndex()){
+                val indexed=(index+pass)%2==0
+                val arm=if(indexed)"index" else "native"
                 loader.memoryCache?.clear()
                 loader.diskCache?.clear()
                 searchCoverBackoff.reset()
-                label="live-$index\tcold"
+                label="$arm-$index\tcold"
                 val worker=CoroutineScope(SupervisorJob()+Dispatchers.IO.limitedParallelism(1))
                 val session=AriaContributionUiSession(worker,{gate})
+                if(indexed)session.attachIndex(AriaIndexEngine(lookup={key->
+                    data[key.trim().lowercase()].orEmpty()
+                }))
                 var started by mutableStateOf(false)
                 val times=ConcurrentHashMap<CatalogSearchItem,Long>()
                 val absent=ConcurrentHashMap.newKeySet<CatalogSearchItem>()
@@ -227,16 +249,16 @@ class AriaArtworkDrawTest {
                     val finalTimes=finalRows.mapNotNull{times[it]}
                     val last=if(finalTimes.size==finalRows.size)finalTimes.maxOrNull()?:-1L else -1L
                     val ready=if(last<0)-1L else maxOf(last,settled)
-                    timeline.appendText(listOf(index,firstRows,times.values.minOrNull()?:-1L,settled,last,
+                    timeline.appendText(listOf(arm,index,firstRows,times.values.minOrNull()?:-1L,settled,last,
                         ready,finalRows.size,finalTimes.size,finalRows.size-finalTimes.size).joinToString("\t")+"\n")
-                    if(ready>=0)completed++
+                    if(ready>=0)completed.add(arm)
                 }finally{
                     worker.cancel()
                     ui.runOnIdle{screen={}}
                     ui.waitForIdle()
                 }
             }
-            check(completed>0){"No complete live search reached draw"}
+            check(completed.size==2){"No complete live search reached draw"}
         }finally{loader.shutdown()}
     }
 }
