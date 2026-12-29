@@ -96,9 +96,26 @@ jobs:
               print(field,"p50 delta (ms)",statistics.median(values)-baseline)
           print("Deferred",sum(e["stage"]=="deferred" for e in events))
           assert len(cases)==16 and len(albums)>0
-          assert sum(int(r["visible"])>=20 for r in cases)>=15, "first page coverage"
-          assert sum(int(r["tracks"])>0 for r in cases)>=15, "album paths"
-          assert sum(r["bound"]=="true" for r in cases)>=9, "Index coverage"
+          # Count complete journeys, not independent column totals. Artwork
+          # here means a reference, not the Android rendering benchmark.
+          def missing(r):
+              checks={
+                  "identity": r["bound"]=="true" and int(r["best_id_overlap"])>=2,
+                  "index": int(r["index_groups"])>0 and int(r["index_tracks"])>0,
+                  "first": int(r["visible"])==20 and int(r["first_ms"])>=0,
+                  "artwork": int(r["art"])==20 and r["artist_art"]==r["album_art"]=="true",
+                  "detail": int(r["albums"])>0 and int(r["tracks"])>0 and r["menu"]=="true",
+                  "disk": int(r["disk_visible"])==20 and int(r["disk_ms"])>=0,
+                  "page": 0<int(r["page2"])<=20 and int(r["page2_ms"])>=0,
+              }
+              return [name for name,ok in checks.items() if not ok]
+          complete=[r for r in cases if not missing(r)]
+          filled=sum(int(r["page2"]) for r in complete)
+          print("Complete journeys",len(complete),"/",len(cases),"second-page rows",filled,"/",20*len(complete))
+          for r in cases:
+              if missing(r): print("Incomplete",r["artist"],", ".join(missing(r)))
+          assert len(complete)>=15, "fewer than 15 complete journeys"
+          assert filled>=18*len(complete), "second-page coverage below 90%"
           PY
       - uses: actions/upload-artifact@v4
         if: always()

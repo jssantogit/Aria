@@ -127,7 +127,8 @@ class AriaIndexEngineLiveTest{
             timings.appendText(timeline.lines(caseNo))
             val rows=ui.visibleVerifiedRows().take(20)
             val group=ui.exactVerifiedArtist(q)
-            val ids=rows.map{checkNotNull(ui.visibleProof(it)).identity}
+            val firstProofs=rows.map{checkNotNull(ui.visibleProof(it))}
+            val ids=firstProofs.map{it.identity}
             val prefix=rows.map{it.identity.kind to ariaSearchFold(it.title)}
             assertEquals(ids.distinct().size,ids.size)
             val candidates=data.getValue(sourceNameKey(q))
@@ -144,6 +145,7 @@ class AriaIndexEngineLiveTest{
             if(replay.isNotEmpty()){
                 assertNotNull(group)
                 assertTrue(replay.all{it.proof.identity==group?.identity||group?.identity in it.proof.artists})
+                assertEquals(replay.size,replay.map{it.proof.identity}.distinct().size)
                 diskHits++
             }
             val mb=ui.verifiedIndexArtistId(q)
@@ -196,7 +198,16 @@ class AriaIndexEngineLiveTest{
                 val pageStart=System.nanoTime()
                 ui.more()
                 withTimeout(180000){ui.search.first{!it.loading}}
-                val expanded=ui.visibleVerifiedRows().take(40).map{checkNotNull(ui.visibleProof(it)).identity}
+                val expandedProofs=ui.visibleVerifiedRows().take(40).map{checkNotNull(ui.visibleProof(it))}
+                val expanded=expandedProofs.map{it.identity}
+                // Evidence can gain providers, but a matching title alone cannot
+                // justify replacing a recording or edition on the first page.
+                assertTrue("Lost first-page rows: $q",expanded.size>=ids.size)
+                firstProofs.forEachIndexed { position, before ->
+                    val after=expandedProofs[position]
+                    assertTrue("Changed identity: $q at $position",
+                        before.identity==after.identity || before.keys.any{it in after.keys})
+                }
                 assertEquals(prefix,ui.visibleVerifiedRows().take(ids.size).map{it.identity.kind to ariaSearchFold(it.title)})
                 assertEquals(expanded.distinct().size,expanded.size)
                 assertEquals(40,ui.search.value.visibleLimit)
