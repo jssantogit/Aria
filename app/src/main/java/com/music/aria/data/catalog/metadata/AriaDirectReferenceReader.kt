@@ -404,7 +404,18 @@ internal class AriaDirectReferenceReader(
     suspend fun resolve(seeds:List<Seed>,query:String,preferred:Set<Pair<AriaReferenceCatalog,String>> = emptySet(),
         candidateRows:List<CatalogSearchItem> = emptyList(),
         compoundHints:List<ReferenceCompoundHint> = emptyList(),
-        stopAfter:((Resolution)->Boolean)?=null,onPartial:((Resolution)->Unit)?=null):Resolution{
+        stopAfter:((Resolution)->Boolean)?=null,onPartial:((Resolution)->Unit)?=null):Resolution =
+        resolveWindow(seeds,query,preferred,candidateRows,compoundHints,stopAfter,onPartial,false)
+
+    // The final mixed search always follows. Warm only the first aligned
+    // editions here, never the full fallback pass for an incomplete query.
+    suspend fun previewArtist(seeds:List<Seed>,query:String):Resolution =
+        resolveWindow(seeds,query,emptySet(),emptyList(),emptyList(),null,null,true)
+
+    private suspend fun resolveWindow(seeds:List<Seed>,query:String,
+        preferred:Set<Pair<AriaReferenceCatalog,String>>,candidateRows:List<CatalogSearchItem>,
+        compoundHints:List<ReferenceCompoundHint>,stopAfter:((Resolution)->Boolean)?,
+        onPartial:((Resolution)->Unit)?,preview:Boolean):Resolution{
         val groups=seeds.filter{it.title.isNotBlank()&&it.nativeId.isNotBlank()&&isCurrent(it.catalog)}
             .distinct().groupBy{directReferenceArtistTitle(it.title)}.values
             .filter{rows->rows.map{it.catalog}.distinct().size>=2}
@@ -414,6 +425,8 @@ internal class AriaDirectReferenceReader(
         val allAnchors=mutableListOf<Anchor>();val evidence=mutableListOf<DirectReferenceArtist>()
         val display=mutableListOf<Pair<Anchor,CatalogSearchItem>>()
         for(group in groups){
+            if(preview && (!uniqueArtistSeeds(group) ||
+                directReferenceArtistTitle(group.first().title)!=directReferenceArtistTitle(query)))break
             // Different providers can progress independently. Keep each
             // provider sequential under its existing transport policy.
             val anchors=coroutineScope{group.groupBy{it.catalog}.values.map{source->async{
@@ -441,14 +454,14 @@ internal class AriaDirectReferenceReader(
             // proof; the complete round can add or revoke it. Reuse reads
             // in this round instead of fetching the initial editions twice.
             val early=mutableMapOf<Seed,MutableMap<EditionRef,EditionRead>>()
-            if(onPartial!=null && preferred.isEmpty() && literalArtist &&
+            if((preview||onPartial!=null) && preferred.isEmpty() && literalArtist &&
                 anchors.map{it.seed.catalog}.distinct().size>=2){
                 val refs=anchors.associate{it.seed to sharedRefs(it)}
                 val canDefer=stopAfter!=null && evidence.isEmpty() &&
                     anchors.size==group.distinctBy{it.catalog}.size &&
                     candidateRows.none{it.identity.kind!=CatalogSearchKind.ARTIST &&
                         ariaSearchFold(it.title)==ariaSearchFold(query)}
-                for(limit in if(canDefer) listOf(2,4) else listOf(4)){
+                for(limit in if(preview) listOf(2) else if(canDefer) listOf(2,4) else listOf(4)){
                     val batches=coroutineScope{anchors.map{anchor->async{
                         val prior=early[anchor.seed].orEmpty()
                         anchor.seed to refs.getValue(anchor.seed).take(limit)
@@ -463,11 +476,13 @@ internal class AriaDirectReferenceReader(
                     if(pairs.isEmpty())continue
                     val rows=active.flatMap{a->(listOfNotNull(a.artistRow)+early[a.seed].orEmpty().values.flatMap{it.rows}).map{a to it}}
                     val batch=Resolution(pairs,active,rows,facts)
-                    onPartial(batch)
+                    if(preview)return batch
+                    onPartial?.invoke(batch)
                     if(canDefer && active.size==anchors.size && refs.values.any{it.size>limit} &&
                         stopAfter?.invoke(batch)==true)return batch
                 }
             }
+            if(preview)break
             var observed=coroutineScope{anchors.groupBy{it.seed.catalog}.values.map{source->async{
                 source.mapNotNull{anchor->
                     val reads=sharedRefs(anchor).map{ref->early[anchor.seed]?.get(ref)?:edition(anchor,ref)}.toMutableList()

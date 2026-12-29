@@ -206,7 +206,7 @@ class AriaContributionUiSessionTest {
         gate.replace(policy(setOf(y)))
         assertNull(index.read("Artist",gate))
     }
-    @Test fun shortDeferredPageUsesOneCursorWithoutAdvancingLimitTwice()=runTest{
+    @Test fun shortDeferredPageUsesOneWindowWithoutAdvancingLimitTwice()=runTest{
         val gate=ProviderPolicyGate(policy(setOf(y,s)))
         val calls=mutableMapOf<ProviderKey,Int>()
         val windows=mutableListOf<Boolean>()
@@ -230,7 +230,7 @@ class AriaContributionUiSessionTest {
         assertTrue(prefix.isNotEmpty())
         ui.more();advanceUntilIdle()
         assertEquals(listOf(true,false),windows.take(2))
-        assertEquals(initial.values.sum()+1,calls.values.sum())
+        assertEquals(initial.mapValues{it.value+1},calls)
         assertEquals(40,ui.search.value.visibleLimit)
         assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.identity})
         ui.clear()
@@ -312,13 +312,14 @@ class AriaContributionUiSessionTest {
             }})
         ui.start("Artist",setOf(CatalogSearchKind.TRACK));advanceUntilIdle()
         assertEquals(listOf("Track 1"),ui.visibleVerifiedRows().map{it.title})
-        repeat(14){
+        repeat(6){step->
             val prefix=ui.visibleVerifiedRows().map{it.title}
             ui.more();advanceUntilIdle()
+            assertEquals(step+2,ui.visibleVerifiedRows().size)
             assertEquals(prefix,ui.visibleVerifiedRows().take(prefix.size).map{it.title})
         }
         assertEquals(7,ui.visibleVerifiedRows().size)
-        assertTrue(proofCalls>5)
+        assertEquals(7,proofCalls)
         ui.start("Artist",setOf(CatalogSearchKind.ARTIST));advanceUntilIdle()
         assertEquals(listOf(CatalogSearchKind.ARTIST),ui.visibleVerifiedRows().map{it.identity.kind})
         ui.start("Artist",setOf(CatalogSearchKind.ALBUM));advanceUntilIdle()

@@ -330,7 +330,9 @@ internal class AriaContributionUiSession(
         val firstMixedPage=kinds==CatalogSearchKind.entries.toSet() && _search.value.visibleLimit==20 && page.isEmpty()
         val epoch=generation;val proofRun=++proofEpoch;val query=searchKey;proofPending=true
         val job=scope.launch(start=CoroutineStart.LAZY){
-            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){source.verifyWindow(query,raw,page,firstMixedPage){partial->
+            val proof=try{trace.timedSearch("verify","-",if(provisional)"early" else "final"){
+                if(provisional)source.initialArtist(query,raw)
+                else source.verifyWindow(query,raw,page,firstMixedPage){partial->
                 if(epoch==generation&&proofRun==proofEpoch&&query==searchKey&&gate()===current){memoProof=null;partialProof=partial;publish()}
             }}}catch(c:CancellationException){throw c}catch(_:Exception){null}
             if(epoch!=generation||proofRun!=proofEpoch||query!=searchKey||gate()!==current)return@launch
@@ -355,7 +357,7 @@ internal class AriaContributionUiSession(
             // native cursor. Never advance the visible limit a second time.
             if(fillDeferredPage && proof!=null && !deferredEditions &&
                 verifiedRows().size < _search.value.visibleLimit) {
-                nextLane()?.let { load(it); return@launch }
+                if(loadNextWindow())return@launch
             }
             scheduleProof();publish()
         }
@@ -442,7 +444,7 @@ internal class AriaContributionUiSession(
         for(lane in needed)if(lane !in lanes){lanes[lane]=LanePage();load(lane)}
         scheduleProof();publish()
     }
-    private fun load(lane:Lane){
+    private fun load(lane:Lane,batch:MutableList<Job>?=null){
         val old=lanes[lane]?:return
         if(old.loading||old.exhausted||!admitted(lane))return
         val source=reader?:return
@@ -459,7 +461,7 @@ internal class AriaContributionUiSession(
                 is ProviderCallResult.Success->{
                     val page=result.value
                     items.addAll(page.items.map{lane to it})
-                    if(page.page>1)pagePreferred=referencePageEditionCandidates(rawRows(),page.items,searchKey)
+                    if(page.page>1)pagePreferred=pagePreferred+referencePageEditionCandidates(rawRows(),page.items,searchKey)
                     lanes[lane]=LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null)
                 }
                 else->lanes[lane]=old.copy(loading=false)
@@ -467,30 +469,37 @@ internal class AriaContributionUiSession(
             scheduleProof();publish()
         }
         jobs[lane]=job
-        job.start()
+        if(batch==null)job.start() else batch+=job
     }
-    private fun nextLane():Lane? {
-        val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys.toList()
-        if(pending.isEmpty())return null
-        return pending[laneTurn++ % pending.size]
+
+    // Request one matching window across providers. Register all lanes
+    // before any adapter can finish synchronously and start verification.
+    private fun loadNextWindow():Boolean {
+        val pending=lanes.filter{(l,p)->l.kind in kinds&&admitted(l)&&!p.exhausted&&!p.loading}.keys
+        val choices=listOf(CatalogSearchKind.ALBUM,CatalogSearchKind.TRACK,CatalogSearchKind.ARTIST)
+            .filter{kind->pending.any{it.kind==kind}}
+        if(choices.isEmpty())return false
+        val kind=choices[laneTurn++ % choices.size]
+        val batch=mutableListOf<Job>()
+        pagePreferred=emptySet()
+        for(lane in pending)if(lane.kind==kind)load(lane,batch)
+        batch.forEach{it.start()}
+        return batch.isNotEmpty()
     }
     fun more(){
         val s=_search.value
-        if(s.loading)return
-        if(s.rows.size>s.visibleLimit&&(!deferredEditions||s.rows.size>=s.visibleLimit+20)){_search.value=s.copy(visibleLimit=s.visibleLimit+20);publish();return}
-        // Finish the original verified window before requesting a new native
-        // cursor. Existing successful edition reads remain in the reader cache.
+        if(s.loading || !s.hasMore)return
+        val target=s.visibleLimit+20
+        _search.value=s.copy(visibleLimit=target)
+        if(s.rows.size>=target){publish();return}
         if(deferredEditions){
             deferredEditions=false
             lastProofInput=null
-            _search.value=s.copy(visibleLimit=s.visibleLimit+20)
             scheduleProof(fillDeferredPage=true)
             publish()
             return
         }
-        val lane=nextLane()?:return
-        _search.value=s.copy(visibleLimit=s.visibleLimit+20)
-        load(lane)
+        if(!loadNextWindow())publish()
     }
     private fun exactItem(key:String):CatalogSearchItem? =
         verifiedRows().take(_search.value.visibleLimit).singleOrNull{sourceKey(it)==key&&
