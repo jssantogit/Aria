@@ -590,4 +590,16 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertNull(appleMusicWebPlainEditorialText(" "))
         assertEquals("Name",appleMusicWebPlainEditorialText("Name"))
     }
+
+    @Test fun similarArtistsContinueAcrossOverlapsWithoutForeignOrSelfLinks() {
+        val root = AppleMusicWebItem("10",AppleMusicWebKind.ARTIST,"br","Artist")
+        val first = (11..35).map { root.copy(id=it.toString(),title="Artist $it") }
+        val next = root.copy(id="36",title=first.first().title)
+        val merged = mergeAmsSimilarArtists(root,first,listOf(
+            first.last().copy(title="Changed"),root,root.copy(id="37",storefront="us"),
+            root.copy(id="38",kind=AppleMusicWebKind.ALBUM),next,
+        ))
+        assertEquals(first + next,merged)
+        assertEquals(merged,mergeAmsSimilarArtists(root,merged,listOf(next)))
+    }
 }

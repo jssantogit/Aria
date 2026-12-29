@@ -70,7 +70,7 @@ internal class AriaContributionUiSession(
     private data class Lane(val provider:ProviderKey,val kind:CatalogSearchKind)
     private data class LanePage(
         val page:Int=0,val cursor:CatalogSearchContinuation?=null,val exhausted:Boolean=false,
-        val loading:Boolean=false,val correctedQuery:String?=null,
+        val loading:Boolean=false,val correctedQuery:String?=null,val retryPending:Boolean=false,
     )
     internal data class SearchView(
         val query:String="",val rows:List<CatalogSearchItem> = emptyList(),
@@ -597,7 +597,7 @@ internal class AriaContributionUiSession(
                     lanes[lane]=if(restart!=null && lane.kind==CatalogSearchKind.ARTIST)prior
                         else LanePage(page.page,page.continuation,!page.hasMore||page.continuation==null,correctedQuery=old.correctedQuery)
                 }
-                else->lanes[lane]=prior.copy(loading=false)
+                else->lanes[lane]=prior.copy(loading=false,retryPending=if(restart==null)!prior.retryPending else prior.retryPending)
             }
             scheduleProof(complement=complement);publish()
         }
@@ -637,6 +637,18 @@ internal class AriaContributionUiSession(
     fun more(){
         val s=_search.value
         if(s.loading || !s.hasMore)return
+        // Give a failed request one priority retry before normal rotation resumes.
+        // Keep the exact cursor and do not
+        // advance successful providers or consume a second visible window.
+        val failed=lanes.filter{(lane,page)->
+            page.retryPending && !page.exhausted && !page.loading && lane.kind in kinds && admitted(lane)
+        }.keys
+        if(failed.isNotEmpty() && s.rows.size<=s.visibleLimit){
+            val batch=mutableListOf<Job>()
+            for(lane in failed)load(lane,batch)
+            batch.forEach{it.start()}
+            return
+        }
         val target=s.visibleLimit+20
         _search.value=s.copy(visibleLimit=target)
         if(s.rows.size>=target){publish();return}

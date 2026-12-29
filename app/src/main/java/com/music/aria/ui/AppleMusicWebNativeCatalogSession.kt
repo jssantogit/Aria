@@ -3948,7 +3948,7 @@ internal class AppleMusicWebNativeCatalogSession(
                         AppleMusicWebArtistShelf.SINGLES_AND_EPS -> source = source.copy(singlesAndEps=append(source.singlesAndEps))
                         AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS -> source = source.copy(featuredAlbums=append(source.featuredAlbums))
                         AppleMusicWebArtistShelf.ARTIST_PLAYLISTS -> source = source.copy(artistPlaylists=append(source.artistPlaylists))
-                        AppleMusicWebArtistShelf.SIMILAR_ARTISTS -> source = source.copy(similarArtists=append(source.similarArtists))
+                        AppleMusicWebArtistShelf.SIMILAR_ARTISTS -> source = source.copy(similarArtists=mergeAmsSimilarArtists(source.identity,source.similarArtists,page.items))
                         AppleMusicWebArtistShelf.TOP_SONGS -> source = source.copy(topSongs=append(source.topSongs))
                         else -> {
                             val old = extra?.takeIf { it.artistBrowseId == route.browseId }
@@ -4073,3 +4073,14 @@ internal class AppleMusicWebNativeCatalogSession(
             ).read(provider,request)
         }
 }
+
+/** Keep the first source position for each artist across overlapping pages. */
+internal fun mergeAmsSimilarArtists(
+    root: AppleMusicWebItem,
+    previous: List<AppleMusicWebItem>,
+    incoming: List<AppleMusicWebItem>,
+): List<AppleMusicWebItem> = (previous + incoming).filter {
+    it.kind == AppleMusicWebKind.ARTIST && it.storefront == root.storefront &&
+        it.scopedId != root.scopedId && it.title.isNotBlank() &&
+        AppleMusicWebNativeRoute.parse(it.scopedId) != null
+}.distinctBy { it.scopedId }

@@ -44,7 +44,9 @@ jobs:
               count=sum(family in n for n in names)
               print('ARIA_FOUNDATION_FAMILY',family,count)
               assert count>0,family
-          required={'subgenreNavigationStaysLastAndDeduplicatesOnlyCurrentExactRoutes',
+          required={'failedWindowRetriesOnlyMissingSourceWithoutDoublingVisibleLimit',
+                    'similarArtistsContinueAcrossOverlapsWithoutForeignOrSelfLinks',
+                    'subgenreNavigationStaysLastAndDeduplicatesOnlyCurrentExactRoutes',
                     'transientFailureAndReplayedCursorsCannotPoisonRetryOrSwitchProvider',
                     'recordingCannotReturnThroughAnotherLocalAssetOrCanonicalAlias',
                     'albumOrdersDiscsNumericallyAndPreservesGuestCreditsAndDistinctVersions',

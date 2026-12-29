@@ -608,4 +608,36 @@ class AriaContributionUiSessionTest {
         assertEquals(2,calls)
     }
 
+
+    @Test fun failedWindowRetriesOnlyMissingSourceWithoutDoublingVisibleLimit()=runTest{
+        val gate=ProviderPolicyGate(policy(setOf(y,s)))
+        val calls=mutableMapOf<ProviderKey,Int>()
+        val delegate=adapter(y,calls)
+        val requests=mutableListOf<CatalogSearchRequest>()
+        val intermittent=object:CatalogSearchAdapter by delegate{
+            override suspend fun search(request:CatalogSearchRequest):ProviderCallResult<CatalogSearchPage>{
+                requests+=request
+                if(requests.size==2)throw java.io.IOException("offline")
+                return delegate.search(request)
+            }
+        }
+        val ui=AriaContributionUiSession(this,{gate},{listOf(intermittent,adapter(s,calls))},
+            evidenceFactory=evidenceFactory)
+        ui.start("Artist",setOf(CatalogSearchKind.TRACK))
+        advanceUntilIdle()
+        val first=ui.search.value.rows.single().identity
+        ui.more()
+        advanceUntilIdle()
+        assertEquals(40,ui.search.value.visibleLimit)
+        assertTrue(ui.search.value.hasMore)
+        assertEquals(first,ui.search.value.rows.first().identity)
+        ui.more()
+        advanceUntilIdle()
+        assertEquals(listOf(1,2,2),requests.map{it.page})
+        assertEquals(requests[1],requests[2])
+        assertEquals(2,calls[s])
+        assertEquals(40,ui.search.value.visibleLimit)
+        assertEquals(2,ui.search.value.rows.size)
+        ui.clear()
+    }
 }

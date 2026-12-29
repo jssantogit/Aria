@@ -84,12 +84,19 @@ class AriaGenreJourneyTest {
                 assertTrue(handle.contains(presentation.rows.first()))
                 opened++
             }
+            val localIds=mutableSetOf<String>()
             val handles=if(playlists.total==0)local.map{playlist->
                 check(playlist.card in shown)
                 val handle=AriaAuthorialPlaylistHandle(playlist){catalog.isCurrent()}
                 val selection=checkNotNull(handle.playback(null,false))
                 assertEquals(playlist.members,selection.rows)
                 assertTrue(handle.contains(playlist.members.first()))
+                for(row in selection.rows)check(localIds.add(row.musicBrainzId)){label+" duplicate playlist membership"}
+                val last=selection.rows.last()
+                val fromLast=checkNotNull(handle.playback(last,false))
+                assertEquals(selection.rows,fromLast.rows)
+                assertEquals(selection.rows.lastIndex,fromLast.selectedIndex)
+                assertNull(handle.playback(last,true))
                 count+=selection.rows.size
                 opened++
                 handle
@@ -111,7 +118,12 @@ class AriaGenreJourneyTest {
                 assertNull(queue.next())
             }
             allowed=false
-            handles.forEach{assertNull(it.playback(null,false))}
+            handles.forEach{handle->
+                assertNull(handle.playback(null,false))
+                val last=handle.playlist.members.last()
+                assertFalse(handle.contains(last))
+                assertNull(handle.playback(last,false))
+            }
             assertNull(catalog.genreStation(segment,label))
             assertNull(catalog.playlists(segment))
             assertNull(catalog.stations(segment))
