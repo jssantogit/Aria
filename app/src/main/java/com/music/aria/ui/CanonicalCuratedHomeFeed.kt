@@ -581,6 +581,10 @@ internal fun canonicalCuratedHomeShelves(
     remotePicks: List<CanonicalServerSearchRow> = emptyList(),
 ): List<HomeShelf> = buildList {
     addAll(canonicalReleaseHomeShelves(savedReleases, metadata, releasesHeading, todayIsoDate))
+    if (localPicks.isEmpty() && remotePicks.isEmpty() &&
+        trendingRecordingMbids.isEmpty() && trendingLocalPicks.isEmpty()
+    ) return@buildList
+
     val localCards = localPicks.asSequence()
         .filter(::isPlayableLocalPick)
         .distinctBy { it.localUri }

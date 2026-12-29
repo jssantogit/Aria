@@ -1508,15 +1508,15 @@ private fun AriaApp(
     // Apple genre discovery is native: no MusicBrainz seed is required.
 
 
-    val canonicalHomeShelves = remember(
-        downloadedReleases, cachedCanonicalRows, canonicalWorldwideReleases,
-        canonicalReleasesHeading, canonicalFeedDate,
-    ) {
-        com.music.aria.ui.canonicalReleaseHomeShelves(
-            downloadedReleases, cachedCanonicalRows + canonicalWorldwideReleases,
-            canonicalReleasesHeading, canonicalFeedDate,
+    // Keep the saved-collection adapter, without private picks or playback rankings.
+    val canonicalHomeShelves =
+        com.music.aria.ui.rememberCanonicalCuratedHomeShelves(
+            downloadedReleases, cachedCanonicalRows, canonicalWorldwideReleases,
+            emptyList(), emptyList(),
+            emptyList(), emptyList(),
+            canonicalReleasesHeading, canonicalPicksHeading, canonicalTrendingHeading,
+            canonicalFeedDate,
         )
-    }
     // Compose-side editorial effects are isolated so the merged REA/IDM
     // activity does not overflow the 64-KiB JVM limit on a single method.
     CanonicalHomeEditorialEffects(
