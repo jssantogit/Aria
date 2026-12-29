@@ -21,3 +21,4 @@ jobs:
           git ls-files app/src/main/java | grep -E '(Search|Image|Cover|Thumbnail|Art|Picture|Remote|Visual|Fallback).*kt$'
           git grep -nE 'NativeCatalogSearch(Supplement|Row)|nativeCatalogSupplement|rememberCatalogShelfArtwork|LocalCatalogShelfArtwork|class .*Artwork|fun .*Cover\(|fun .*Thumbnail\(|fun .*AsyncImage\(|fun .*Artwork\(|fun .*Image\(' -- '*.kt' | grep -vE 'Test|/build/' | cut -c1-185 || true
           git grep -nE 'BuiltInProviderKeys\.(COVER_ART_ARCHIVE|ITUNES).*|ITUNES.*COVER_ART_ARCHIVE' -- 'app/src/main/java/*/*/*/data/providers/*.kt' | cut -c1-185 || true
+          git grep -nE 'fun NativeSearchResultRow|class NativeSearchRowUi|class ItunesCatalogClient|class AppleMusicWebClient|class AppleVerifiedEditionArtwork|class ItunesCatalogResult|fun .*ForArtwork|class .*AppleMusic.*Client|class .*CoverArt|class .*Album.*Artwork|fun .*ArtworkUrl|class .*Itunes.*Lookup|fun .*Caa|class .*Artwork.*Test' -- '*.kt' | cut -c1-195 || true
