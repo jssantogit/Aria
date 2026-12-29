@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 38
     env:
-      ARIA_COVER_PROJECTION: ${{ runner.temp }}/cover-projection/index.json
+      ARIA_COVER_PROJECTION: ${{ github.workspace }}/cover-projection/index.json
       ARIA_ART_SAMPLE: ${{ github.workspace }}/app/build/cover-input
       ARIA_VERIFIED_SESSION_LIVE: '1'
     steps:
@@ -68,7 +68,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 52520757412
           name: aria-engine-projection
-          path: ${{ runner.temp }}/cover-projection
+          path: ${{ github.workspace }}/cover-projection
       - name: Render cold and warm covers in Android
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaArtworkDrawTest
