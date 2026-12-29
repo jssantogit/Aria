@@ -23,6 +23,7 @@ import com.music.aria.ui.*
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -164,6 +165,78 @@ class AriaArtworkDrawTest {
                 }
             }
             check(total>0){"No image reached draw"}
+            // Measure one continuous interval. Results are composed as they
+            // arrive, including replacements before the session settles.
+            val timeline=File("build/cover-report/search-to-draw.tsv")
+            timeline.writeText("query_no\trows_ms\tfirst_cover_ms\tsettled_ms\tfinal_set_drawn_ms\tready_ms\tvisible\tdrawn\tmissing\n")
+            val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)
+            val keys=providers.take(3)
+            val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors=keys.map{ProviderDescriptor(it,caps,ProviderReadiness.READY)},
+                choices=caps.associateWith{keys.mapIndexed{i,k->ProviderChoice(k,true,i)}}))
+            val queries=listOf("NewJeans","ILLIT","Caligula's Horse","Ella Fitzgerald","NewJeans Ditto","NewJeans OMG")
+            var completed=0
+            for((index,query) in queries.withIndex()){
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+                searchCoverBackoff.reset()
+                label="live-$index\tcold"
+                val worker=CoroutineScope(SupervisorJob()+Dispatchers.IO.limitedParallelism(1))
+                val session=AriaContributionUiSession(worker,{gate})
+                var started by mutableStateOf(false)
+                val times=ConcurrentHashMap<CatalogSearchItem,Long>()
+                val absent=ConcurrentHashMap.newKeySet<CatalogSearchItem>()
+                var firstRows=-1L
+                var settled=-1L
+                var finalRows=emptyList<CatalogSearchItem>()
+                val start=now()
+                try{
+                    ui.runOnIdle{
+                        screen={
+                            val state by session.search.collectAsState()
+                            if(started && state.query==query){
+                                val rows=state.rows.take(6)
+                                SideEffect{
+                                    if(rows.isNotEmpty()&&firstRows<0)firstRows=now()-start
+                                    if(!state.loading){
+                                        if(settled<0)settled=now()-start
+                                        finalRows=rows
+                                    }
+                                }
+                                Column{
+                                    rows.forEach{row->key(row.identity,row.artworkSources){
+                                        Box(Modifier.size(52.dp)){
+                                            VerifiedCoverImage(row,Modifier.fillMaxSize().drawWithContent{
+                                                drawContent()
+                                                times.putIfAbsent(row,now()-start)
+                                            },gate,loader,{worker.isActive},{absent.add(row)})
+                                        }
+                                    }}
+                                }
+                            }
+                        }
+                    }
+                    worker.launch{ session.start(query,CatalogSearchKind.entries.toSet()); started=true }
+                    ui.waitUntil(timeoutMillis=200000){
+                        ui.runOnUiThread{
+                            if(session.search.value.rows.isNotEmpty())host.draw(canvas)
+                            settled>=0 && finalRows.all{times.containsKey(it)||it in absent}
+                        }
+                    }
+                    val finalTimes=finalRows.mapNotNull{times[it]}
+                    val last=if(finalTimes.size==finalRows.size)finalTimes.maxOrNull()?:-1L else -1L
+                    val ready=if(last<0)-1L else maxOf(last,settled)
+                    timeline.appendText(listOf(index,firstRows,times.values.minOrNull()?:-1L,settled,last,
+                        ready,finalRows.size,finalTimes.size,finalRows.size-finalTimes.size).joinToString("\t")+"\n")
+                    if(ready>=0)completed++
+                }finally{
+                    worker.cancel()
+                    ui.runOnIdle{screen={}}
+                    ui.waitForIdle()
+                }
+            }
+            check(completed>0){"No complete live search reached draw"}
         }finally{loader.shutdown()}
     }
 }

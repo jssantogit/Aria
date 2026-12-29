@@ -98,11 +98,22 @@ internal fun VerifiedSearchCover(row:CatalogSearchItem,modifier:Modifier){
     val context=LocalContext.current.applicationContext
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate=ProviderRuntime.gateOrNull()?:return
+    key(policy,gate){
+        VerifiedCoverImage(row,modifier,gate,context.imageLoader,{ProviderRuntime.gateOrNull()===gate})
+    }
+}
+
+@Composable
+internal fun VerifiedCoverImage(
+    row:CatalogSearchItem,modifier:Modifier,gate:ProviderPolicyGate,loader:ImageLoader,
+    current:()->Boolean,onMissing:()->Unit={}
+){
+    val context=LocalContext.current.applicationContext
     val cap=if(row.identity.kind==CatalogSearchKind.ARTIST)ProviderCapability.ARTIST_ARTWORK
         else ProviderCapability.RELEASE_ARTWORK
     val sources=row.artworkSources
-    val order=remember(gate,policy,cap){gate.ordered(cap).map{it.key}}
-    key(row.identity,sources,gate,order,policy){
+    val order=remember(gate,cap){gate.ordered(cap).map{it.key}}
+    key(row.identity,sources,gate,order){
         val image by produceState<BitmapImage?>(null){
             val leases=order.associateWith{provider->
                 val required=mutableListOf(cap to provider)
@@ -113,8 +124,9 @@ internal fun VerifiedSearchCover(row:CatalogSearchItem,modifier:Modifier){
                 ProviderReadLease.acquire(gate,required)
             }
             value=firstDecodedCover(sources,order,
-                {ProviderRuntime.gateOrNull()===gate && leases[it.provider]?.isCurrent()==true},
-                ::exactAppleAlbum,{loadRowImage(context,context.imageLoader,it)})
+                {current() && leases[it.provider]?.isCurrent()==true},
+                ::exactAppleAlbum,{loadRowImage(context,loader,it)})
+            if(value==null)onMissing()
         }
         image?.let{Image(it.bitmap.asImageBitmap(),null,modifier,contentScale=ContentScale.Crop)}
     }
