@@ -88,11 +88,13 @@ def effective(db,route):
     db.commit();db.execute("PRAGMA query_only=ON")
     return out
 
-def attach_popularity(db,snapshot,generation):
+def attach_popularity(db,snapshot,generation,previous=None):
+    from aria_popularity_history import growth
+    gains,coverage=growth(previous,snapshot) if previous is not None else ({},{})
     require(snapshot["scope"]=="aria_recording_popularity_v1" and snapshot["generation"]==generation,"popularity lineage")
     db.execute("PRAGMA query_only=OFF")
     try:
-        db.execute("CREATE TEMP TABLE aria_popularity(mbid BLOB PRIMARY KEY,spotify INTEGER,ams REAL,ytm REAL,lb INTEGER) WITHOUT ROWID")
+        db.execute("CREATE TEMP TABLE aria_popularity(mbid BLOB PRIMARY KEY,spotify INTEGER,ams REAL,ytm REAL,lb INTEGER,gain REAL) WITHOUT ROWID")
         for row in snapshot["rows"]:
             rid=row["recording_mbid"]
             require(str(UUID(rid))==rid and UUID(rid).int>0,"noncanonical recording")
@@ -107,36 +109,39 @@ def attach_popularity(db,snapshot,generation):
                 pos,size=chart["position"],chart["size"]
                 require(chart["market"]=="BR" and type(pos)==type(size)==int and 1<=pos<=size and size>1,"chart scope")
                 charts.append((size-pos)/(size-1))
-            db.execute("INSERT INTO aria_popularity VALUES(?,?,?,?,?)",(UUID(rid).bytes,counts[0],*charts,counts[1]))
+            db.execute("INSERT INTO aria_popularity VALUES(?,?,?,?,?,?)",(UUID(rid).bytes,counts[0],*charts,counts[1],gains.get(rid)))
         db.commit()
     finally:
         db.execute("PRAGMA query_only=ON")
 
-def popularity_sql(discovery):
+    return coverage
+
+def popularity_sql(discovery,trending=False):
     def percentile(col):
         w="PARTITION BY bucket"
         return f"""CASE WHEN {col} IS NOT NULL AND MIN({col}) OVER({w})<MAX({col}) OVER({w})
          THEN (RANK() OVER({w} ORDER BY {col} NULLS LAST)-1+
               (COUNT(*) OVER({w},{col})-1)*0.5)/(COUNT({col}) OVER({w})-1) END"""
-    target="-abs(score-0.55)" if discovery else "score"
+    target="gain" if trending else ("-abs(score-0.55)+0.20*ifnull(gain,0)" if discovery else "score")
     return f"""
     normalized AS (
-        SELECT pool.*,p.ams,p.ytm,{percentile('spotify')} AS sp,{percentile('lb')} AS listens
+        SELECT pool.*,p.ams,p.ytm,p.gain,{percentile('spotify')} AS sp,{percentile('lb')} AS listens
         FROM pool LEFT JOIN temp.aria_popularity p ON p.mbid=pool.mbid
     ), scored AS (
         SELECT *, (35*ifnull(sp,0)+30*ifnull(ams,0)+25*ifnull(ytm,0)+10*ifnull(listens,0)) /
             (35*(sp IS NOT NULL)+30*(ams IS NOT NULL)+25*(ytm IS NOT NULL)+10*(listens IS NOT NULL)) AS score
         FROM normalized
     ), prioritized AS (
-        SELECT *,{target} AS priority FROM scored
+        SELECT *,{target} AS priority FROM scored {"WHERE gain>0" if trending else ""}
     ),"""
 
-def candidates(db,table,scope,bucket=False,limit=40):
+def candidates(db,table,scope,bucket=False,limit=40,trending=False):
     require(table in ("effective_members","effective_context") and 6<=limit<=100,"candidate params")
     year="y.year" if bucket else "0"
     join="JOIN rec_year y ON y.recording=e.recording" if bucket else "LEFT JOIN rec_year y ON y.recording=e.recording"
     ranked=db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='aria_popularity'").fetchone() is not None
-    extra=popularity_sql(table=="effective_context") if ranked else ""
+    if trending and not ranked:return {}
+    extra=popularity_sql(table=="effective_context",trending) if ranked else ""
     source="prioritized" if ranked else "pool"
     priority="priority DESC NULLS LAST," if ranked else ""
     salt=int(sha(scope.encode())[:8],16)
@@ -198,7 +203,8 @@ def playlist(recipe,scope,title,rows,generation):
     return descriptor,members
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True);ap.add_argument("--popularity",type=Path);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True);ap.add_argument("--popularity",type=Path);ap.add_argument("--previous-popularity",type=Path);a=ap.parse_args()
+    require(not a.previous_popularity or a.popularity,"missing current popularity")
     a.output.mkdir(exist_ok=True,parents=True)
     here=a.reference
     fmt=read(here/"aria_index_editorial_format_pins.json")
@@ -217,7 +223,8 @@ def main():
             popularity_digest=None
             if a.popularity:
                 payload=a.popularity.read_bytes()
-                attach_popularity(db,json.loads(payload),generation)
+                prior=a.previous_popularity.read_bytes() if a.previous_popularity else None
+                growth_coverage=attach_popularity(db,json.loads(payload),generation,json.loads(prior) if prior else None)
                 popularity_digest=sha(payload)
             for item in routes(db):
                 rid,label=item["id"],item["title"];scope="genre/"+route_segment(rid)+"/tracks"
@@ -275,7 +282,11 @@ def main():
         stations=len(stations),members=sum(p["member_count"] for p in playlists),families=report,lookup="unchanged",
         evidence_policy="full_route_membership_credit_diversity_earliest_known_ordinary_release_year",
         reference_editorial_root="75811437801c2eae9af8c3e4c729a042ddc01d462fbcfea7e824d166e3be1cda")
-    if popularity_digest:receipt["popularity_sha256"]=popularity_digest
+    if popularity_digest:
+        receipt["popularity_sha256"]=popularity_digest
+        if prior:
+            receipt["previous_popularity_sha256"]=sha(prior)
+            receipt["growth_coverage"]=growth_coverage
     (a.output/"authorial-proof.json").write_bytes(enc(receipt)+b"\n")
     print("ARIA_AUTHORIAL_BANK_COMPLETE",json.dumps(receipt,sort_keys=True),flush=True)
 if __name__=="__main__":main()

@@ -43,12 +43,41 @@ class BankProjectionTest(unittest.TestCase):
         snapshot=dict(scope="aria_recording_popularity_v1",generation="a"*64,rows=[
             dict(recording_mbid=str(UUID(int=i)),spotify_plays=i,listenbrainz_listens=i)
             for i in range(1,71)])
-        attach_popularity(db,snapshot,"a"*64)
+        self.assertEqual(candidates(db,"effective_members",scope,trending=True),{})
+        snapshot.update(genre_pin="b"*64,observed_at=2*86400,native_observed_at=2*86400)
+        previous=dict(snapshot,observed_at=86400,native_observed_at=86400,
+            rows=[dict(r,spotify_plays=0,listenbrainz_listens=0) for r in snapshot["rows"]])
+        attach_popularity(db,snapshot,"a"*64,previous)
+        trending=candidates(db,"effective_members",scope,trending=True,limit=6)[0]
+        self.assertEqual([r["title"] for r in trending],["Track "+str(i) for i in range(68,62,-1)])
         top=candidates(db,"effective_members",scope,limit=6)[0]
         self.assertEqual([r["title"] for r in top],["Track "+str(i) for i in range(68,62,-1)])
         yearly=candidates(db,"effective_members",scope,bucket=True)
         self.assertEqual(yearly[1998][0]["title"],"Track 35")
         self.assertEqual(yearly[1999][0]["title"],"Track 67")
         db.close()
+
+    def test_growth_is_not_lifetime_popularity(self):
+        from aria_popularity_history import growth,delta
+        def sample(at,counts):
+            return dict(scope="aria_recording_popularity_v1",generation="a",genre_pin="b",observed_at=at,
+                rows=[dict(recording_mbid=str(UUID(int=i)),listenbrainz_listens=c)
+                      for i,c in enumerate(counts,1)])
+        old=sample(100,[99999,1,5,8,12])
+        new=sample(86500,[99999,50,4,10,14,600])
+        scores,coverage=growth(old,new)
+        self.assertEqual(coverage["listenbrainz_listens"]["comparable"],4)
+        self.assertEqual(scores[str(UUID(int=1))],0)
+        self.assertEqual(scores[str(UUID(int=2))],1)
+        self.assertNotIn(str(UUID(int=3)),scores)
+        self.assertNotIn(str(UUID(int=6)),scores)
+        self.assertEqual(scores[str(UUID(int=4))],scores[str(UUID(int=5))])
+        for t in (99,100,86499,16*86400):self.assertEqual(growth(old,dict(new,observed_at=t))[0],{})
+        chart=dict(market="BR",size=100,position=50,chart="daily")
+        self.assertGreater(delta(chart,dict(chart,position=3),"ams"),0)
+        for change in (dict(market="US"),dict(size=50),dict(chart="weekly")):
+            self.assertIsNone(delta(chart,dict(chart,**change),"ams"))
+        with self.assertRaises(ValueError):growth(old,dict(new,generation="x"))
+        with self.assertRaises(ValueError):growth(old,dict(new,rows=new["rows"]*2))
 
 if __name__=="__main__":unittest.main()
