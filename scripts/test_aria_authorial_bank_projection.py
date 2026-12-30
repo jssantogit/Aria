@@ -1,6 +1,6 @@
 import sqlite3, unittest
 from uuid import UUID
-from aria_authorial_bank_projection import candidates, curated, decade_members, playlist, stable_id
+from aria_authorial_bank_projection import attach_popularity, candidates, curated, decade_members, playlist, stable_id
 
 class BankProjectionTest(unittest.TestCase):
     def test_full_selection_uses_distinct_credit_and_exact_year(self):
@@ -40,6 +40,15 @@ class BankProjectionTest(unittest.TestCase):
         self.assertEqual(a["identity"]["id"],stable_id("aria_editorial_playlist","genre_panorama",scope))
         self.assertEqual([r["position"] for r in m],list(range(len(m))))
         self.assertIsNone(playlist("genre_panorama",scope,"Small",hits[:3],"a"*64))
+        snapshot=dict(scope="aria_recording_popularity_v1",generation="a"*64,rows=[
+            dict(recording_mbid=str(UUID(int=i)),spotify_plays=i,listenbrainz_listens=i)
+            for i in range(1,71)])
+        attach_popularity(db,snapshot,"a"*64)
+        top=candidates(db,"effective_members",scope,limit=6)[0]
+        self.assertEqual([r["title"] for r in top],["Track "+str(i) for i in range(68,62,-1)])
+        yearly=candidates(db,"effective_members",scope,bucket=True)
+        self.assertEqual(yearly[1998][0]["title"],"Track 35")
+        self.assertEqual(yearly[1999][0]["title"],"Track 67")
         db.close()
 
 if __name__=="__main__":unittest.main()

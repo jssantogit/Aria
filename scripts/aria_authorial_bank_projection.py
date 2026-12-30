@@ -88,10 +88,57 @@ def effective(db,route):
     db.commit();db.execute("PRAGMA query_only=ON")
     return out
 
+def attach_popularity(db,snapshot,generation):
+    require(snapshot["scope"]=="aria_recording_popularity_v1" and snapshot["generation"]==generation,"popularity lineage")
+    db.execute("PRAGMA query_only=OFF")
+    try:
+        db.execute("CREATE TEMP TABLE aria_popularity(mbid BLOB PRIMARY KEY,spotify INTEGER,ams REAL,ytm REAL,lb INTEGER) WITHOUT ROWID")
+        for row in snapshot["rows"]:
+            rid=row["recording_mbid"]
+            require(str(UUID(rid))==rid and UUID(rid).int>0,"noncanonical recording")
+            counts=[row.get(k) for k in ("spotify_plays","listenbrainz_listens")]
+            require(all(v is None or type(v)==int and 0<=v<2**63 for v in counts),"invalid total")
+            charts=[]
+            for name in ("ams","ytm"):
+                chart=row.get(name)
+                if chart is None:
+                    charts.append(None)
+                    continue
+                pos,size=chart["position"],chart["size"]
+                require(chart["market"]=="BR" and type(pos)==type(size)==int and 1<=pos<=size and size>1,"chart scope")
+                charts.append((size-pos)/(size-1))
+            db.execute("INSERT INTO aria_popularity VALUES(?,?,?,?,?)",(UUID(rid).bytes,counts[0],*charts,counts[1]))
+        db.commit()
+    finally:
+        db.execute("PRAGMA query_only=ON")
+
+def popularity_sql(discovery):
+    def percentile(col):
+        w="PARTITION BY bucket"
+        return f"""CASE WHEN {col} IS NOT NULL AND MIN({col}) OVER({w})<MAX({col}) OVER({w})
+         THEN (RANK() OVER({w} ORDER BY {col} NULLS LAST)-1+
+              (COUNT(*) OVER({w},{col})-1)*0.5)/(COUNT({col}) OVER({w})-1) END"""
+    target="-abs(score-0.55)" if discovery else "score"
+    return f"""
+    normalized AS (
+        SELECT pool.*,p.ams,p.ytm,{percentile('spotify')} AS sp,{percentile('lb')} AS listens
+        FROM pool LEFT JOIN temp.aria_popularity p ON p.mbid=pool.mbid
+    ), scored AS (
+        SELECT *, (35*ifnull(sp,0)+30*ifnull(ams,0)+25*ifnull(ytm,0)+10*ifnull(listens,0)) /
+            (35*(sp IS NOT NULL)+30*(ams IS NOT NULL)+25*(ytm IS NOT NULL)+10*(listens IS NOT NULL)) AS score
+        FROM normalized
+    ), prioritized AS (
+        SELECT *,{target} AS priority FROM scored
+    ),"""
+
 def candidates(db,table,scope,bucket=False,limit=40):
     require(table in ("effective_members","effective_context") and 6<=limit<=100,"candidate params")
     year="y.year" if bucket else "0"
     join="JOIN rec_year y ON y.recording=e.recording" if bucket else "LEFT JOIN rec_year y ON y.recording=e.recording"
+    ranked=db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='aria_popularity'").fetchone() is not None
+    extra=popularity_sql(table=="effective_context") if ranked else ""
+    source="prioritized" if ranked else "pool"
+    priority="priority DESC NULLS LAST," if ranked else ""
     salt=int(sha(scope.encode())[:8],16)
     sql=f"""
     WITH pool AS (
@@ -100,10 +147,10 @@ def candidates(db,table,scope,bucket=False,limit=40):
       FROM {table} e JOIN base.disc_recording r ON r.id=e.recording
       JOIN base.disc_credit c ON c.id=r.credit_id {join}
       WHERE e.eligible=1 AND r.is_video=0 AND trim(r.title)<>'' AND trim(c.name)<>''
-    ), credit_order AS (
-      SELECT *,row_number() OVER(PARTITION BY bucket,credit_id ORDER BY tier,rank,recording) credit_rank FROM pool
+    ), {extra} credit_order AS (
+      SELECT *,row_number() OVER(PARTITION BY bucket,credit_id ORDER BY {priority}tier,rank,recording) credit_rank FROM {source}
     ), recipe_order AS (
-      SELECT *,row_number() OVER(PARTITION BY bucket ORDER BY tier,credit_rank,rank,recording) recipe_rank
+      SELECT *,row_number() OVER(PARTITION BY bucket ORDER BY {priority}tier,credit_rank,rank,recording) recipe_rank
       FROM credit_order WHERE credit_rank<=3
     )
     SELECT * FROM recipe_order WHERE recipe_rank<=? ORDER BY bucket,recipe_rank
@@ -151,7 +198,7 @@ def playlist(recipe,scope,title,rows,generation):
     return descriptor,members
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True);ap.add_argument("--popularity",type=Path);a=ap.parse_args()
     a.output.mkdir(exist_ok=True,parents=True)
     here=a.reference
     fmt=read(here/"aria_index_editorial_format_pins.json")
@@ -167,6 +214,11 @@ def main():
             prepare(db)
             require(fmt["snapshot"]==m["components"]["editions"]["edition_snapshot"] and fmt["core_sha256"]==m["components"]["editions"]["core_sha256"],"format lineage")
             attach_formats(db,stage,fmt);year_counts=prepare_years(db)
+            popularity_digest=None
+            if a.popularity:
+                payload=a.popularity.read_bytes()
+                attach_popularity(db,json.loads(payload),generation)
+                popularity_digest=sha(payload)
             for item in routes(db):
                 rid,label=item["id"],item["title"];scope="genre/"+route_segment(rid)+"/tracks"
                 genre_route="genre/"+route_segment(rid)
@@ -223,6 +275,7 @@ def main():
         stations=len(stations),members=sum(p["member_count"] for p in playlists),families=report,lookup="unchanged",
         evidence_policy="full_route_membership_credit_diversity_earliest_known_ordinary_release_year",
         reference_editorial_root="75811437801c2eae9af8c3e4c729a042ddc01d462fbcfea7e824d166e3be1cda")
+    if popularity_digest:receipt["popularity_sha256"]=popularity_digest
     (a.output/"authorial-proof.json").write_bytes(enc(receipt)+b"\n")
     print("ARIA_AUTHORIAL_BANK_COMPLETE",json.dumps(receipt,sort_keys=True),flush=True)
 if __name__=="__main__":main()
