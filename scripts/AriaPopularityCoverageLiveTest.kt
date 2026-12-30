@@ -79,6 +79,39 @@ class AriaPopularityCoverageLiveTest {
             if(r.kind==YouTubeMusicKind.SONG && r.musicVideoType=="MUSIC_VIDEO_TYPE_ATV")
                 add("youtube_music",r.id,r.title,r.durationMs,i+1,songs.items.size)
         }
+        val relative=mutableListOf<JsonObject>()
+        fun observeArtist(src:String,artist:String,id:String,title:String,duration:Long?,pos:Int,size:Int){
+            if(duration==null || duration<=0 || size<2)return
+            relative+=buildJsonObject{
+                put("provider",src);put("artist",artist);put("id",id);put("title",title)
+                put("duration",duration);put("position",pos);put("size",size)
+            }
+        }
+        for(key in input.getValue("ams").jsonArray){
+            val id=key.jsonPrimitive.content
+            val page=withTimeoutOrNull(15000){(ams.artist(id,"br") as? ProviderCallResult.Success)?.value?.outcome}
+            val top=when(page){
+                is AppleMusicWebOutcome.Complete->page.value.topSongs
+                is AppleMusicWebOutcome.Partial->page.value.topSongs
+                else->emptyList()
+            }
+            top.forEachIndexed{i,r->observeArtist("ams",id,r.id,r.title,r.durationMillis,i+1,top.size)}
+        }
+        for(key in input.getValue("youtube_music").jsonArray){
+            val id=key.jsonPrimitive.content
+            val page=withTimeoutOrNull(15000){(yt.artist(id,YouTubeMusicMarket("BR","en-US")) as? ProviderCallResult.Success)?.value?.outcome}
+            val artist=when(page){
+                is YouTubeMusicOutcome.Complete->page.value
+                is YouTubeMusicOutcome.Partial->page.value
+                else->null
+            }?:continue
+            if(artist.id!=id)continue
+            val top=artist.topSongs
+            top.forEachIndexed{i,r->
+                if(r.kind==YouTubeMusicKind.SONG && r.musicVideoType=="MUSIC_VIDEO_TYPE_ATV")
+                    observeArtist("youtube_music",id,r.id,r.title,r.durationMs,i+1,top.size)
+            }
+        }
         val spGate=gate(BuiltInProviderKeys.SPOTIFY)
         val active={spGate.open(ProviderCapability.CATALOG_SEARCH,BuiltInProviderKeys.SPOTIFY)!=null}
         val sp=Discovery(SpotifyAnonymousCatalogHttp({active()}),active)
@@ -94,7 +127,7 @@ class AriaPopularityCoverageLiveTest {
             add("spotify",id,track.title,track.durationMs,null,null,track.plays)
         }
         File(dir,"native-output.json").writeText(buildJsonObject{
-            put("rows",JsonArray(output));put("spotify_attempts",attempts)
+            put("artist_rows",JsonArray(relative));put("rows",JsonArray(output));put("spotify_attempts",attempts)
             put("yt_inventory",JsonArray(shelves.map{JsonPrimitive(it.title.take(64)+" "+it.items.groupingBy{row->row.kind.name}.eachCount().toString())}));
             put("yt_shelves",shelves.size);put("yt_song_rows",songs?.items?.size?:0)
         }.toString())

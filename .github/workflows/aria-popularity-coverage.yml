@@ -37,6 +37,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18269847366/zip" > counts.zip
           echo "4ebc1af16dcc680e8d3919ed7811c823938f1462dbbb0e6224f5ed408fbe8b40  counts.zip" | sha256sum -c -
           unzip -p counts.zip genre-sample.json.popularity.json > genre-sample.json.popularity.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18249060407/zip" > country.zip
+          echo "4313c1363035b94eb3df2b097eaacb6e230a9c889ecd194d37153b2e54e0068e  country.zip" | sha256sum -c -
+          unzip -p country.zip genre-sample.json.countries > countries.json
           python3 "$GITHUB_WORKSPACE/scripts/aria_popularity_coverage.py" prepare
       - name: Read provider metadata using the Android adapters
         run: |
