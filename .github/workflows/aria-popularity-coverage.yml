@@ -1,0 +1,53 @@
+name: Aria popularity coverage
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths: ['scripts/AriaPopularityCoverageLiveTest.kt','scripts/aria_popularity_coverage.py','.github/workflows/aria-popularity-coverage.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Read the signed sample
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_journey.py
+      - name: Authenticate exact link inventory and baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18088048767/zip" > links.zip
+          echo "c4c1d1700fa30df1909d03d3b79fbe2772643d118e23018a56de9e40c28a5924  links.zip" | sha256sum -c -
+          unzip -p links.zip reference-links-candidate.sqlite > reference-links-candidate.sqlite
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18269847366/zip" > counts.zip
+          echo "4ebc1af16dcc680e8d3919ed7811c823938f1462dbbb0e6224f5ed408fbe8b40  counts.zip" | sha256sum -c -
+          unzip -p counts.zip genre-sample.json.popularity.json > genre-sample.json.popularity.json
+          python3 "$GITHUB_WORKSPACE/scripts/aria_popularity_coverage.py" prepare
+      - name: Read provider metadata using the Android adapters
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          cp scripts/AriaPopularityCoverageLiveTest.kt app/src/test/java/com/music/aria/
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaPopularityCoverageLiveTest
+          python3 scripts/aria_popularity_coverage.py report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-popularity-combined-sample
+          path: ${{ runner.temp }}/combined.json
+          retention-days: 14
+          if-no-files-found: error
