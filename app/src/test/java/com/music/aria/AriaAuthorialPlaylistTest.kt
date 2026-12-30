@@ -138,6 +138,16 @@ class AriaAuthorialPlaylistTest {
         }
         val tracks=module("tracks",(1..10).map{tagged(it,it!=8)})
         val groups=tracks.contextPlaylists("Jazz")
+        val start=1_800_000_000_000L
+        assertEquals(86_400_000L,countryWaitMs(0L,start))
+        assertEquals(86_400_000L,countryWaitMs(start,start-1))
+        assertEquals(1L,countryWaitMs(start,start+86_399_999L))
+        assertEquals(0L,countryWaitMs(start,start+86_400_000L))
+        assertEquals(0L,countryWaitMs(start,start+172_800_000L))
+        val hidden=visibleCountryRecipes(groups,false)
+        assertEquals(6,hidden.size)
+        assertFalse(hidden.any{it.recipe==AriaAuthorialRecipe.COUNTRY})
+        assertEquals(groups,visibleCountryRecipes(groups,true))
         assertEquals(7,groups.size)
         assertEquals(7,groups.map{it.id}.distinct().size)
         assertEquals(setOf("acoustic","instrumental","mood","context_activity","scene","country_artists","genre_intersection"),

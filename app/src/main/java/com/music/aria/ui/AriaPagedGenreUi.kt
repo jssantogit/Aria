@@ -462,7 +462,10 @@ internal fun ariaGenreLanding(base:CatalogGenreDisplay,modules:List<AriaPagedGen
     if(native==null && modules.isEmpty() && own.isEmpty())return base
     return base.copy(state=UiState.Success(ariaPagedGenreShelves(native.orEmpty()+own,modules,limits,prefix)))
 }
-internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope,private val overlap:AriaGenreOverlap=AriaGenreOverlap()){
+internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope,private val overlap:AriaGenreOverlap=AriaGenreOverlap(),
+    private val countryReady:()->Boolean={false}){
+    var hasPopularity by mutableStateOf(false)
+        private set
     // Never block the initial genre render. Only enrich the same signed session.
     private fun measure(owner:AriaGenrePageSession,module:AriaPagedGenreModule,offset:Int){
         if(module.authorialEvidence.isEmpty())return
@@ -485,6 +488,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         val metrics=native.copy(listenBrainz=listens[id]?:m.popularity[id]?.listenBrainz)
                         if(metrics==AriaPopularity())null else id to metrics
                     }.toMap()
+                    if(updated.isNotEmpty())hasPopularity=true
                     if(updated==m.popularity)m else m.copy(popularity=updated)
                 }
             }
@@ -648,7 +652,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         // Panorama and Discovery share exclusions. Never mix independently
         // computed versions of that pair. Period-only pages can coexist.
         val label=canonicalMusicBrainzGenreLabel(tag)?:tag
-        val contexts=tracks.contextPlaylists(label)
+        val contexts=visibleCountryRecipes(tracks.contextPlaylists(label),countryReady())
         if(signedDescriptors.any{it.recipe==AriaAuthorialRecipe.PANORAMA.id ||
                 it.recipe==AriaAuthorialRecipe.DISCOVERY.id})return contexts
         return ariaGenreAuthorialPlaylists(label,modules)+contexts
@@ -780,7 +784,10 @@ internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPage
     val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
     val overlap=remember(policy,credentialRevision){AriaGenreOverlap()}
-    val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope,overlap)}
+    val window=remember{mutableStateOf(false)}
+    val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope,overlap){window.value}}
+    val ready=rememberCountryRankingsReady(state.hasPopularity)
+    SideEffect{window.value=ready}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,visible){
         if(visible){

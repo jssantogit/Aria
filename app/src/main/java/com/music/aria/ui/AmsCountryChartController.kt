@@ -264,6 +264,27 @@ internal fun rememberCanonicalAppleChartRuntime(viewModel: MainViewModel): Canon
     val itunesAlbums by viewModel.appleCountryAlbumCharts.collectAsStateWithLifecycle()
     val ams by viewModel.amsCountryCharts.snapshots.collectAsStateWithLifecycle()
     val directory by viewModel.amsDailyCharts.tiles.collectAsStateWithLifecycle()
+    val observed = when(provider) {
+        BuiltInProviderKeys.APPLE_MUSIC_WEB -> ams.any { (key, state) ->
+            state is UiState.Success && viewModel.amsCountryCharts.isCurrent(key)
+        }
+        BuiltInProviderKeys.ITUNES -> itunesSongs.values.any { it is UiState.Success } ||
+            itunesAlbums.values.any { it is UiState.Success }
+        else -> false
+    }
+    val ready = rememberCountryRankingsReady(observed)
+    // Keep authorized collection independent of navigation, which is hidden
+    // until the first day is complete. Retry transient failures at a low rate.
+    val needsSample = needsFirstCountrySample()
+    LaunchedEffect(provider, ready, observed, needsSample) {
+        if (provider != null && !ready && !observed && needsSample) {
+            while (true) {
+                viewModel.loadAppleCountryChart("br", provider = provider)
+                kotlinx.coroutines.delay(15L * 60_000L)
+            }
+        }
+    }
+    if (!ready) return CanonicalAppleChartRuntime(null,null,emptyMap(),emptyMap())
     LaunchedEffect(provider,directory) {
         if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) viewModel.amsDailyCharts.load()
     }
