@@ -85,6 +85,70 @@ class AriaGenreJourneyTest {
         assertTrue(recipes.containsAll(listOf("genre_panorama","genre_discovery","genre_year","genre_decade")))
     }
 
+    @Test fun replayCountryEvidenceByRecordingId(){
+        val path=System.getenv("ARIA_GENRE_SAMPLE")
+        assumeTrue(!path.isNullOrBlank())
+        val input=Json.parseToJsonElement(File(checkNotNull(path)).readText()).jsonObject
+        val study=Json.parseToJsonElement(File(path+".countries").readText()).jsonObject
+        assertEquals("unsigned_artist_country_study",study.getValue("scope").jsonPrimitive.content)
+        assertEquals(input["generation"],study["generation"])
+        assertEquals(input.getValue("pins").jsonObject["genre"],study["genre_pin"])
+        val proofs=study.getValue("proofs").jsonObject
+        val report=File(path+".countries.tsv")
+        report.writeText("country_study\teligible_rows\tplaylists\trotated\tcountries\n")
+        val source=pageSource(input,"genre")
+        var total=0
+        for((label,value) in input.getValue("cases").jsonObject){
+            val route="genre/"+value.jsonPrimitive.content+"/tracks"
+            var tracks:AriaPagedGenreModule?=null
+            for(index in 0..1){
+                val page=source.pageAt(route,index)?:break
+                val rows=page.rows.map{row->
+                    val rid=row.getValue("identity").jsonObject.getValue("id").jsonPrimitive.content
+                    val proof=proofs[rid]?.jsonObject
+                    JsonObject(row.minus("artist_countries").minus("country_proven")+buildJsonObject{
+                        if(proof!=null){
+                            put("country_proven",true)
+                            putJsonArray("artist_countries"){add(proof.getValue("country"))}
+                        }
+                    })
+                }
+                tracks=checkNotNull(appendAriaPagedModule(tracks,route,"tracks",
+                    AriaPagedCatalogPage(rows,page.total,page.next)))
+            }
+            val module=checkNotNull(tracks)
+            val groups=module.contextPlaylists(label).filter{it.recipe==AriaAuthorialRecipe.COUNTRY}
+            val eligible=module.facets.count{(_,set)->set.any{it.recipe==AriaAuthorialRecipe.COUNTRY}}
+            var count=0
+            val codes=groups.map{group->
+                val code=group.scope.substringAfterLast(':')
+                assertTrue(code in java.util.Locale.getISOCountries())
+                val artists=group.members.map{row->
+                    val proof=proofs.getValue(row.musicBrainzId).jsonObject
+                    assertEquals(code,proof.getValue("country").jsonPrimitive.content)
+                    java.util.UUID.fromString(proof.getValue("artist").jsonPrimitive.content)
+                }
+                assertTrue(artists.distinct().size>=2)
+                var allowed=true
+                val handle=AriaAuthorialPlaylistHandle(group){allowed}
+                val queue=checkNotNull(AriaPlaylistStation.open(handle){allowed})
+                val ids=mutableSetOf<String>()
+                do {
+                    val window=checkNotNull(queue.next())
+                    window.candidates.forEach{check(ids.add(it.recordingId))}
+                }while(window.hasMore)
+                assertEquals(group.members.map{it.musicBrainzId}.toSet(),ids)
+                count+=ids.size
+                allowed=false
+                assertFalse(queue.current())
+                code
+            }
+            total+=groups.size
+            report.appendText(listOf(label,eligible,groups.size,count,codes.joinToString(",")).joinToString("\t")+"\n")
+        }
+        assertTrue("No real artist-country playlists verified",total>0)
+    }
+
     @Test fun replayVerifiedRoutes() {
         val path=System.getenv("ARIA_GENRE_SAMPLE")
         assumeTrue(!path.isNullOrBlank())
