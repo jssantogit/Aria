@@ -78,7 +78,7 @@ jobs:
       actions: read
     if: github.ref_name == 'feat/aria-genre-collections-20261229'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +105,8 @@ jobs:
         run: python3 -u scripts/aria_genre_bank_replay.py
       - name: Check country projection exclusions
         run: python3 -m unittest discover -s scripts -p test_aria_genre_country.py -v
-      - name: Verify exact official MusicBrainz metadata snapshot
+      - name: Verify official MusicBrainz snapshot checksums
+        id: mb_manifest
         env:
           MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
         run: |
@@ -139,13 +140,29 @@ jobs:
           grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
           awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2"' SHA256SUMS > core.sha256
           test "$(wc -l < core.sha256)" -eq 1
+          key=$(sha256sum core.sha256 "$RUNNER_TEMP/genre-sample.json" "$GITHUB_WORKSPACE/scripts/aria_genre_country.py" "$GITHUB_WORKSPACE/scripts/catalog_recording_tag_global_eligibility.py" snapshot.txt | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+          echo "key=aria-country-v1-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore matching country evidence
+        uses: actions/cache/restore@v4
+        id: country_cache
+        with:
+          path: ${{ runner.temp }}/genre-sample.json.countries
+          key: ${{ steps.mb_manifest.outputs.key }}
+      - name: Download and verify the official dump on cache miss
+        if: steps.country_cache.outputs.cache-hit != 'true'
+        timeout-minutes: 225
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/country-core"
+          base="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$(cat snapshot.txt)"
           # Resume only the exact same signed file; no alternative source or audio.
           for attempt in 1 2 3 4 5; do
-            curl -fSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 -C - "$base/mbdump.tar.bz2" -o mbdump.tar.bz2 && break
+            curl -fSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 12600 --max-filesize 10737418240 -C - "$base/mbdump.tar.bz2" -o mbdump.tar.bz2 && break
             sleep 15
           done
           sha256sum --strict -c core.sha256
       - name: Match artist countries by exact MusicBrainz recording and artist IDs
+        if: steps.country_cache.outputs.cache-hit != 'true'
         env:
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: |
@@ -164,6 +181,12 @@ jobs:
           test -s "$ARIA_GENRE_SAMPLE.tsv"
           test -s "$ARIA_GENRE_SAMPLE.bank.tsv"
           test -s "$ARIA_GENRE_SAMPLE.countries.tsv"
+      - name: Cache only evidence validated by the Android replay
+        if: steps.country_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/genre-sample.json.countries
+          key: ${{ steps.mb_manifest.outputs.key }}
       - name: Report counts only
         if: always()
         run: |
