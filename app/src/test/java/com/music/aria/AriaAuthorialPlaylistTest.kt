@@ -150,4 +150,20 @@ class AriaAuthorialPlaylistTest {
         assertTrue(module("tracks",(1..7).map{tagged(it,false)}).contextPlaylists("Jazz").isEmpty())
         assertTrue(module("tracks",(1..5).map{tagged(it)}).contextPlaylists("Jazz").isEmpty())
     }
+
+    @Test fun overlapRequiresDifferentSignedRoutesAndAdmittedRecordingsInOneGeneration(){
+        val cache=AriaGenreOverlap()
+        val first=module("tracks",(1..8).map{row(it)}+row(9,votes=0))
+        val second=module("tracks",(3..12).map{row(it)}).copy(route="genre/soul/tracks")
+        assertTrue(cache.include("a","Jazz",first).facets.isEmpty())
+        assertTrue(cache.include("a","Alias",first).facets.isEmpty())
+        cache.include("a","Jazz",first)
+        val joined=cache.include("a","Soul",second)
+        val group=joined.contextPlaylists("Soul").single()
+        assertEquals("Soul × Jazz",group.title)
+        assertEquals((3..8).map{UUID(0,it.toLong()).toString()}.toSet(),
+            group.members.map{it.musicBrainzId}.toSet())
+        assertTrue(cache.include("b","Soul",second).facets.isEmpty())
+        assertTrue(cache.include("a","Jazz",first).facets.isEmpty())
+    }
 }

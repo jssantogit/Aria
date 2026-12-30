@@ -345,3 +345,35 @@ internal fun ariaContextPlaylists(label:String,tracks:AriaPagedGenreModule):List
                 if(facet.recipe==AriaAuthorialRecipe.CROSSOVER)title else "$label · $title",items,emptySet(),40,true)
         }.take(12).toList()
 }
+
+/** Only admitted recording IDs survive a genre change. Scoped to the current
+ * composition, provider policy, credentials and signed index revision. */
+internal class AriaGenreOverlap {
+    private data class Entry(val label:String,val ids:Set<String>)
+    private val recent=linkedMapOf<String,Entry>()
+    private var binding=""
+    fun include(version:String,label:String,tracks:AriaPagedGenreModule):AriaPagedGenreModule {
+        if(version!=binding){recent.clear();binding=version}
+        if(version.isBlank() || label.isBlank() || tracks.kind!="tracks" ||
+            ariaGenreTrackSegment(tracks.route)==null)return tracks
+        val ids=ariaAuthorialCandidates(tracks).asSequence()
+            .filter{it.evidence!=AriaAuthorialEvidence.CONTEXT}
+            .map{it.row.musicBrainzId}.take(500).toSet()
+        recent.remove(tracks.route)
+        val additions=mutableMapOf<String,Set<AriaRecordingFacet>>()
+        for(other in recent.values){
+            if(other.label.equals(label,true))continue
+            val shared=ids.intersect(other.ids)
+            if(shared.size<6)continue
+            val facet=AriaRecordingFacet(AriaAuthorialRecipe.CROSSOVER,other.label)
+            for(id in shared){
+                val prior=additions[id]?:tracks.facets[id].orEmpty()
+                if(prior.none{it.recipe==facet.recipe && it.value.equals(facet.value,true)})
+                    additions[id]=prior+facet
+            }
+        }
+        recent[tracks.route]=Entry(label,ids)
+        if(recent.size>10)recent.remove(recent.keys.first())
+        return if(additions.isEmpty())tracks else tracks.copy(facets=tracks.facets+additions)
+    }
+}

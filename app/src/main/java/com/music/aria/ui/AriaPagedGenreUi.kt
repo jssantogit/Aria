@@ -458,7 +458,13 @@ internal fun ariaGenreLanding(base:CatalogGenreDisplay,modules:List<AriaPagedGen
     if(native==null && modules.isEmpty() && own.isEmpty())return base
     return base.copy(state=UiState.Success(ariaPagedGenreShelves(native.orEmpty()+own,modules,limits,prefix)))
 }
-internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope){
+internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope,private val overlap:AriaGenreOverlap=AriaGenreOverlap()){
+    private fun withOverlap(m:AriaPagedGenreModule):AriaPagedGenreModule{
+        val owner=signedOwner?:return m
+        if(tag==null || m.kind!="tracks" || !owner.isCurrent() || signedSegment==null ||
+            ariaGenreTrackSegment(m.route)!=signedSegment)return m
+        return overlap.include(owner.generation+":"+owner.revision,canonicalMusicBrainzGenreLabel(tag)?:tag,m)
+    }
     private val alive=AtomicBoolean(true)
     private var session:AriaGenrePageSession?=null
     private var signedOwner:AriaSignedAuthorialCatalog?=null
@@ -532,7 +538,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
             }
             fun publish(m:AriaPagedGenreModule?){
                 if(m!=null&&current()&&session===candidate)
-                    modules=modules.filterNot{it.route==m.route}+m
+                    modules=modules.filterNot{it.route==m.route}+withOverlap(m)
             }
             // First show releases/artists rather than blocking them behind
             // the largest recording family. Then admit at most two typed
@@ -555,6 +561,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         signedOwner=result.first;signedSegment=segment
                         signedDescriptors=result.second?.rows.orEmpty();signedCursor=result.second?.next;signedTotal=result.second?.total?:0
                         stationDescriptor=result.third
+                        modules=modules.map(::withOverlap)
                     }
                 }
             }
@@ -719,7 +726,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
                         if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
                         val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
-                        modules=modules.map{if(it.route==old.route)m else it}
+                        modules=modules.map{if(it.route==old.route)withOverlap(m) else it}
                         progressed=true
                     }
                     if(!progressed)break
@@ -736,7 +743,8 @@ internal fun rememberAriaPagedGenreUiState(tag:String?,visible:Boolean):AriaPage
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value
     val scope=rememberCoroutineScope()
-    val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope)}
+    val overlap=remember(policy,credentialRevision){AriaGenreOverlap()}
+    val state=remember(tag,visible,policy,credentialRevision){AriaPagedGenreUiState(tag?.takeIf{visible},scope,overlap)}
     DisposableEffect(state){onDispose{state.close()}}
     LaunchedEffect(state,visible){
         if(visible){
