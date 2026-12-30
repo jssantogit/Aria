@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.metadata
 
 import com.music.aria.data.providers.*
+import com.music.aria.ui.AriaReferenceCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 

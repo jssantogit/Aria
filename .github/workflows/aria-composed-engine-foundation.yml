@@ -173,6 +173,19 @@ jobs:
           path: ${{ runner.temp }}/genre-sample.json.countries
           retention-days: 14
           if-no-files-found: error
+      - name: Reuse the verified ranking sample or refresh expired observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/rank.zip"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18269847366/zip" > "$zip"; then
+            echo "4ebc1af16dcc680e8d3919ed7811c823938f1462dbbb0e6224f5ed408fbe8b40  $zip" | sha256sum -c -
+            unzip -p "$zip" genre-sample.json.popularity.json > "$ARIA_GENRE_SAMPLE.popularity.json"
+          else
+            python3 -u scripts/aria_popularity_sample.py
+          fi
       - name: Replay live and unpublished collections separately through Android
         env:
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json

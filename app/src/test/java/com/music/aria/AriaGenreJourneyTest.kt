@@ -93,9 +93,18 @@ class AriaGenreJourneyTest {
         assertEquals("unsigned_artist_country_study",study.getValue("scope").jsonPrimitive.content)
         assertEquals(input["generation"],study["generation"])
         assertEquals(input.getValue("pins").jsonObject["genre"],study["genre_pin"])
+        val proofSet=Json.parseToJsonElement(File(path+".popularity.json").readText()).jsonObject
+        assertEquals("aria_recording_popularity_v1",proofSet.getValue("scope").jsonPrimitive.content)
+        assertEquals(input["generation"],proofSet["generation"])
+        assertEquals(study["genre_pin"],proofSet["genre_pin"])
+        val metrics=proofSet.getValue("rows").jsonArray.associate{entry->
+            val row=entry.jsonObject
+            row.getValue("recording_mbid").jsonPrimitive.content to
+                AriaPopularity(listenBrainz=row.getValue("listenbrainz_listens").jsonPrimitive.long)
+        }
         val proofs=study.getValue("proofs").jsonObject
         val report=File(path+".countries.tsv")
-        report.writeText("country_study\teligible_rows\tplaylists\trotated\tcountries\n")
+        report.writeText("country_study\teligible_rows\tplaylists\trotated\tcountries\tmeasured\n")
         val source=pageSource(input,"genre")
         var total=0
         for((label,value) in input.getValue("cases").jsonObject){
@@ -116,11 +125,24 @@ class AriaGenreJourneyTest {
                 tracks=checkNotNull(appendAriaPagedModule(tracks,route,"tracks",
                     AriaPagedCatalogPage(rows,page.total,page.next)))
             }
-            val module=checkNotNull(tracks)
+            val module=checkNotNull(tracks).copy(popularity=metrics)
+            var measured=0
+            fun checkRank(group:AriaAuthorialPlaylist){
+                val counts=group.members.mapNotNull{metrics[it.musicBrainzId]?.listenBrainz}
+                if(counts.distinct().size>=2){
+                    assertEquals(counts.sortedDescending(),counts)
+                    assertEquals(counts,group.members.take(counts.size).map{metrics[it.musicBrainzId]?.listenBrainz})
+                }
+            }
+            val panorama=ariaGenreAuthorialPlaylists(label,listOf(module)).single()
+            checkRank(panorama)
+            assertTrue(panorama.members.count{it.musicBrainzId in metrics}>=6)
             val groups=module.contextPlaylists(label).filter{it.recipe==AriaAuthorialRecipe.COUNTRY}
             val eligible=module.facets.count{(_,set)->set.any{it.recipe==AriaAuthorialRecipe.COUNTRY}}
             var count=0
             val codes=groups.map{group->
+                checkRank(group)
+                measured+=group.members.count{it.musicBrainzId in metrics}
                 val code=group.scope.substringAfterLast(':')
                 assertTrue(code in java.util.Locale.getISOCountries())
                 val artists=group.members.map{row->
@@ -144,7 +166,7 @@ class AriaGenreJourneyTest {
                 code
             }
             total+=groups.size
-            report.appendText(listOf(label,eligible,groups.size,count,codes.joinToString(",")).joinToString("\t")+"\n")
+            report.appendText(listOf(label,eligible,groups.size,count,codes.joinToString(","),measured).joinToString("\t")+"\n")
         }
         assertTrue("No real artist-country playlists verified",total>0)
     }
