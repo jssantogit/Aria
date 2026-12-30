@@ -163,6 +163,13 @@ class AriaAuthorialPlaylistTest {
         assertEquals("Soul × Jazz",group.title)
         assertEquals((3..8).map{UUID(0,it.toLong()).toString()}.toSet(),
             group.members.map{it.musicBrainzId}.toSet())
+        val reverse=cache.include("a","Jazz",first).contextPlaylists("Jazz").single()
+        assertEquals(group.id,reverse.id)
+        assertEquals(group.revision,reverse.revision)
+        assertEquals(group.members,reverse.members)
+        val alternative=cache.include("a","Soul",second.copy(route="genre/other/tracks"))
+        assertNotEquals(group.id,alternative.contextPlaylists("Soul").single().id)
+        assertTrue(cache.include("b","Soul",joined).facets.isEmpty())
         assertTrue(cache.include("b","Soul",second).facets.isEmpty())
         assertTrue(cache.include("a","Jazz",first).facets.isEmpty())
     }

@@ -41,7 +41,7 @@ internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panoram
     COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
     INSTRUMENTAL("instrumental"), ACOUSTIC("acoustic"), MOOD("mood"), ACTIVITY("context_activity")
 }
-internal data class AriaRecordingFacet(val recipe:AriaAuthorialRecipe,val value:String)
+internal data class AriaRecordingFacet(val recipe:AriaAuthorialRecipe,val value:String,val peerRoute:String?=null)
 
 /** Keep evidence attached to one signed recording. Never infer a tag from
  * the title, release territory, tempo or another member of the playlist. */
@@ -320,11 +320,15 @@ internal fun ariaContextPlaylists(label:String,tracks:AriaPagedGenreModule):List
     if(tracks.kind!="tracks" || ariaGenreTrackSegment(tracks.route)==null ||
         tracks.facets.isEmpty() || label.isBlank())return emptyList()
     val groups=linkedMapOf<AriaRecordingFacet,MutableList<AriaAuthorialCandidate>>()
+    val nativePeers=tracks.facets.values.asSequence().flatten()
+        .filter{it.recipe==AriaAuthorialRecipe.CROSSOVER && it.peerRoute==null}
+        .associateBy{it.value.lowercase(Locale.ROOT)}
     for(candidate in ariaAuthorialCandidates(tracks)){
         if(candidate.evidence==AriaAuthorialEvidence.CONTEXT)continue
         for(facet in tracks.facets[candidate.row.musicBrainzId].orEmpty()){
             if(facet.recipe==AriaAuthorialRecipe.CROSSOVER && facet.value.equals(label.trim(),true))continue
-            groups.getOrPut(facet){mutableListOf()}.add(candidate)
+            val key=if(facet.peerRoute==null)facet else nativePeers[facet.value.lowercase(Locale.ROOT)]?:facet
+            groups.getOrPut(key){mutableListOf()}.add(candidate)
         }
     }
     return groups.entries.asSequence().filter{it.value.size>=6}
@@ -341,7 +345,12 @@ internal fun ariaContextPlaylists(label:String,tracks:AriaPagedGenreModule):List
                 AriaAuthorialRecipe.ACOUSTIC,AriaAuthorialRecipe.INSTRUMENTAL->value
                 else->return@mapNotNull null
             }
-            composeAdmittedPlaylist(facet.recipe,tracks.route+":"+facet.recipe.id+":"+value,
+            // The same two signed routes identify one collection in either direction.
+            // A display label alone cannot establish a second route.
+            val scope=facet.peerRoute?.let{peer->
+                "genre_pair_v1:"+JsonArray(listOf(tracks.route,peer).sorted().map{JsonPrimitive(it)})
+            }?:tracks.route+":"+facet.recipe.id+":"+value
+            composeAdmittedPlaylist(facet.recipe,scope,
                 if(facet.recipe==AriaAuthorialRecipe.CROSSOVER)title else "$label · $title",items,emptySet(),40,true)
         }.take(12).toList()
 }
@@ -352,7 +361,13 @@ internal class AriaGenreOverlap {
     private data class Entry(val label:String,val ids:Set<String>)
     private val recent=linkedMapOf<String,Entry>()
     private var binding=""
-    fun include(version:String,label:String,tracks:AriaPagedGenreModule):AriaPagedGenreModule {
+    fun include(version:String,label:String,input:AriaPagedGenreModule):AriaPagedGenreModule {
+        // A page append can carry computed facets from an earlier buffer.
+        // Rebuild those from current evidence, preserving signed attributes.
+        val tracks=if(input.facets.values.none{set->set.any{it.peerRoute!=null}})input
+            else input.copy(facets=input.facets.mapValues{(_,set)->
+                set.filterTo(mutableSetOf()){it.peerRoute==null}
+            }.filterValues{it.isNotEmpty()})
         if(version!=binding){recent.clear();binding=version}
         if(version.isBlank() || label.isBlank() || tracks.kind!="tracks" ||
             ariaGenreTrackSegment(tracks.route)==null)return tracks
@@ -361,11 +376,11 @@ internal class AriaGenreOverlap {
             .map{it.row.musicBrainzId}.take(500).toSet()
         recent.remove(tracks.route)
         val additions=mutableMapOf<String,Set<AriaRecordingFacet>>()
-        for(other in recent.values){
+        for((peer,other) in recent){
             if(other.label.equals(label,true))continue
             val shared=ids.intersect(other.ids)
             if(shared.size<6)continue
-            val facet=AriaRecordingFacet(AriaAuthorialRecipe.CROSSOVER,other.label)
+            val facet=AriaRecordingFacet(AriaAuthorialRecipe.CROSSOVER,other.label,peer)
             for(id in shared){
                 val prior=additions[id]?:tracks.facets[id].orEmpty()
                 if(prior.none{it.recipe==facet.recipe && it.value.equals(facet.value,true)})

@@ -18,7 +18,7 @@ class AriaGenreJourneyTest {
         val pins=input.getValue("pins").jsonObject
         val pages=input.getValue("pages").jsonObject
         val report=File(path+".tsv")
-        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\n")
+        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\tcrossover_rotated\n")
         fun source(family:String)=object:AriaStaticPageAccess{
             override val binding=generation+":"+pins.getValue(family).jsonPrimitive.content
             override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?{
@@ -67,9 +67,21 @@ class AriaGenreJourneyTest {
             val shared=enriched?.facets.orEmpty().count{(id,values)->
                 values.any{it.recipe==AriaAuthorialRecipe.CROSSOVER && it !in tracks?.facets?.get(id).orEmpty()}
             }
-            for(group in extra){
+            var crossRotated=0
+            val rotations=extra.map{group->
                 assertTrue(group.members.all{row->enriched?.facets?.get(row.musicBrainzId).orEmpty()
                     .any{it.recipe==group.recipe && group.title=="$label × "+it.value}})
+                val handle=AriaAuthorialPlaylistHandle(group){catalog.isCurrent()}
+                val queue=checkNotNull(AriaPlaylistStation.open(handle){allowed})
+                val ids=mutableSetOf<String>()
+                do {
+                    val batch=checkNotNull(queue.next())
+                    assertTrue(batch.candidates.size in 1..20)
+                    batch.candidates.forEach{check(queue.contains(it) && ids.add(it.recordingId))}
+                }while(batch.hasMore)
+                assertEquals(group.members.map{it.musicBrainzId}.toSet(),ids)
+                crossRotated+=ids.size
+                queue
             }
             for(group in contexts){
                 val handle=AriaAuthorialPlaylistHandle(group){catalog.isCurrent()}
@@ -166,6 +178,7 @@ class AriaGenreJourneyTest {
                 assertNull(queue.next())
             }
             allowed=false
+            rotations.forEach{assertFalse(it.current());assertNull(it.next())}
             handles.forEach{handle->
                 assertNull(handle.playback(null,false))
                 val last=handle.playlist.members.last()
@@ -177,7 +190,7 @@ class AriaGenreJourneyTest {
             assertNull(catalog.stations(segment))
             report.appendText(listOf(label,modules.firstOrNull{it.kind=="tracks"}?.rows?.size?:0,
                 playlists.total,local.size,count,candidates,
-                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size,tracks?.facets?.size?:0,contexts.size,shared,extra.size).joinToString("\t")+"\n")
+                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size,tracks?.facets?.size?:0,contexts.size,shared,extra.size,crossRotated).joinToString("\t")+"\n")
             if(count==0 || candidates==0)incomplete.add(label)
         }
         assertTrue("Incomplete genres: $incomplete",incomplete.isEmpty())
