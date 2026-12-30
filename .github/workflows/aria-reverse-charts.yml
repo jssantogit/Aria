@@ -1,0 +1,46 @@
+name: Aria reverse Top 100 sample
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths: ['scripts/AriaReverseChartTest.kt','.github/workflows/aria-reverse-charts.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Read four complete song charts and hydrate missing ISRCs
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          cp scripts/AriaReverseChartTest.kt app/src/test/java/com/music/aria/
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaReverseChartTest
+      - name: Summarize metadata coverage
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          if test -s charts.json; then
+            python3 - <<'PY'
+          import json
+          rows=json.load(open("charts.json"))
+          for market in ("br","us","jp","kr"):
+              group=[r for r in rows if r["market"]==market]
+              print("CHART",market,len(group),{k:sum(bool(r[k]) for r in group) for k in ("isrc","credit","album","duration_ms")})
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reverse-ams-metadata
+          path: ${{ runner.temp }}/charts.json
+          retention-days: 7
+          if-no-files-found: error
