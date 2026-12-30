@@ -123,7 +123,9 @@ internal fun buildVerifiedReferenceGraph(provenPairs:List<DirectReferenceArtistP
             }
         }
     }
-    return AriaVerifiedReferenceGraph(artists+editions+components(trackEdges))
+    val tracks=components(trackEdges)
+    if(tracks.any{it.recordingCode!=null})AriaPopularityMemo.links(tracks)
+    return AriaVerifiedReferenceGraph(artists+editions+tracks)
 }
 
 internal fun referenceSearchKey(item:CatalogSearchItem):ReferenceNativeKey?{

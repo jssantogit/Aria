@@ -1,6 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.AriaPagedCatalogPage
+import com.music.aria.data.catalog.metadata.AriaPopularity
+import com.music.aria.data.catalog.metadata.ariaChartScore
+import com.music.aria.data.catalog.metadata.ariaPopularityScores
 import com.music.aria.data.model.*
 import com.music.aria.ui.*
 import kotlinx.serialization.json.*
@@ -172,5 +175,46 @@ class AriaAuthorialPlaylistTest {
         assertTrue(cache.include("b","Soul",joined).facets.isEmpty())
         assertTrue(cache.include("b","Soul",second).facets.isEmpty())
         assertTrue(cache.include("a","Jazz",first).facets.isEmpty())
+    }
+
+    @Test fun popularityNormalizesCountsAndRedistributesOnlyObservedWeights(){
+        assertNull(ariaChartScore(0,10))
+        assertNull(ariaChartScore(11,10))
+        assertNull(ariaChartScore(1,1))
+        val scores=ariaPopularityScores(mapOf(
+            "a" to AriaPopularity(10000L,ariaChartScore(1,100),ariaChartScore(10,10),0L),
+            "b" to AriaPopularity(0L,null,null,100L),
+            "c" to AriaPopularity(ams=0.25),
+            "d" to AriaPopularity(-1L,2.0,Double.NaN,null)))
+        assertEquals(0.65,scores.getValue("a"),1e-9)
+        assertEquals(10.0/45.0,scores.getValue("b"),1e-9)
+        assertEquals(0.25,scores.getValue("c"),1e-9)
+        assertFalse("d" in scores)
+        val ties=ariaPopularityScores(mapOf("a" to AriaPopularity(3L),"b" to AriaPopularity(3L),"c" to AriaPopularity(9L)))
+        assertEquals(0.25,ties.getValue("a"),1e-9)
+        assertEquals(ties["a"],ties["b"])
+    }
+
+    @Test fun rankingPrecedesCutoffAndPreservesIdentityAndCreditLimits(){
+        val base=module("tracks",(1..18).map{row(it,credit=if(it>14)"One" else "Artist $it")})
+        val values=(1..18).associate{UUID(0,it.toLong()).toString() to AriaPopularity(spotify=it.toLong())}
+        val ranked=base.copy(popularity=values)
+        val playlist=ariaGenreAuthorialPlaylists("Jazz",listOf(ranked)).single()
+        val ids=playlist.members.map{UUID.fromString(it.musicBrainzId).leastSignificantBits.toInt()}
+        assertEquals(listOf(18,17,16,14,13,12),ids.take(6))
+        assertEquals(3,playlist.members.count{it.subtitle=="One"})
+        assertEquals(playlist.id,ariaGenreAuthorialPlaylists("Jazz",listOf(base)).single().id)
+        val reversed=ranked.copy(rows=ranked.rows.reversed())
+        assertEquals(playlist.revision,ariaGenreAuthorialPlaylists("Jazz",listOf(reversed)).single().revision)
+        val pool=ariaAuthorialCandidates(ranked).map{it.copy(evidence=AriaAuthorialEvidence.CONTEXT)}
+        val discovery=checkNotNull(composeAriaAuthorialPlaylist(AriaAuthorialRecipe.DISCOVERY,
+            ranked.route,"Jazz",pool,limit=6))
+        assertEquals(UUID(0,10L).toString(),discovery.members.first().musicBrainzId)
+    }
+
+    @Test fun aMarketScoreDoesNotAssignAnArtistCountry(){
+        val module=module("tracks",(1..10).map{row(it)})
+        val ranked=module.copy(popularity=module.rows.associate{it.musicBrainzId to AriaPopularity(ams=1.0)})
+        assertTrue(ranked.contextPlaylists("Metal").isEmpty())
     }
 }

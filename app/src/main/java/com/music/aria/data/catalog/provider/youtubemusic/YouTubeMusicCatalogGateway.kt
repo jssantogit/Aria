@@ -236,7 +236,17 @@ internal class YouTubeMusicCatalogGateway(
                 payload = payload,
                 browseId = YouTubeMusicBrowseIds.CHARTS,
             )
-            YouTubeMusicParser.parseChartsPage(raw, market)
+            YouTubeMusicParser.parseChartsPage(raw, market).also { shelves ->
+                // A foreign country selector cannot be attributed to the request storefront.
+                if(countryParam.isNullOrBlank() && market.normalizedCountry=="BR"){
+                    val songs=shelves.singleOrNull{it.title.trim().lowercase(java.util.Locale.ROOT) in
+                        setOf("top songs","top músicas","músicas mais ouvidas","principais músicas")}
+                    if(songs!=null && songs.filteredVideoCount==0)
+                        com.music.aria.data.catalog.metadata.AriaPopularityMemo.chart(com.music.aria.data.catalog.metadata.AriaPopularitySource.YTM,market.normalizedCountry,
+                            songs.items.map{if(it.kind==YouTubeMusicKind.SONG &&
+                                it.musicVideoType=="MUSIC_VIDEO_TYPE_ATV")it.id else null})
+                }
+            }
         }
     }
 

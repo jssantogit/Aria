@@ -534,6 +534,8 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             cursorArgs(next)
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic chart cursor")
         }
+        if(cursor==null && genreId==null && kind==AppleMusicWebKind.SONG)
+            com.music.aria.data.catalog.metadata.AriaPopularityMemo.chart(com.music.aria.data.catalog.metadata.AriaPopularitySource.AMS,sf,rows.map{it.isrc})
         return AppleMusicWebChartPage(block.str("name"), sf, genreId, kind, rows, next)
     }
 
@@ -609,6 +611,8 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 mapOf("limit" to (100 - rows.size).toString()) + args))
             if ("errors" in block) throw AppleMusicWebProtocolException("Daily chart error envelope")
         }
+        if(!incomplete && rows.size==100)
+            com.music.aria.data.catalog.metadata.AriaPopularityMemo.chart(com.music.aria.data.catalog.metadata.AriaPopularitySource.AMS,region,rows.map{it.isrc})
         val result = AppleMusicWebDailyChart(region, identity, rows)
         return if (incomplete || rows.size != 100)
             AppleMusicWebOutcome.Partial(result, AppleMusicWebCompleteness.PAGE_LIMIT)

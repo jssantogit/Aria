@@ -4,6 +4,8 @@ import com.music.aria.data.providers.MusicFeature
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.catalog.metadata.AriaPopularity
+import com.music.aria.data.catalog.metadata.AriaPopularityMemo
 import com.music.aria.data.catalog.metadata.AriaGenrePageSession
 import com.music.aria.data.catalog.metadata.AriaAuthorialGenreSession
 import com.music.aria.data.catalog.metadata.AriaSignedAuthorialCatalog
@@ -216,6 +218,7 @@ internal data class AriaPagedGenreModule(
     val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList(),
     val authorialEvidence:Map<String,AriaAuthorialEvidence> = emptyMap(),
     val facets:Map<String,Set<AriaRecordingFacet>> = emptyMap(),
+    val popularity:Map<String,AriaPopularity> = emptyMap(),
 ){
     private var contextCache:Pair<String,List<AriaAuthorialPlaylist>>?=null
     @Synchronized fun contextPlaylists(label:String):List<AriaAuthorialPlaylist>{
@@ -253,6 +256,7 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
     if(page.next==null&&merged.size!=page.total)return null
     val proofs=page.rows.zip(rows).mapNotNull{(raw,row)->ariaAuthorialEvidence(kind,raw)?.let{row.musicBrainzId to it}}.toMap()
     return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,
+        popularity=existing?.popularity.orEmpty(),
         authorialEvidence=existing?.authorialEvidence.orEmpty()+proofs,
         facets=existing?.facets.orEmpty()+if(kind!="tracks")emptyMap() else
             page.rows.zip(rows).mapNotNull{(raw,row)->
@@ -459,6 +463,33 @@ internal fun ariaGenreLanding(base:CatalogGenreDisplay,modules:List<AriaPagedGen
     return base.copy(state=UiState.Success(ariaPagedGenreShelves(native.orEmpty()+own,modules,limits,prefix)))
 }
 internal class AriaPagedGenreUiState(private val tag:String?,private val scope:CoroutineScope,private val overlap:AriaGenreOverlap=AriaGenreOverlap()){
+    // Never block the initial genre render. Only enrich the same signed session.
+    private fun measure(owner:AriaGenrePageSession,module:AriaPagedGenreModule,offset:Int){
+        if(module.authorialEvidence.isEmpty())return
+        val ids=module.rows.drop(offset).map{it.musicBrainzId}.filter{it in module.authorialEvidence}.distinct()
+        if(ids.isEmpty())return
+        scope.launch{
+            if(!current() || session!==owner)return@launch
+            val listens=withContext(Dispatchers.IO){AriaPopularityMemo.listens(ids)}
+            if(!current() || session!==owner)return@launch
+            modules=modules.map{m->
+                if(m.route!=module.route)m else {
+                    val codes=m.rows.mapNotNull{r->
+                        val hint=r.artworkIdentityHint?:return@mapNotNull null
+                        if(hint.namespace!="musicbrainz_recording" || hint.id!=r.musicBrainzId)return@mapNotNull null
+                        hint.isrcs.distinct().singleOrNull()?.let{r.musicBrainzId to it}
+                    }.toMap()
+                    val frequencies=codes.values.groupingBy{it}.eachCount()
+                    val updated=m.authorialEvidence.keys.mapNotNull{id->
+                        val native=codes[id]?.takeIf{frequencies[it]==1}?.let{AriaPopularityMemo.native(it)}?:AriaPopularity()
+                        val metrics=native.copy(listenBrainz=listens[id]?:m.popularity[id]?.listenBrainz)
+                        if(metrics==AriaPopularity())null else id to metrics
+                    }.toMap()
+                    if(updated==m.popularity)m else m.copy(popularity=updated)
+                }
+            }
+        }
+    }
     private fun withOverlap(m:AriaPagedGenreModule):AriaPagedGenreModule{
         val owner=signedOwner?:return m
         if(tag==null || m.kind!="tracks" || !owner.isCurrent() || signedSegment==null ||
@@ -537,8 +568,10 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                 appendAriaPagedModule(null,route,kind,page)?.takeIf{it.bufferedCount>0}
             }
             fun publish(m:AriaPagedGenreModule?){
-                if(m!=null&&current()&&session===candidate)
+                if(m!=null&&current()&&session===candidate){
                     modules=modules.filterNot{it.route==m.route}+withOverlap(m)
+                    if(!global)measure(candidate,m,0)
+                }
             }
             // First show releases/artists rather than blocking them behind
             // the largest recording family. Then admit at most two typed
@@ -724,9 +757,12 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
                         val cursor=old.next?:continue
                         if(eligibleCount(g,shelves,modules,limits,visiblePrefix)>=limit)break
                         val page=withContext(Dispatchers.IO){owner.page(old.route,cursor)}?:continue
-                        if(!current()||session!==owner||modules.firstOrNull{it.route==old.route}!=old)return@launch
-                        val m=appendAriaPagedModule(old,old.route,old.kind,page)?:continue
+                        if(!current()||session!==owner)return@launch
+                        val latest=modules.firstOrNull{it.route==old.route}?:return@launch
+                        if(latest!==old && latest.copy(popularity=old.popularity)!=old)return@launch
+                        val m=appendAriaPagedModule(latest,old.route,old.kind,page)?:continue
                         modules=modules.map{if(it.route==old.route)withOverlap(m) else it}
+                        if(tag!=ARIA_GLOBAL_CATALOG_TAG)measure(owner,m,old.rows.size)
                         progressed=true
                     }
                     if(!progressed)break

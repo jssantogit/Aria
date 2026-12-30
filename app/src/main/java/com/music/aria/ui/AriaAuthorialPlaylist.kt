@@ -36,7 +36,7 @@ internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvid
     }
 }
 
-internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence)
+internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence,val popularity:AriaPopularity=AriaPopularity())
 internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade"), GLOBAL_YEAR("global_year"), GLOBAL_DECADE("global_decade"), ARTIST_PANORAMA("artist_panorama"), ARTIST_COLLABORATIONS("artist_collaborations"), ARTIST_YEAR("artist_year"), ARTIST_DECADE("artist_decade"), ARTIST_DISCOVERY("artist_discovery"),
     COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
     INSTRUMENTAL("instrumental"), ACOUSTIC("acoustic"), MOOD("mood"), ACTIVITY("context_activity")
@@ -207,15 +207,29 @@ private fun composeAdmittedPlaylist(recipe:AriaAuthorialRecipe,scope:String,labe
         }}.distinctBy{it.row.musicBrainzId}
     val counts=mutableMapOf<String,Int>()
     val chosen=mutableListOf<CanonicalCatalogSearchRow>()
-    // Stronger evidence first. A bounded second pass permits sparse styles
-    // without inventing genre membership or claiming popularity rankings.
-    for(proof in listOf(AriaAuthorialEvidence.DIRECT,AriaAuthorialEvidence.INFERRED,AriaAuthorialEvidence.CONTEXT)){
-        val groups=eligible.filter{it.evidence==proof}.sortedBy{hash(scope+"|"+it.row.musicBrainzId)}
-            .groupBy{credit(it.row)}
-        for(round in 0 until 3)for((artist,rows) in groups){
-            val item=rows.getOrNull(round)?.row?:continue
-            if(chosen.size>=limit)break
-            if((counts[artist]?:0)<3){chosen+=item;counts[artist]=(counts[artist]?:0)+1}
+    val scores=ariaPopularityScores(eligible.associate{it.row.musicBrainzId to it.popularity})
+    // Keep the original rotation only for missing observations. No evidence
+    // is never interpreted as zero plays or as an underground discovery.
+    fun add(candidate:AriaAuthorialCandidate){
+        val artist=credit(candidate.row)
+        val count=counts[artist]?:0
+        if(count<3 && chosen.size<limit){
+            chosen+=candidate.row
+            counts[artist]=count+1
+        }
+    }
+    if(scores.isNotEmpty()){
+        val observed=eligible.filter{it.row.musicBrainzId in scores}
+        observed.sortedWith(compareByDescending<AriaAuthorialCandidate>{
+            val score=scores.getValue(it.row.musicBrainzId)
+            if(recipe==AriaAuthorialRecipe.DISCOVERY) -kotlin.math.abs(score-0.55) else score
+        }.thenBy{it.evidence.ordinal}.thenBy{it.row.musicBrainzId}).forEach(::add)
+    }
+    if(chosen.size<6){
+        for(proof in AriaAuthorialEvidence.values()){
+            val groups=eligible.filter{it.evidence==proof && it.row.musicBrainzId !in scores}
+                .sortedBy{hash(scope+"|"+it.row.musicBrainzId)}.groupBy{credit(it.row)}
+            for(round in 0 until 3)for(rows in groups.values)rows.getOrNull(round)?.let(::add)
         }
     }
     if(chosen.size<6||chosen.map(::credit).distinct().size<2)return null
@@ -230,7 +244,7 @@ private fun composeAdmittedPlaylist(recipe:AriaAuthorialRecipe,scope:String,labe
 }
 
 internal fun ariaAuthorialCandidates(module:AriaPagedGenreModule):List<AriaAuthorialCandidate> =
-    module.rows.mapNotNull{r->module.authorialEvidence[r.musicBrainzId]?.let{AriaAuthorialCandidate(r,it)}}
+    module.rows.mapNotNull{r->module.authorialEvidence[r.musicBrainzId]?.let{AriaAuthorialCandidate(r,it,module.popularity[r.musicBrainzId]?:AriaPopularity())}}
 
 internal fun ariaGenreAuthorialPlaylists(label:String,modules:List<AriaPagedGenreModule>):List<AriaAuthorialPlaylist>{
     val tracks=modules.singleOrNull{it.kind=="tracks"}?:return emptyList()

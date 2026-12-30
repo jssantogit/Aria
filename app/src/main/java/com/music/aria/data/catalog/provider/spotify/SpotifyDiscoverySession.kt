@@ -105,7 +105,12 @@ internal class Discovery(private val source: MetadataSource, private val active:
             if (!active()) return@withPermit Outcome.Failed(Problem.SESSION)
             val errors = root["errors"] as? JsonArray
             if (!errors.isNullOrEmpty()) return@withPermit Outcome.Failed(Problem.SCHEMA)
-            Outcome.Ready(if (source is PublicMetadata) decodePublic(query,root) else decode(query,root))
+            val page=if (source is PublicMetadata) decodePublic(query,root) else decode(query,root)
+            val tracks=(listOfNotNull(page.subject)+page.groups.values.flatten())
+                .filter{it.key.kind==Kind.TRACK && it.recordingIsrc!=null && it.plays!=null}
+            if(tracks.isNotEmpty() && active())com.music.aria.data.catalog.metadata.AriaPopularityMemo.plays(
+                tracks.map{it.recordingIsrc to it.plays})
+            Outcome.Ready(page)
         } catch (e: CancellationException) { throw e }
         catch (e: Failure) { Outcome.Failed(e.problem,e.waitSeconds) }
         catch (e: IOException) { Outcome.Failed(Problem.NETWORK) }
