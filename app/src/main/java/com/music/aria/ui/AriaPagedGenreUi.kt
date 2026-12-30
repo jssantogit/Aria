@@ -215,7 +215,14 @@ internal data class AriaPagedGenreModule(
     val route:String,val kind:String,val rows:List<CanonicalCatalogSearchRow>,val next:AriaPagedCursor?,val total:Int,
     val visibleLimit:Int=ARIA_VISIBLE_PAGE_SIZE,val nativeRows:List<AriaNativeGenreItem> = emptyList(),
     val authorialEvidence:Map<String,AriaAuthorialEvidence> = emptyMap(),
+    val facets:Map<String,Set<AriaRecordingFacet>> = emptyMap(),
 ){
+    private var contextCache:Pair<String,List<AriaAuthorialPlaylist>>?=null
+    @Synchronized fun contextPlaylists(label:String):List<AriaAuthorialPlaylist>{
+        if(facets.isEmpty())return emptyList()
+        contextCache?.takeIf{it.first==label}?.let{return it.second}
+        return ariaContextPlaylists(label,this).also{contextCache=label to it}
+    }
     val bufferedCount get()=rows.size+nativeRows.size
     // Immutable page buffer: build card objects and exact lookup indexes once,
     // not on every composition, paging decision or artwork completion.
@@ -246,7 +253,11 @@ internal fun appendAriaPagedModule(existing:AriaPagedGenreModule?,route:String,k
     if(page.next==null&&merged.size!=page.total)return null
     val proofs=page.rows.zip(rows).mapNotNull{(raw,row)->ariaAuthorialEvidence(kind,raw)?.let{row.musicBrainzId to it}}.toMap()
     return AriaPagedGenreModule(route,kind,merged,page.next,page.total,existing?.visibleLimit?:ARIA_VISIBLE_PAGE_SIZE,
-        authorialEvidence=existing?.authorialEvidence.orEmpty()+proofs)
+        authorialEvidence=existing?.authorialEvidence.orEmpty()+proofs,
+        facets=existing?.facets.orEmpty()+if(kind!="tracks")emptyMap() else
+            page.rows.zip(rows).mapNotNull{(raw,row)->
+                if(row.musicBrainzId !in proofs)null else ariaRecordingFacets(raw).takeIf{it.isNotEmpty()}?.let{row.musicBrainzId to it}
+            }.toMap())
 }
 /** Editorial shelf labels do not carry the provider brand. Item titles are
  * never rewritten, and the original source role remains available for actions. */
@@ -596,9 +607,11 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         if(signedSegment!=null && ariaGenreTrackSegment(tracks.route)!=signedSegment)return emptyList()
         // Panorama and Discovery share exclusions. Never mix independently
         // computed versions of that pair. Period-only pages can coexist.
+        val label=canonicalMusicBrainzGenreLabel(tag)?:tag
+        val contexts=tracks.contextPlaylists(label)
         if(signedDescriptors.any{it.recipe==AriaAuthorialRecipe.PANORAMA.id ||
-                it.recipe==AriaAuthorialRecipe.DISCOVERY.id})return emptyList()
-        return ariaGenreAuthorialPlaylists(canonicalMusicBrainzGenreLabel(tag)?:tag,modules)
+                it.recipe==AriaAuthorialRecipe.DISCOVERY.id})return contexts
+        return ariaGenreAuthorialPlaylists(label,modules)+contexts
     }
     fun openAuthorial(card:ShelfItem,visibleTag:String):AriaAuthorialPlaylistHandle?{
         if(tag!=visibleTag||!current())return null
@@ -611,7 +624,8 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         }
         val chosen=authorialPlaylists().singleOrNull{it.card==card}?:return null
         return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner&&signedOwner?.isCurrent()!=false&&
-            signedDescriptors.none{it.recipe==AriaAuthorialRecipe.PANORAMA.id||it.recipe==AriaAuthorialRecipe.DISCOVERY.id}}
+            (chosen.recipe !in setOf(AriaAuthorialRecipe.PANORAMA,AriaAuthorialRecipe.DISCOVERY) ||
+                signedDescriptors.none{it.recipe==AriaAuthorialRecipe.PANORAMA.id||it.recipe==AriaAuthorialRecipe.DISCOVERY.id})}
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()+ownShelves()

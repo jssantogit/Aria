@@ -37,7 +37,49 @@ internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvid
 }
 
 internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence)
-internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade"), GLOBAL_YEAR("global_year"), GLOBAL_DECADE("global_decade"), ARTIST_PANORAMA("artist_panorama"), ARTIST_COLLABORATIONS("artist_collaborations"), ARTIST_YEAR("artist_year"), ARTIST_DECADE("artist_decade"), ARTIST_DISCOVERY("artist_discovery") }
+internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade"), GLOBAL_YEAR("global_year"), GLOBAL_DECADE("global_decade"), ARTIST_PANORAMA("artist_panorama"), ARTIST_COLLABORATIONS("artist_collaborations"), ARTIST_YEAR("artist_year"), ARTIST_DECADE("artist_decade"), ARTIST_DISCOVERY("artist_discovery"),
+    COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
+    INSTRUMENTAL("instrumental"), ACOUSTIC("acoustic"), MOOD("mood"), ACTIVITY("context_activity")
+}
+internal data class AriaRecordingFacet(val recipe:AriaAuthorialRecipe,val value:String)
+
+/** Keep evidence attached to one signed recording. Never infer a tag from
+ * the title, release territory, tempo or another member of the playlist. */
+internal fun ariaRecordingFacets(raw:JsonObject):Set<AriaRecordingFacet>{
+    fun proven(key:String)=(raw[key] as? JsonPrimitive)?.let{!it.isString && it.booleanOrNull==true}==true
+    fun label(element:JsonElement?)=(element as? JsonPrimitive)?.takeIf{it.isString}?.content
+        ?.trim()?.takeIf{it.length in 1..64 && it.none(Char::isISOControl)}
+    if(raw.containsKey("is_video") && (raw["is_video"] as? JsonPrimitive)?.booleanOrNull!=false)return emptySet()
+    return buildSet {
+        fun tags(field:String,flag:String,recipe:AriaAuthorialRecipe){
+            if(!proven(flag))return
+            val items=raw[field] as? JsonArray?:return
+            if(items.size>64)return
+            for(item in items){
+                val text=label(item)?:continue
+                if(recipe==AriaAuthorialRecipe.COUNTRY && text !in isoArtistCountries)continue
+                add(AriaRecordingFacet(recipe,text))
+            }
+        }
+        tags("artist_countries","country_proven",AriaAuthorialRecipe.COUNTRY)
+        tags("scenes","scenes_proven",AriaAuthorialRecipe.SCENE)
+        tags("moods","moods_proven",AriaAuthorialRecipe.MOOD)
+        tags("activities","activities_proven",AriaAuthorialRecipe.ACTIVITY)
+        if(proven("recording_form_proven")){
+            val forms=raw["recording_forms"] as? JsonArray
+            if(forms?.contains(JsonPrimitive("instrumental"))==true)add(AriaRecordingFacet(AriaAuthorialRecipe.INSTRUMENTAL,"Instrumental"))
+            if(forms?.contains(JsonPrimitive("acoustic"))==true)add(AriaRecordingFacet(AriaAuthorialRecipe.ACOUSTIC,"Acústico"))
+        }
+        val genres=raw["genres"] as? JsonObject
+        if(genres!=null && genres.size<=64)for((name,proof) in genres){
+            val genre=label(JsonPrimitive(name))?:continue
+            if(label(proof) in setOf("direct","predominant","inferred"))
+                add(AriaRecordingFacet(AriaAuthorialRecipe.CROSSOVER,genre))
+        }
+    }
+}
+private val isoArtistCountries by lazy { Locale.getISOCountries().toSet() }
+
 internal data class AriaAuthorialPlaylist(
     val id:String,val recipe:AriaAuthorialRecipe,val scope:String,
     val revision:String,val title:String,val members:List<CanonicalCatalogSearchRow>,
@@ -151,12 +193,17 @@ internal fun composeAriaAuthorialPlaylist(
     exclude:Set<String> = emptySet(),limit:Int=40,
 ):AriaAuthorialPlaylist? {
     if(scope.isBlank()||label.isBlank()||limit !in 6..100||recipe !in setOf(AriaAuthorialRecipe.PANORAMA,AriaAuthorialRecipe.DISCOVERY))return null
+    return composeAdmittedPlaylist(recipe,scope,label,candidates,exclude,limit,false)
+}
+
+private fun composeAdmittedPlaylist(recipe:AriaAuthorialRecipe,scope:String,label:String,
+    candidates:List<AriaAuthorialCandidate>,exclude:Set<String>,limit:Int,contextual:Boolean):AriaAuthorialPlaylist?{
     val eligible=candidates.filter{it.row.kind==CanonicalSearchKind.RECORDING&&
         it.row.musicBrainzId !in exclude&&credit(it.row).isNotBlank()&&
         when(recipe){
             AriaAuthorialRecipe.PANORAMA->it.evidence!=AriaAuthorialEvidence.CONTEXT
             AriaAuthorialRecipe.DISCOVERY->it.evidence==AriaAuthorialEvidence.CONTEXT
-            else->false
+            else->contextual && it.evidence!=AriaAuthorialEvidence.CONTEXT
         }}.distinctBy{it.row.musicBrainzId}
     val counts=mutableMapOf<String,Int>()
     val chosen=mutableListOf<CanonicalCatalogSearchRow>()
@@ -177,7 +224,7 @@ internal fun composeAriaAuthorialPlaylist(
     val title=when(recipe){
         AriaAuthorialRecipe.PANORAMA->"Panorama: $label"
         AriaAuthorialRecipe.DISCOVERY->"Descobertas: $label"
-        else->return null
+        else->if(contextual)label else return null
     }
     return AriaAuthorialPlaylist(id,recipe,scope,hash("aria-recipe-v1|"+ordered.joinToString("|"){it.musicBrainzId}),title,ordered)
 }
@@ -265,4 +312,36 @@ internal class AriaPlaylistStation private constructor(
             return AriaPlaylistStation(handle,allowed,candidates,years,seed).takeIf{it.current()}
         }
     }
+}
+
+/** A genre route supplies the first predicate. Each extra constraint must
+ * hold on the same recording ID, including the second genre in a crossover. */
+internal fun ariaContextPlaylists(label:String,tracks:AriaPagedGenreModule):List<AriaAuthorialPlaylist>{
+    if(tracks.kind!="tracks" || ariaGenreTrackSegment(tracks.route)==null ||
+        tracks.facets.isEmpty() || label.isBlank())return emptyList()
+    val groups=linkedMapOf<AriaRecordingFacet,MutableList<AriaAuthorialCandidate>>()
+    for(candidate in ariaAuthorialCandidates(tracks)){
+        if(candidate.evidence==AriaAuthorialEvidence.CONTEXT)continue
+        for(facet in tracks.facets[candidate.row.musicBrainzId].orEmpty()){
+            if(facet.recipe==AriaAuthorialRecipe.CROSSOVER && facet.value.equals(label.trim(),true))continue
+            groups.getOrPut(facet){mutableListOf()}.add(candidate)
+        }
+    }
+    return groups.entries.asSequence().filter{it.value.size>=6}
+        .sortedWith(compareByDescending<Map.Entry<AriaRecordingFacet,MutableList<AriaAuthorialCandidate>>>{it.value.size}
+            .thenBy{it.key.recipe.id}.thenBy{it.key.value})
+        .mapNotNull{(facet,items)->
+            val value=facet.value
+            val title=when(facet.recipe){
+                AriaAuthorialRecipe.COUNTRY->"Artistas de "+Locale("",value).getDisplayCountry(Locale("pt","BR"))
+                AriaAuthorialRecipe.SCENE->"Cena · $value"
+                AriaAuthorialRecipe.CROSSOVER->"$label × $value"
+                AriaAuthorialRecipe.MOOD->"Clima · $value"
+                AriaAuthorialRecipe.ACTIVITY->"Atividade · $value"
+                AriaAuthorialRecipe.ACOUSTIC,AriaAuthorialRecipe.INSTRUMENTAL->value
+                else->return@mapNotNull null
+            }
+            composeAdmittedPlaylist(facet.recipe,tracks.route+":"+facet.recipe.id+":"+value,
+                if(facet.recipe==AriaAuthorialRecipe.CROSSOVER)title else "$label · $title",items,emptySet(),40,true)
+        }.take(12).toList()
 }

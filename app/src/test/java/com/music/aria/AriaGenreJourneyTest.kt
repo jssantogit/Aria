@@ -18,7 +18,7 @@ class AriaGenreJourneyTest {
         val pins=input.getValue("pins").jsonObject
         val pages=input.getValue("pages").jsonObject
         val report=File(path+".tsv")
-        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\n")
+        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\n")
         fun source(family:String)=object:AriaStaticPageAccess{
             override val binding=generation+":"+pins.getValue(family).jsonPrimitive.content
             override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?{
@@ -57,6 +57,16 @@ class AriaGenreJourneyTest {
             }
             val playlists=checkNotNull(catalog.playlists(segment)){label+" playlists"}
             val stations=checkNotNull(catalog.stations(segment)){label+" stations"}
+            val tracks=modules.singleOrNull{it.kind=="tracks"}
+            val contexts=tracks?.contextPlaylists(label).orEmpty()
+            for(group in contexts){
+                val handle=AriaAuthorialPlaylistHandle(group){catalog.isCurrent()}
+                val selected=checkNotNull(handle.playback(null,false))
+                assertTrue(selected.rows.all{row->tracks?.facets?.get(row.musicBrainzId).orEmpty().any{
+                    group.scope==base+"tracks:"+it.recipe.id+":"+it.value
+                }})
+                assertNotNull(AriaPlaylistStation.open(handle){allowed}?.next())
+            }
             val local=ariaGenreAuthorialPlaylists(label,modules)
             assertTrue(local.all{it.scope==base+"tracks"})
             val own=mutableListOf<HomeShelf>()
@@ -155,7 +165,7 @@ class AriaGenreJourneyTest {
             assertNull(catalog.stations(segment))
             report.appendText(listOf(label,modules.firstOrNull{it.kind=="tracks"}?.rows?.size?:0,
                 playlists.total,local.size,count,candidates,
-                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size).joinToString("\t")+"\n")
+                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size,tracks?.facets?.size?:0,contexts.size).joinToString("\t")+"\n")
             if(count==0 || candidates==0)incomplete.add(label)
         }
         assertTrue("Incomplete genres: $incomplete",incomplete.isEmpty())

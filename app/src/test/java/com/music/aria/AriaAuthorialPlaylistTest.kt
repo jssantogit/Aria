@@ -114,4 +114,40 @@ class AriaAuthorialPlaylistTest {
         assertNull(queue.next())
         assertFalse(handle.canSeedGenreStation(seed))
     }
+
+    @Test fun contextualRecipesRequireEvidenceOnEachExactRecording(){
+        fun tagged(n:Int,proven:Boolean=true)=buildJsonObject{
+            row(n,votes=if(n==10)0 else 2).forEach{(k,v)->put(k,v)}
+            put("country_proven",proven)
+            putJsonArray("artist_countries"){add("BR");add("XW")}
+            put("recording_form_proven",proven)
+            putJsonArray("recording_forms"){add("acoustic");add("instrumental")}
+            for((field,tag) in mapOf("moods" to "Calmo","activities" to "Foco","scenes" to "Recife")){
+                put(field+"_proven",proven)
+                putJsonArray(field){add(tag)}
+            }
+            putJsonObject("genres"){
+                put("Jazz","direct")
+                put("Soul",if(proven)"predominant" else "context")
+                put("Pop","context")
+            }
+            if(n==9)put("is_video",true)
+        }
+        val tracks=module("tracks",(1..10).map{tagged(it,it!=8)})
+        val groups=tracks.contextPlaylists("Jazz")
+        assertEquals(7,groups.size)
+        assertEquals(7,groups.map{it.id}.distinct().size)
+        assertEquals(setOf("acoustic","instrumental","mood","context_activity","scene","country_artists","genre_intersection"),
+            groups.map{it.recipe.id}.toSet())
+        val expected=(1..7).map{UUID(0,it.toLong()).toString()}.toSet()
+        for(group in groups){
+            assertEquals(expected,group.members.map{it.musicBrainzId}.toSet())
+            val handle=AriaAuthorialPlaylistHandle(group){true}
+            val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
+            assertEquals(expected,checkNotNull(queue.next()).candidates.map{it.recordingId}.toSet())
+        }
+        assertTrue(groups.any{it.title=="Jazz × Soul"})
+        assertTrue(module("tracks",(1..7).map{tagged(it,false)}).contextPlaylists("Jazz").isEmpty())
+        assertTrue(module("tracks",(1..5).map{tagged(it)}).contextPlaylists("Jazz").isEmpty())
+    }
 }
