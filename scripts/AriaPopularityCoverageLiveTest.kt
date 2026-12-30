@@ -53,7 +53,28 @@ class AriaPopularityCoverageLiveTest {
             is YouTubeMusicOutcome.Partial->y.value
             else->emptyList()
         }
-        val songs=shelves.singleOrNull{it.title.trim().equals("Top songs",true)}
+        val titles=setOf("top songs","top songs - brazil","top songs brazil","top 100 songs brazil",
+            "top 100 songs - brazil","top songs: brazil","top songs – brazil","top 100 songs – brazil")
+        val songs=shelves.singleOrNull{it.title.trim().lowercase(java.util.Locale.ROOT) in titles &&
+            it.items.any{item->item.kind==YouTubeMusicKind.SONG}}
+        val chart=shelves.flatMap{it.items}.singleOrNull{it.kind==YouTubeMusicKind.PLAYLIST &&
+            it.title.trim().lowercase(java.util.Locale.ROOT) in titles.minus("top songs")}
+        if(songs==null && chart!=null){
+            val result=withTimeoutOrNull(60000){
+                (yt.playlist(chart.id,YouTubeMusicMarket("BR","en-US")) as? ProviderCallResult.Success)?.value?.outcome
+            }
+            if(result is YouTubeMusicOutcome.Complete){
+                val page=result.value
+                if(page.continuation==null && page.rawPositionCount in 2..200 &&
+                    page.title.trim().equals(chart.title.trim(),true)){
+                    for(r in page.tracks){
+                        val pos=r.sourcePosition?:continue
+                        if(r.musicVideoType=="MUSIC_VIDEO_TYPE_ATV" && r.kind==YouTubeMusicKind.SONG)
+                            add("youtube_music",r.id,r.title,r.durationMs,pos,page.rawPositionCount)
+                    }
+                }
+            }
+        }
         if(songs!=null && songs.filteredVideoCount==0)songs.items.forEachIndexed{i,r->
             if(r.kind==YouTubeMusicKind.SONG && r.musicVideoType=="MUSIC_VIDEO_TYPE_ATV")
                 add("youtube_music",r.id,r.title,r.durationMs,i+1,songs.items.size)
@@ -63,7 +84,7 @@ class AriaPopularityCoverageLiveTest {
         val sp=Discovery(SpotifyAnonymousCatalogHttp({active()}),active)
         var attempts=0
         var failures=0
-        for(id in input.getValue("spotify").jsonArray.map{it.jsonPrimitive.content}.take(60)){
+        for(id in input.getValue("spotify").jsonArray.map{it.jsonPrimitive.content}.take(1000)){
             if(failures>=3)break
             attempts++
             val outcome=withTimeoutOrNull(15000){sp.load(Query(Operation.TRACK,id))}
@@ -74,6 +95,7 @@ class AriaPopularityCoverageLiveTest {
         }
         File(dir,"native-output.json").writeText(buildJsonObject{
             put("rows",JsonArray(output));put("spotify_attempts",attempts)
+            put("yt_inventory",JsonArray(shelves.map{JsonPrimitive(it.title.take(64)+" "+it.items.groupingBy{row->row.kind.name}.eachCount().toString())}));
             put("yt_shelves",shelves.size);put("yt_song_rows",songs?.items?.size?:0)
         }.toString())
     }

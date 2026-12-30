@@ -25,7 +25,7 @@ rows={r["recording_mbid"]:r.copy() for r in baseline["rows"]}
 if not set(rows)<=pool.keys():raise ValueError("sample mismatch")
 data=read("native-output.json")
 print("NATIVE_PROBES",{k:v for k,v in data.items() if k!="rows"})
-raw=Counter();matches=Counter();measured=Counter()
+raw=Counter();matches=Counter();measured=Counter();rejected=Counter()
 def fold(x):return " ".join(x.casefold().split())
 for item in data["rows"]:
     src=item["provider"]
@@ -34,20 +34,21 @@ for item in data["rows"]:
     if not rid:continue
     matches[src]+=1
     ref=pool[rid]
-    if fold(item["title"])!=fold(ref["title"]):continue
-    if not item.get("duration") or not ref.get("duration_ms") or abs(item["duration"]-ref["duration_ms"])>2000:continue
+    if fold(item["title"])!=fold(ref["title"]):rejected["title"]+=1;continue
+    if not item.get("duration") or not ref.get("duration_ms") or abs(item["duration"]-ref["duration_ms"])>2000:rejected["duration"]+=1;continue
     if src=="spotify":
-        if type(item.get("plays"))!=int or item["plays"]<0:continue
+        if type(item.get("plays"))!=int or item["plays"]<0:rejected["missing_plays"]+=1;continue
         key,value="spotify_plays",item["plays"]
     else:
         if not 1<=item["position"]<=item["size"] or item["size"]<2:continue
         key="ams" if src=="ams" else "ytm"
-        value=dict(position=item["position"],size=item["size"],market="BR")
+        value=dict(position=item["position"],size=item["size"],market="BR",chart=src+"_top_songs_br")
     dest=rows.setdefault(rid,dict(recording_mbid=rid))
     if key in dest:raise ValueError("duplicate popularity observation")
     dest[key]=value
     measured[src]+=1
 for k in links:print("PROVIDER",k,"rows",raw[k],"id_matches",matches[k],"measured",measured[k])
+print("EXCLUSIONS",dict(rejected))
 print("COVERAGE",len(pool),len(baseline["rows"]),len(rows),"multiple",sum(len(v)>2 for v in rows.values()))
 merged=dict(baseline,rows=list(rows.values()),native_observed_at=int(time.time()))
 (root/"combined.json").write_text(json.dumps(merged,sort_keys=True))
