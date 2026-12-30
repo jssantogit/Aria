@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/src/**'
       - 'scripts/aria_genre_journey.py'
+      - 'scripts/aria_genre_bank_replay.py'
       - 'scripts/aria_engine_index.py'
       - 'shared/src/**'
       - 'sharedUi/src/**'
@@ -70,6 +71,9 @@ jobs:
           retention-days: 14
 
   genre-journey:
+    permissions:
+      contents: read
+      actions: read
     if: github.ref_name == 'feat/aria-genre-collections-20261229'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -92,15 +96,24 @@ jobs:
           MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: python3 -u scripts/aria_genre_journey.py
-      - name: Replay signed genre collections through Android
+      - name: Verify the separate unpublished genre bank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_bank_replay.py
+      - name: Replay live and unpublished collections separately through Android
         env:
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests com.music.aria.AriaGenreJourneyTest
           test -s "$ARIA_GENRE_SAMPLE.tsv"
+          test -s "$ARIA_GENRE_SAMPLE.bank.tsv"
       - name: Report counts only
         if: always()
         run: |
+          if test -f "$RUNNER_TEMP/genre-sample.json.bank.tsv"; then
+            cat "$RUNNER_TEMP/genre-sample.json.bank.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           if test -f "$RUNNER_TEMP/genre-sample.json.tsv"; then
             cat "$RUNNER_TEMP/genre-sample.json.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

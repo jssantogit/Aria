@@ -10,16 +10,10 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class AriaGenreJourneyTest {
-    @Test fun replayVerifiedRoutes() {
-        val path=System.getenv("ARIA_GENRE_SAMPLE")
-        assumeTrue(!path.isNullOrBlank())
-        val input=Json.parseToJsonElement(File(checkNotNull(path)).readText()).jsonObject
-        val generation=input.getValue("generation").jsonPrimitive.content
-        val pins=input.getValue("pins").jsonObject
-        val pages=input.getValue("pages").jsonObject
-        val report=File(path+".tsv")
-        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\tcrossover_rotated\n")
-        fun source(family:String)=object:AriaStaticPageAccess{
+    private fun pageSource(input:JsonObject,family:String)=object:AriaStaticPageAccess{
+            private val generation=input.getValue("generation").jsonPrimitive.content
+            private val pins=input.getValue("pins").jsonObject
+            private val pages=input.getValue("pages").jsonObject
             override val binding=generation+":"+pins.getValue(family).jsonPrimitive.content
             override fun pageAt(route:String,page:Int):AriaPagedCatalogPage?{
                 val raw=pages[route]?.jsonArray?.getOrNull(page)?.jsonObject?:return null
@@ -32,6 +26,74 @@ class AriaGenreJourneyTest {
                 return pageAt(route,cursor?.page?:0)
             }
         }
+
+    @Test fun replayUnpublishedBankSeparately(){
+        val path=System.getenv("ARIA_GENRE_SAMPLE")
+        assumeTrue(!path.isNullOrBlank())
+        val input=Json.parseToJsonElement(File(path+".bank").readText()).jsonObject
+        assertEquals("unsigned_bank_replay_only",input.getValue("scope").jsonPrimitive.content)
+        val report=File(path+".bank.tsv")
+        report.writeText("unpublished_genre\tplaylists\trotated\tyears\tdecades\tstation_descriptors\n")
+        val recipes=mutableSetOf<String>()
+        var paged=false
+        for((label,value) in input.getValue("cases").jsonObject){
+            val segment=value.jsonPrimitive.content
+            var allowed=true
+            val catalog=AriaSignedAuthorialCatalog(input.getValue("generation").jsonPrimitive.content,
+                input.getValue("revision").jsonPrimitive.content,pageSource(input,"genre"),
+                pageSource(input,"catalog"),pageSource(input,"entities")){allowed}
+            val station=checkNotNull(catalog.stations(segment)){label}.rows.single()
+            assertNull(station.localLabel)
+            val playlists=mutableListOf<AriaSignedPlaylistDescriptor>()
+            var page=checkNotNull(catalog.playlists(segment)){label}
+            val total=page.total
+            while(true){
+                assertEquals(total,page.total)
+                assertTrue(page.rows.isNotEmpty())
+                playlists.addAll(page.rows)
+                assertTrue(playlists.size<=total)
+                val next=page.next?:break
+                paged=true
+                page=checkNotNull(catalog.playlists(segment,next))
+            }
+            assertEquals(total,playlists.map{it.id}.distinct().size)
+            var count=0
+            val queues=playlists.map{d->
+                recipes.add(d.recipe)
+                val handle=checkNotNull(AriaSignedPlaylistPresentation(catalog,d).handle{allowed})
+                val selection=checkNotNull(handle.playback(null,false)){d.scope+" "+d.recipe}
+                val queue=checkNotNull(AriaPlaylistStation.open(handle){allowed}){d.scope}
+                val ids=mutableSetOf<String>()
+                do {
+                    val window=checkNotNull(queue.next())
+                    assertTrue(window.candidates.size in 1..20)
+                    window.candidates.forEach{check(queue.contains(it) && ids.add(it.recordingId))}
+                }while(window.hasMore)
+                assertEquals(d.memberCount,ids.size)
+                assertEquals(selection.rows.map{it.musicBrainzId}.toSet(),ids)
+                count+=ids.size
+                queue
+            }
+            allowed=false
+            queues.forEach{assertFalse(it.current())}
+            assertNull(catalog.playlists(segment))
+            assertNull(catalog.stationQueue(station))
+            report.appendText(listOf(label,total,count,playlists.count{it.recipe=="genre_year"},
+                playlists.count{it.recipe=="genre_decade"},1).joinToString("\t")+"\n")
+        }
+        assertTrue(paged)
+        assertTrue(recipes.containsAll(listOf("genre_panorama","genre_discovery","genre_year","genre_decade")))
+    }
+
+    @Test fun replayVerifiedRoutes() {
+        val path=System.getenv("ARIA_GENRE_SAMPLE")
+        assumeTrue(!path.isNullOrBlank())
+        val input=Json.parseToJsonElement(File(checkNotNull(path)).readText()).jsonObject
+        val generation=input.getValue("generation").jsonPrimitive.content
+        val pins=input.getValue("pins").jsonObject
+        val report=File(path+".tsv")
+        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\tcrossover_rotated\n")
+        fun source(family:String)=pageSource(input,family)
         val incomplete=mutableListOf<String>()
         val overlap=AriaGenreOverlap()
         var opened=0

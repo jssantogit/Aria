@@ -7,11 +7,17 @@ bank = signed_families(Path(os.environ["RUNNER_TEMP"]), ("genre", "entities","ca
 genre = bank["genre"][1]
 routes = genre["provenance"]["genre_routes"]
 pages, cases = {}, {}
+print("LIVE_AUTHORIAL_DIRECTORY", {k:"authorial_directory" in v[1] for k,v in bank.items()}, flush=True)
 
 def sample(family, route, limit):
     if route in pages:
         return pages[route][0]
     _, root, reader = bank[family]
+    # Match Android's split directory routing on composed signed roots.
+    if ("authorial_directory" in root and
+        (route.endswith(("/aria_editorial_playlists","/aria_station_recipes"))
+         or route.startswith("entity/aria_editorial_playlist/"))):
+        root = dict(root, directory=root["authorial_directory"])
     cursor = None
     records = []
     for _ in range(limit):
