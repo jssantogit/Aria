@@ -13,7 +13,12 @@ on:
       - 'scripts/AriaEditionTest.kt'
       - 'scripts/AriaLocaleTest.kt'
       - '.github/workflows/aria-reverse-audit.yml'
+  schedule:
+    - cron: '17 6 * * *'
   workflow_dispatch:
+concurrency:
+  group: aria-chart-history-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
   actions: read
@@ -36,9 +41,13 @@ jobs:
           PYTHONPATH: index-ref/scripts:scripts
         run: |
           set -eu
-          for suite in recording_identity chart_pipeline chart_enrichment period_crosswalk reverse_audit index_catalog_matching index_catalog_reconciliation; do
+          for suite in chart_ledger recording_identity chart_pipeline chart_enrichment period_crosswalk reverse_audit index_catalog_matching index_catalog_reconciliation; do
             python3 "scripts/test_aria_$suite.py"
           done
+      - name: Recover private catalog or replay prior verified evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/aria_chart_checkpoint.py restore
       - name: Resolve trusted link inventory and verify archive and database
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: index-ref/scripts:scripts
         run: python3 -u scripts/aria_reverse_audit.py
+      - name: Validate cross-provider evidence and build private catalog overlay
+        run: python3 -u scripts/aria_chart_checkpoint.py apply
       - uses: actions/upload-artifact@v4
         with:
           name: aria-reverse-report
@@ -74,4 +85,10 @@ jobs:
             ${{ runner.temp }}/local-search.json
             ${{ runner.temp }}/enrichment.json
           retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-catalog-state
+          path: ${{ runner.temp }}/catalog-checkpoint/
+          retention-days: 90
           if-no-files-found: error
