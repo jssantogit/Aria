@@ -1,8 +1,8 @@
-name: Aria complete catalog reverse chart audit
+name: Aria chart reconciliation against full catalog
 on:
   push:
     branches: [feat/aria-genre-collections-20261229]
-    paths: ['scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
+    paths: ['scripts/aria_chart_enrichment.py','scripts/test_aria_chart_enrichment.py','scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
 permissions:
   contents: read
   actions: read
@@ -23,7 +23,39 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - name: Test conflicts before full download
-        run: python3 -u scripts/test_aria_reverse_audit.py
+        run: |
+          python3 -u scripts/test_aria_reverse_audit.py
+          python3 -u scripts/test_aria_chart_enrichment.py
+      - name: Validate provider search provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEARCH_RUN: '52875262798'
+          SEARCH_COMMIT: '619a49dead411a595d83df04c4d1ccc812d4a006'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$SEARCH_RUN"
+          for attempt in {1..65}; do
+            gh api "$api" > search-run.json
+            jq -e --arg sha "$SEARCH_COMMIT" '.head_sha==$sha and .path==".github/workflows/aria-chart-gap.yml" and .run_attempt==1' search-run.json >/dev/null
+            if jq -e '.status=="completed"' search-run.json >/dev/null; then break; fi
+            sleep 30
+          done
+          jq -e '.conclusion=="success"' search-run.json
+          gh api "$api/artifacts" > search-artifacts.json
+          jq -e '[.artifacts[] | select(.name=="aria-chart-gap-search" and .expired==false)] | length==1' search-artifacts.json
+          artifact=$(jq -r '.artifacts[] | select(.name=="aria-chart-gap-search") | .id' search-artifacts.json)
+          digest=$(jq -r '.artifacts[] | select(.name=="aria-chart-gap-search") | .digest' search-artifacts.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > search.zip
+          echo "${digest#sha256:}  search.zip" | sha256sum -c -
+          unzip -p search.zip gap-search.json > gap-search.json
+          python3 - <<'PY'
+          import json,collections
+          rows=json.load(open("gap-search.json"))
+          for p in ("spotify","youtube_music"):
+              print("SEARCH",p,collections.Counter(r["state"] for r in rows if r["provider"]==p))
+          if not any(r["hits"] for r in rows):raise ValueError("No usable search data")
+          PY
       - name: Verify independent inputs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,6 +77,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: aria-reverse-report
-          path: ${{ runner.temp }}/reverse-report.json
+          path: |
+            ${{ runner.temp }}/reverse-report.json
+            ${{ runner.temp }}/enrichment.json
           retention-days: 14
           if-no-files-found: error
