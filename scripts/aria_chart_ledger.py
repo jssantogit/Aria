@@ -106,6 +106,7 @@ def apply(state, report, baseline, batch, observed):
     for row in report["rows"]:
         x = row["metadata"]
         code = x["isrc"]
+        refreshed.add(code)
         if row["status"] not in ACCEPT:
             if row["status"] == "review":
                 problems[code].add("identity_review")
