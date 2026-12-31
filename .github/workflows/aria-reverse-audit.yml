@@ -1,0 +1,50 @@
+name: Aria complete catalog reverse chart audit
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths: ['scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reverse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONPATH: index-ref/scripts:scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Test conflicts before full download
+        run: python3 -u scripts/test_aria_reverse_audit.py
+      - name: Verify independent inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18278604508/zip" > charts.zip
+          echo "42a865e9c8384afa5553d84d3aa6ea92df9a2837dc48d800dc7833f029612dbc  charts.zip" | sha256sum -c -
+          unzip -p charts.zip charts.json > charts.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18088048767/zip" > links.zip
+          echo "c4c1d1700fa30df1909d03d3b79fbe2772643d118e23018a56de9e40c28a5924  links.zip" | sha256sum -c -
+          unzip -p links.zip reference-links-candidate.sqlite > reference-links-candidate.sqlite
+          rm links.zip
+          df -h .
+      - name: Restore verified recording database and compare all four markets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/aria_reverse_audit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reverse-report
+          path: ${{ runner.temp }}/reverse-report.json
+          retention-days: 14
+          if-no-files-found: error
