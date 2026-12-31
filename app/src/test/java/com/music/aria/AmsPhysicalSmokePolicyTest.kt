@@ -30,6 +30,7 @@ class AmsPhysicalSmokePolicyTest {
         val registered = inventory.filter { it.key == key }
         val caps = setOf(ProviderCapability.CATALOG_SEARCH,
             ProviderCapability.EDITORIAL_DISCOGRAPHY,ProviderCapability.CHART_MOST_PLAYED,
+            ProviderCapability.ARTIST_ARTWORK, ProviderCapability.RELEASE_ARTWORK,
             ProviderCapability.AUDIO_PLAYBACK)
         assertEquals(caps,registered.map { it.capability }.toSet())
         assertTrue(registered.all { it.readiness == expected })

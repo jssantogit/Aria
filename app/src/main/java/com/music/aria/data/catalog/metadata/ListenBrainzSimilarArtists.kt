@@ -23,6 +23,7 @@ import java.util.Locale
 
 internal data class ListenBrainzSimilarArtist(val mbid: String, val name: String)
 
+internal const val LISTENBRAINZ_SIMILAR_BATCH=50
 private val SIMILAR_ARTIST_MBID =
     Regex("""^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$""")
 
@@ -41,7 +42,7 @@ internal fun parseListenBrainzSimilarArtists(
     val rows = LinkedHashMap<String, ListenBrainzSimilarArtist>()
     var visited = 0
     fun walk(node: JsonElement, depth: Int) {
-        if (depth > 6 || visited++ > 500 || rows.size >= 12) return
+        if (depth > 6 || visited++ > 1500 || rows.size >= LISTENBRAINZ_SIMILAR_BATCH) return
         when (node) {
             is JsonArray -> node.take(100).forEach { walk(it, depth + 1) }
             is JsonObject -> {
@@ -104,14 +105,14 @@ internal fun parseListenBrainzLabsSimilarArtists(
             score <= 0.0
         ) return@mapNotNull null
         ListenBrainzSimilarArtist(id, name)
-    }.distinctBy { it.mbid }.take(12).toList()
+    }.distinctBy { it.mbid }.take(LISTENBRAINZ_SIMILAR_BATCH).toList()
 }
 
 /** Required LB Radio artist parameters. Include the complete popularity
  * window: missing pop_begin/pop_end returns HTTP 400 on current servers. */
 internal fun listenBrainzArtistRadioParameters(): Map<String, String> = mapOf(
     "mode" to "easy",
-    "max_similar_artists" to "12",
+    "max_similar_artists" to LISTENBRAINZ_SIMILAR_BATCH.toString(),
     "max_recordings_per_artist" to "1",
     "pop_begin" to "0",
     "pop_end" to "100",

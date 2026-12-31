@@ -626,4 +626,87 @@ class CanonicalEditorialFeedProjectionTest {
                 .items.single().browseId)
     }
 
+    @Test fun independentlyAdmittedHomeStationComplementsMusicBrainzWithoutStealingPrimaryPaging() {
+        val ams=BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val station=ShelfItem("Station","",null,null,"apple_music_web:br:station:ra.123",
+            appleStoreUrl="https://music.apple.com/br/station/station/ra.123")
+        val shelf=HomeShelf("Estações",listOf(station),catalogRole=CatalogShelfRole.HOME_STATIONS)
+        val release=HomeShelf("Lançamentos",listOf(ShelfItem("Album","Artist",null,null,"catalog:RELEASE_GROUP:a")),catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val foreign=HomeShelf("Wrong",listOf(station.copy(appleStoreUrl="https://example.org/")),catalogRole=CatalogShelfRole.HOME_DJ_MIXES)
+        val overlap=release.copy(items=listOf(ShelfItem("Other","Artist",null,null,"apple_music_web:br:album:42",
+            appleStoreUrl="https://music.apple.com/br/album/other/42")))
+        val fresh=UiState.Success(listOf(shelf,foreign,overlap))
+        fun select(order:List<com.music.aria.data.providers.ProviderKey>, loading:Boolean=false) =
+            projectCanonicalHomeEditorial(listOf(release),UiState.Loading,order,loading,
+                "Lançamentos","Descobrir","2026-12-27",amsEditorial=fresh)
+        val choice=select(listOf(mb,ams))
+        assertEquals(mb,choice.admittedProvider)
+        assertEquals(ams,choice.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertEquals(mb,choice.homeRoleOwner(CatalogShelfRole.HOME_RELEASES))
+        assertEquals(listOf(shelf),choice.homeComplements.map{it.shelf})
+        val shown=projectCanonicalHomeDisplay(emptyList(),choice,null)
+        assertTrue(shown.any{it==shelf})
+        assertTrue(shown.none{it==foreign||it==overlap})
+        val revoked=select(listOf(mb))
+        assertTrue(revoked.homeComplements.isEmpty())
+        assertEquals(null,revoked.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        val pending=projectCanonicalHomeEditorial(emptyList(),UiState.Loading,listOf(mb,ams),true,
+            "Lançamentos","Descobrir","2026-12-27",amsEditorial=fresh)
+        assertTrue(pending.state is UiState.Loading)
+        assertEquals(null,pending.admittedProvider)
+        assertEquals(ams,pending.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertTrue(projectCanonicalHomeDisplay(emptyList(),pending,null).contains(shelf))
+    }
+    @Test fun homeRoleIsOwnedByAriaAndDifferentAuthorizedAdaptersCanContribute() {
+        val ams=BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val ytm=BuiltInProviderKeys.YOUTUBE_MUSIC
+        val stationA=HomeShelf("First provider's stations",listOf(
+            ShelfItem("Native A","",null,null,"source-a:station:1")),catalogRole=CatalogShelfRole.HOME_STATIONS)
+        val stationB=HomeShelf("Second provider's stations",listOf(
+            ShelfItem("Native B","",null,null,"source-b:station:1")),catalogRole=CatalogShelfRole.HOME_STATIONS)
+        val essentials=HomeShelf("Second provider's albums",listOf(
+            ShelfItem("Native album","",null,null,"source-b:album:1")),catalogRole=CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)
+        val primary=CatalogEditorialSelection(mb,UiState.Loading)
+        val sources=listOf(
+            com.music.aria.ui.HomeEditorialSource(ams,UiState.Success(listOf(stationA))) { _, item ->
+                item.browseId.orEmpty().startsWith("source-a:") },
+            com.music.aria.ui.HomeEditorialSource(ytm,UiState.Success(listOf(stationB,essentials))) { _, item ->
+                item.browseId.orEmpty().startsWith("source-b:") },
+        )
+        val composed=com.music.aria.ui.withIndependentHomeContributions(primary,listOf(mb,ams,ytm),sources)
+        assertEquals(listOf("Estações","Álbuns essenciais"),composed.homeComplements.map{it.shelf.title})
+        assertEquals(ams,composed.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertEquals(ytm,composed.homeRoleOwner(CatalogShelfRole.HOME_ESSENTIAL_ALBUMS))
+        assertEquals(stationA.items.single(),composed.homeComplements.first().shelf.items.single())
+        val revoked=com.music.aria.ui.withIndependentHomeContributions(primary,listOf(mb,ytm),sources)
+        assertEquals(ytm,revoked.homeRoleOwner(CatalogShelfRole.HOME_STATIONS))
+        assertEquals(stationB.items.single(),revoked.homeComplements.first().shelf.items.single())
+    }
+
+    @Test fun homeRevocationRejectsStalePersonalTapsAndPreservesPublicShelves() {
+        val selection = CatalogEditorialSelection(state = UiState.Success(emptyList()), provider = null)
+        val item = ShelfItem("Track", "Artist", null, null, "catalog:RECORDING:a")
+        val personal = HomeShelf("Para você", listOf(item))
+        val shared = HomeShelf("Comunidade", listOf(item))
+        fun display(enabled: Boolean, token: String, fresh: Boolean) =
+            projectCanonicalHomeDisplay(emptyList(), selection, null,
+                communityShelf = shared,
+                personalRecommendationShelf = personal.takeIf {
+                    com.music.aria.ui.homePersonalAccessAllowed(enabled, token, fresh)
+                })
+        val initial = display(false, "", false)
+        val active = display(true, "session", true)
+        assertEquals(listOf("Comunidade", "Explore gêneros"), initial.map { it.title })
+        assertTrue(personal in active)
+        fun accepts(enabled: Boolean, token: String, fresh: Boolean, visible: List<HomeShelf>) =
+            com.music.aria.ui.homePersonalTapAllowed(enabled, token, fresh, visible, personal.title, item)
+        assertTrue(accepts(true, "session", true, active))
+        for ((enabled, token, fresh) in listOf(
+            Triple(false, "session", true), Triple(true, " ", true), Triple(true, "session", false),
+        )) {
+            assertEquals(initial.map { it.title }, display(enabled, token, fresh).map { it.title })
+            assertTrue(!accepts(enabled, token, fresh, active))
+        }
+        assertTrue(!accepts(true, "session", true, initial))
+    }
 }

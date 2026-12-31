@@ -127,6 +127,11 @@ internal object CanonicalHomeEditorialDispatch {
             BuiltInProviderKeys.APPLE_MUSIC_WEB ->
                 viewModel.loadAmsHomeEditorial(force)
         }
+        // Independent typed Home roles have their own AMS module cursors.
+        // They complement even when another release provider succeeded.
+        if (BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered &&
+            ordered.firstOrNull() != BuiltInProviderKeys.APPLE_MUSIC_WEB)
+            viewModel.loadAmsHomeEditorial(force)
     }
 
     fun maybeStartApple(
@@ -173,9 +178,7 @@ internal object CanonicalHomeEditorialDispatch {
         homeShelves: List<HomeShelf>,
         releasesHeading: String,
     ) {
-        if (shouldStartAmsHomeEditorial(ordered, viewModel.canonicalWorldwideLoading.value,
-            homeShelves, releasesHeading, viewModel.appleHomeReleases.value,
-            viewModel.discogsNativeCatalog.homeEditorial.value))
+        if (BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered)
             viewModel.loadAmsHomeEditorial()
     }
 

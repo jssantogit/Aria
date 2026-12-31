@@ -1,0 +1,41 @@
+name: Aria popularity contracts and real coverage
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths: ['scripts/aria_popularity_history.py','scripts/aria_authorial_bank_projection.py','scripts/test_aria_authorial_bank_projection.py','scripts/aria_popularity_sample.py','.github/workflows/aria-popularity-contract.yml']
+permissions:
+  contents: read
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify ranking before selection and credit limits
+        env:
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/test_aria_authorial_bank_projection.py
+      - name: Read exact candidate IDs from signed genre pages
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_journey.py
+      - name: Measure public popularity by recording
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_popularity_sample.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-recording-popularity-sample
+          path: ${{ runner.temp }}/genre-sample.json.popularity.json
+          retention-days: 14
+          if-no-files-found: error

@@ -1,0 +1,19 @@
+name: Aria Index — private generation restore contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-restore.yml','scripts/aria_index_restore.py','scripts/test_aria_index_restore.py','scripts/aria_index_restore_proof_pins.json']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test private atomic restore and corruption rejection
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_restore.py' -v

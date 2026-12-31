@@ -249,7 +249,7 @@ private fun CanonicalGenreSleeve(
 ) {
     val tone = remember(item.title) { moodToneFor(item.title, null) }
     NativeExploreCategorySleeve(
-        item.title, appleProminentArtworkOrNull(item.thumbnailUrl), tone, modifier,
+        item.title, nativeShelfArtworkModel("apple_music_web:", item.thumbnailUrl), tone, modifier,
         MaterialTheme.typography.titleMedium,
     )
 }

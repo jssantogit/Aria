@@ -246,7 +246,7 @@ internal class AppleMusicWebSearchUiSession(
         if (!current() || jobs[kind]?.isActive == true) return
         if (more && before.continuation == null && (!before.failed || before.items.isNotEmpty())) return
         val cursor = if (more) before.continuation else null
-        val request = CatalogSearchRequest(kind,q,"br",cursor?.page ?: 1,24,cursor)
+        val request = CatalogSearchRequest(kind,q,"br",cursor?.page ?: 1,ARIA_VISIBLE_PAGE_SIZE,cursor)
         fun publish(section: AmsSearchSectionState) {
             _state.value = _state.value.copy(sections=_state.value.sections + (kind to section))
         }

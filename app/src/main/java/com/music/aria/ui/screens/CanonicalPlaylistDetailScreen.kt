@@ -77,7 +77,9 @@ import com.music.aria.data.catalog.CanonicalRecordingReleaseGroupLinkRow
 import com.music.aria.data.catalog.CatalogReleaseGroupEntity
 import com.music.aria.playback.CanonicalCollectionIntentPlanner
 import com.music.aria.ui.components.PAGE_GUTTER
-import com.music.aria.ui.components.NativeCompactMenuItem
+import com.music.aria.ui.components.CanonicalTrackContextMenu
+import com.music.aria.ui.components.ContextualActionId
+import com.music.aria.ui.components.trackMenuEntries
 import com.music.aria.ui.components.HeldContextMenu
 import com.music.aria.ui.components.HeldItem
 import com.music.aria.ui.components.LongPressOrigin
@@ -558,66 +560,18 @@ internal fun CanonicalPlaylistHeldTrackActions(
     onRemoveTrack: (() -> Unit)? = null,
     onRemoveAlbum: (() -> Unit)? = null,
 ) {
-        onPlay?.let { play ->
-            NativeCompactMenuItem(
-                label = "Reproduzir daqui",
-                icon = Icons.Rounded.PlayArrow,
-                onClick = {
-                    onDismiss()
-                    play()
-                },
-            )
-        }
-        onPlayNext?.let { next ->
-            NativeCompactMenuItem(
-                label = "Reproduzir a seguir",
-                icon = Icons.Rounded.SkipNext,
-                onClick = {
-                    onDismiss()
-                    next()
-                },
-            )
-        }
-        onAddToQueue?.let { queue ->
-            NativeCompactMenuItem(
-                label = "Adicionar à fila",
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                onClick = {
-                    onDismiss()
-                    queue()
-                },
-            )
-        }
-        onOpenAlbum?.let { openAlbum ->
-            NativeCompactMenuItem(
-                label = "Abrir álbum",
-                icon = Icons.Rounded.Album,
-                onClick = {
-                    onDismiss()
-                    openAlbum()
-                },
-            )
-        }
-        onRemoveTrack?.let { remove ->
-            NativeCompactMenuItem(
-                label = "Remover faixa",
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = {
-                    onDismiss()
-                    remove()
-                },
-            )
-        }
-        onRemoveAlbum?.let { remove ->
-            NativeCompactMenuItem(
-                label = "Remover álbum",
-                icon = Icons.Rounded.Album,
-                onClick = {
-                    onDismiss()
-                    remove()
-                },
-            )
-        }
+        fun dismissThen(callback: (() -> Unit)?): (() -> Unit)? =
+        callback?.let { execute -> { onDismiss(); execute() } }
+    CanonicalTrackContextMenu(
+        trackMenuEntries(
+            ContextualActionId.PLAY_FROM_HERE to dismissThen(onPlay),
+            ContextualActionId.PLAY_NEXT to dismissThen(onPlayNext),
+            ContextualActionId.ADD_TO_QUEUE to dismissThen(onAddToQueue),
+            ContextualActionId.OPEN_ALBUM to dismissThen(onOpenAlbum),
+            ContextualActionId.REMOVE_TRACK to dismissThen(onRemoveTrack),
+            ContextualActionId.REMOVE_ALBUM to dismissThen(onRemoveAlbum),
+        ),
+    )
 }
 
 /**

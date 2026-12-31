@@ -5,7 +5,6 @@ import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCursor
 import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery
 import com.music.aria.data.catalog.metadata.discogs.DiscogsGranularRead
 import com.music.aria.data.model.HomeShelf
-import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 
@@ -101,21 +100,9 @@ internal fun discogsHomeContinuationShelf(
     paging: DiscogsHomePageSnapshot,
 ): HomeShelf? {
     if (selectedProvider != BuiltInProviderKeys.DISCOGS) return null
-    val visible = original.flatMap { it.items }
-        .mapNotNull { it.browseId }.toMutableSet()
-    val cards = paging.releases.asSequence()
-        .map { item ->
-            ShelfItem(
-                title = item.title,
-                subtitle = listOfNotNull(
-                    com.music.aria.ui.screens.discogsArtistDisplayName(item.artist),
-                    item.year?.toString(),
-                ).joinToString(" · "),
-                thumbnailUrl = null, videoId = null, browseId = item.browseId,
-            )
-        }
-        .filter { it.browseId?.let(visible::add) == true }
-        .toList()
+    val cards = catalogContinuationCards(
+        original, paging.releases.asSequence().map(::discogsContinuationCard),
+    )
     return cards.takeIf { it.isNotEmpty() }?.let {
         HomeShelf("Mais do catálogo", it)
     }

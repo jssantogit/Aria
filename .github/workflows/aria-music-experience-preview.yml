@@ -1,0 +1,77 @@
+name: Aria — Experiência musical (visual Android)
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths:
+      - 'app/src/**/MusicExperience*.kt'
+      - 'app/src/**/ProviderCapabilitySession.kt'
+      - 'app/src/**/ProviderRuntime.kt'
+      - '.github/workflows/aria-music-experience-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aria-framework
+          key: aria-preview-android-14-10818077-16-13921718-i7-v1
+      - name: Verify Robolectric runtime and resource frameworks before tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aria-framework"
+          cd "$RUNNER_TEMP/aria-framework"
+          verify_jar() {
+            test -s "$1" && test -s "$1.sha512" || return 1
+            local hash
+            hash=$(awk 'NR==1{print $1}' "$1.sha512")
+            [[ $hash =~ ^[0-9a-fA-F]{128}$ ]] || return 1
+            printf '%s  %s\n' "$hash" "$1" | sha512sum --check --strict
+          }
+          for version in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+            file="android-all-instrumented-$version.jar"
+            if verify_jar "$file"; then continue; fi
+            for host in maven-central.storage-download.googleapis.com repo.maven.apache.org repo1.maven.org; do
+              url="https://$host/maven2/org/robolectric/android-all-instrumented/$version/$file"
+              opts=(--fail --silent --show-error --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 45)
+              curl "${opts[@]}" "$url.sha512" -o "$file.sha512" || continue
+              curl "${opts[@]}" "$url" -o "$file" || continue
+              if verify_jar "$file"; then break; fi
+            done
+            verify_jar "$file" || exit 1
+          done
+      - name: Render Compose screens and exercise shortcuts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest
+          test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
+      - name: Identify native runtime dependencies on failure
+        if: failure()
+        run: |
+          find "$HOME/.gradle/caches" -name 'nativeruntime-dist-compat-*.jar' -print | while read -r jar; do
+            entry=$(unzip -Z1 "$jar" | grep -m1 'linux/x86_64/.*so$' || true)
+            if test -n "$entry"; then
+              unzip -p "$jar" "$entry" > "$RUNNER_TEMP/robo.so"
+              ldd "$RUNNER_TEMP/robo.so" || true
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-music-experience-preview
+          path: app/build/music-preview/*.png
+          if-no-files-found: error
+          retention-days: 14

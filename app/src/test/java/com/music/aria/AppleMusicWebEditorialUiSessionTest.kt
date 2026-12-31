@@ -28,6 +28,29 @@ class AppleMusicWebEditorialUiSessionTest {
         ShelfItem(title="Album",subtitle="Artist",thumbnailUrl=null,videoId=null,browseId=album.scopedId)
     ))
 
+    @Test fun genreArtworkCacheIsIndependentOfLandingAndRevokedWithProvider() = runBlocking {
+        val caps = setOf(editorial, ProviderCapability.CATALOG_SEARCH)
+        var current: ProviderPolicyGate? = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(ams,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(ams,true,0)) },
+        ))
+        var calls = 0
+        val cover = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val session = AppleMusicWebEditorialUiSession(this, { current },
+            { ProviderCallResult.Denied }, { _, _, _ -> ProviderCallResult.Denied },
+            readGenreArtwork = { calls++; ProviderCallResult.Success(cover) })
+        val genre = CanonicalExploreGenre("death metal","Death Metal","metal")
+        session.loadGenreArtwork(listOf(genre))
+        session.loadGenreArtwork(listOf(genre))
+        assertEquals(1,calls)
+        assertEquals(mapOf(genre.tag to cover),session.currentGenreArtwork())
+        assertTrue(session.state.value.genres.isEmpty())
+        current = null
+        assertTrue(session.currentGenreArtwork().isEmpty())
+        session.purgeRevoked()
+        assertTrue(session.state.value.genreArtwork.isEmpty())
+    }
+
     @Test fun explicitlyVideoOnlyPlaylistsDoNotLeakAcrossEditorialShelves() {
         val video = ShelfItem(title="BTS: vídeos essenciais",subtitle="",thumbnailUrl=null,
             videoId=null,browseId="apple_music_web:br:playlist:pl.123456")
@@ -188,7 +211,7 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
         assertEquals(listOf(extra),session.state.value.paging[null]!!.additional)
         assertTrue(session.containsCard(null,extra))
-        assertEquals("Mais do catálogo",amsEditorialContinuationShelf(listOf(shelf),session.state.value.paging[null],false)?.title)
+        assertNull(amsEditorialContinuationShelf(listOf(shelf),session.state.value.paging[null],false))
         session.loadNext(null); yield()
         assertFalse(session.state.value.paging[null]!!.hasMore)
         session.loadNext(null); yield()
@@ -231,6 +254,205 @@ class AppleMusicWebEditorialUiSessionTest {
         session.loadNext(null); yield()
         assertEquals(nextSparse,calls.last())
         assertFalse(session.state.value.paging[null]!!.hasMore)
+    }
+
+    @Test fun seasonalAndYearReviewRemainQualifiedPlaylistRooms(){
+        val year=java.time.LocalDate.now().year
+        val summer=room.copy(id="550",title="Sons do verão")
+        val review=room.copy(id="551",title="As músicas mais ouvidas de $year")
+        fun playlist(i:Int)=AppleMusicWebItem("pl.$i",AppleMusicWebKind.PLAYLIST,"br","Playlist $i")
+        fun project(ref:AppleMusicWebRoomRef,kind:AppleMusicWebHomeShelf)=
+            projectAppleMusicWebHomeRoom(ref,AppleMusicWebRoomPage(ref,kind.kind,(100001..100010).map(::playlist)+album,11,0,0,null),"br",kind)
+        val seasonal=project(summer,AppleMusicWebHomeShelf.SEASON_SUMMER)!!
+        val retrospective=project(review,AppleMusicWebHomeShelf.YEAR_REVIEW)!!
+        assertEquals(10,seasonal.items.size)
+        assertEquals(CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,seasonal.catalogRole)
+        assertEquals("Retrospectiva de $year",retrospective.title)
+        assertEquals(CatalogShelfRole.HOME_YEAR_REVIEW,retrospective.catalogRole)
+        assertNull(project(review.copy(title="As músicas mais ouvidas de 1900"),AppleMusicWebHomeShelf.YEAR_REVIEW))
+        assertNull(project(review.copy(title="Top 100 do dia"),AppleMusicWebHomeShelf.YEAR_REVIEW))
+        val extra=retrospective.items.first().copy(browseId="apple_music_web:br:playlist:pl.555555")
+        val result=amsHomeWithTrendingContinuation(listOf(retrospective),AmsEditorialPaging(additionalByHeading=mapOf(retrospective.title to listOf(extra))))
+        assertEquals(retrospective.items+extra,result.single().items)
+        assertFalse(amsHomeContinuationCardAdmitted(retrospective.title,retrospective.catalogRole,album.let{ShelfItem(it.title,"",null,null,it.scopedId)}))
+    }
+
+    @Test fun bufferedHomeModuleReveals20WithoutAnyProviderCursor():Unit=runBlocking {
+        val g=gate();val role=CatalogShelfRole.HOME_RELEASES
+        val first=HomeShelf("Lançamentos recentes",(1..45).map{
+            shelf.items.single().copy(browseId="apple_music_web:br:album:$it")
+        },catalogRole=role)
+        val session=AppleMusicWebEditorialUiSession(this,{g},
+            {ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first))))},
+            {_,_,_->error("genre")},readNext={error("local buffer must not use source")})
+        fun visible()=amsHomeWithTrendingContinuation(listOf(first),session.state.value.paging[null]).single().items
+        session.loadHome();yield()
+        assertEquals(first.items.take(20),visible())
+        assertEquals(setOf(role),session.state.value.paging[null]!!.homeModuleRoles)
+        session.loadHomeModuleNext(role)
+        assertEquals(first.items.take(40),visible())
+        session.loadHomeModuleNext(role)
+        assertEquals(first.items,visible())
+        assertFalse(session.state.value.paging[null]!!.hasMore)
+        assertTrue(session.state.value.paging[null]!!.homeModuleRoles.isEmpty())
+    }
+
+    @Test fun oneHomeModuleGestureFillsSparseSourcePagesAndKeeps20ItemPrefix():Unit=runBlocking {
+        val g=gate();val role=CatalogShelfRole.HOME_RELEASES
+        val first=HomeShelf("Lançamentos recentes",(1..20).map{
+            shelf.items.single().copy(browseId="apple_music_web:br:album:$it")
+        },catalogRole=role)
+        val nextCards=(21..40).map{shelf.items.single().copy(browseId="apple_music_web:br:album:$it")}
+        val request=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"first"),homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val next=request.copy(position=request.position.copy(cursor="second"))
+        val calls=mutableListOf<AmsEditorialRequest>()
+        val done=CompletableDeferred<Unit>()
+        val session=AppleMusicWebEditorialUiSession(this,{g},
+            {ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first),listOf(request))))},
+            {_,_,_->error("genre")},readNext={r->
+                calls+=r
+                val page=when(r){
+                    request->AmsEditorialPage(listOf(first),listOf(next))
+                    next->{done.complete(Unit);AmsEditorialPage(listOf(first.copy(items=nextCards)))}
+                    else->error("unexpected cursor")
+                }
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(page))
+            })
+        session.loadHome();yield()
+        session.loadHomeModuleNext(role)
+        kotlinx.coroutines.withTimeout(2000){done.await()}
+        repeat(5){yield()}
+        val paging=session.state.value.paging[null]!!
+        assertEquals(listOf(request,next),calls)
+        assertEquals(first.items+nextCards,amsHomeWithTrendingContinuation(listOf(first),paging).single().items)
+        assertFalse(paging.hasMore)
+        assertNull(amsEditorialContinuationShelf(listOf(first),paging,false))
+    }
+
+    @Test fun homeEssentialsRequiresOfficialCuratorAndOneExactAlbumRoom(){
+        val curator=AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val ref=room.copy(curatorId=curator.id,title="Álbuns essenciais")
+        val page=roomPage(ref,(10..16).map{album.copy(id=it.toString())})
+        val verified=projectAmsHomeEssentialRoom(curator,"metal",page)!!
+        assertEquals("Álbuns essenciais",verified.title)
+        assertEquals(CatalogShelfRole.HOME_ESSENTIAL_ALBUMS,verified.catalogRole)
+        assertEquals(7,verified.items.size)
+        assertEquals(1,amsHomeOptionalProjection(emptyList(),verified).size)
+        assertNull(projectAmsHomeEssentialRoom(curator,"rock",page))
+        assertNull(projectAmsHomeEssentialRoom(curator,"metal",page.copy(room=ref.copy(title="Lançamentos"))))
+        assertNull(projectAmsHomeEssentialRoom(curator.copy(id="12"),"metal",page))
+    }
+
+    @Test fun coldHomePublishesBeforeSlowRoomsAndRetainsQueuedPaging():Unit=runBlocking {
+        val g=gate()
+        val released=CompletableDeferred<Unit>()
+        val shown=CompletableDeferred<Unit>()
+        val request=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val first=shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val second=HomeShelf("Novidades da semana",listOf(shelf.items.single().copy(browseId="apple_music_web:br:album:44")),catalogRole=CatalogShelfRole.HOME_NEW_THIS_WEEK)
+        val appended=first.copy(items=listOf(shelf.items.single().copy(browseId="apple_music_web:br:album:45")))
+        var nextCalls=0
+        val nextSeen=CompletableDeferred<Unit>()
+        val session=AppleMusicWebEditorialUiSession(this,{g},{error("nonprogressive Home")},{_,_,_->error("genre")},
+            readNext={nextCalls++;assertEquals(request,it);nextSeen.complete(Unit);ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(appended))))},
+            readHomeProgressive={_,publish->
+                publish(AmsEditorialPage(listOf(first),listOf(request)))
+                shown.complete(Unit)
+                released.await()
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(first,second),listOf(request))))
+            })
+        session.loadHome();shown.await()
+        assertEquals(listOf(first),(session.state.value.home as UiState.Success).data)
+        assertTrue(session.state.value.paging[null]!!.loading)
+        session.loadHomeModuleNext(CatalogShelfRole.HOME_RELEASES)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES),session.state.value.paging[null]!!.queuedRoles)
+        released.complete(Unit)
+        kotlinx.coroutines.withTimeout(2000){nextSeen.await()}
+        repeat(5){yield()}
+        assertEquals(1,nextCalls)
+        assertEquals(listOf(first,second),(session.state.value.home as UiState.Success).data)
+        assertEquals(appended.items,session.state.value.paging[null]!!.additional)
+    }
+
+    @Test fun homeRadioUsesVerifiedStationUrlsAndMergesBothRoomsWithoutEpisodeClaim(){
+        val live=room.copy(id="321",title="Ouça rádio ao vivo agora")
+        val catalog=room.copy(id="654",title="Novos episódios de rádio")
+        fun station(i:Int)=AppleMusicWebItem("ra.$i",AppleMusicWebKind.STATION,"br","Rádio $i",
+            storeUrl="https://music.apple.com/br/station/radio/ra.$i")
+        fun project(ref:AppleMusicWebRoomRef,kind:AppleMusicWebHomeShelf,rows:List<AppleMusicWebItem>)=
+            projectAppleMusicWebHomeRoom(ref,AppleMusicWebRoomPage(ref,kind.kind,rows,rows.size,0,0,null),"br",kind)!!
+        val first=project(live,AppleMusicWebHomeShelf.RADIO_LIVE,(101..106).map(::station)+station(555).copy(storeUrl="https://example.com/not-station"))
+        assertEquals(6,first.items.size)
+        assertEquals("Estações de rádio",first.title)
+        assertEquals(CatalogShelfRole.HOME_STATIONS,first.catalogRole)
+        assertTrue(first.items.none{it.videoId!=null||it.hasAudioPreview})
+        val second=project(catalog,AppleMusicWebHomeShelf.RADIO_CATALOG,(104..110).map(::station))
+        val combined=amsHomeOptionalProjection(amsHomeOptionalProjection(emptyList(),first),second)
+        assertEquals(1,combined.size)
+        assertEquals(10,combined.single().items.size)
+        assertEquals("Estações de rádio",combined.single().title)
+        val later=station(111)
+        val page=project(catalog,AppleMusicWebHomeShelf.RADIO_CATALOG,listOf(later))
+        val display=amsHomeWithTrendingContinuation(combined,AmsEditorialPaging(additionalByHeading=mapOf(page.title to page.items)))
+        assertEquals(11,display.single().items.size)
+        assertFalse(amsHomeContinuationCardAdmitted(first.title,first.catalogRole,first.items.first().copy(appleStoreUrl=null)))
+    }
+
+    @Test fun optionalDjMixesNeedDistinctAudioAlbumEvidence(){
+        val ref=room.copy(title="DJ mixes mais recentes")
+        val kind=AppleMusicWebHomeShelf.DJ_MIXES
+        val rows=(1..7).map{album.copy(id=it.toString(),title="Mix $it")}
+        val candidate=projectAppleMusicWebHomeRoom(ref,roomPage(ref,rows),"br",kind)!!
+        assertEquals(CatalogShelfRole.HOME_DJ_MIXES,candidate.catalogRole)
+        assertEquals("DJ mixes",candidate.title)
+        assertTrue(amsHomeOptionalProjection(emptyList(),candidate.copy(items=candidate.items.take(5))).isEmpty())
+        val existing=shelf.copy(items=candidate.items.take(3))
+        assertEquals(listOf(existing),amsHomeOptionalProjection(listOf(existing),candidate))
+        assertEquals(1,amsHomeOptionalProjection(emptyList(),candidate).size)
+    }
+
+    @Test fun homePartialInitialRoomKeepsExactCursorAndNextPage()=runBlocking {
+        val g=gate()
+        val roomId="123"
+        val paths=mutableListOf<Pair<String,Map<String,String>>>()
+        val transport=AppleMusicWebTransport{_,path,args->
+            paths+=path to args
+            when {
+                path.endsWith("/groupings")->"""{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[{"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"123","type":"rooms"}]}}}]}}}]}}}]}"""
+                path.endsWith("/rooms/$roomId/contents")&&args["offset"]==null->
+                    """{"data":[{"id":"10","type":"albums","attributes":{"name":"Album","artistName":"Artist"}},{"id":"11","type":"albums"}],"next":"/v1/editorial/br/rooms/123/contents?offset=25"}"""
+                path.endsWith("/rooms/$roomId/contents")->
+                    """{"data":[{"id":"12","type":"albums","attributes":{"name":"Next Album","artistName":"Artist"}}]}"""
+                path.endsWith("/albums")->"""{"data":[]}"""
+                else->error("Unexpected path $path")
+            }
+        }
+        val native=AppleMusicWebNativeCatalogSession({g}){owner->AppleMusicWebEditorialGateway(AppleMusicWebCatalog(transport),owner)}
+        val result=native.home("br") as ProviderCallResult.Success
+        val landing=(result.value as AppleMusicWebOutcome.Partial).value
+        assertEquals(listOf("apple_music_web:br:album:10"),landing.shelves.single().items.map{it.browseId})
+        val pending=landing.pending.single() as AmsEditorialRequest.Room
+        assertEquals("/v1/editorial/br/rooms/123/contents?offset=25",pending.position.cursor)
+        val next=native.nextEditorial(pending) as ProviderCallResult.Success
+        val page=(next.value as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("apple_music_web:br:album:12"),page.shelves.single().items.map{it.browseId})
+        assertTrue(page.pending.isEmpty())
+        assertTrue(paths.any{(path,args)->path.endsWith("/rooms/123/contents")&&args["offset"]=="25"})
+    }
+
+    @Test fun homeContinuationRejectsWrongKindAndEarlierRoomDuplicates() {
+        val first=shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val duplicate=first.items.single()
+        val fresh=duplicate.copy(browseId="apple_music_web:br:album:22")
+        val wrong=duplicate.copy(browseId="apple_music_web:br:playlist:pl.123456")
+        val next=amsHomeWithTrendingContinuation(listOf(first),AmsEditorialPaging(additionalByHeading=mapOf(
+            "Novidades da semana" to listOf(duplicate,wrong,fresh),
+            "Em breve" to listOf(fresh)
+        )))
+        assertEquals(2,next.size)
+        assertEquals(listOf(fresh),next.last().items)
+        assertFalse(amsHomeContinuationCardAdmitted("Novidades da semana",CatalogShelfRole.HOME_NEW_THIS_WEEK,wrong))
     }
 
     @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
@@ -677,6 +899,37 @@ class AppleMusicWebEditorialUiSessionTest {
             paging.copy(additionalByHeading=mapOf("Lançamentos" to listOf(extra)))))
     }
 
+    @Test fun returningToPartialHomeRetriesSilentlyAndRetainsCursorWithoutRenewingAge(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                if (++calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                    AmsEditorialPage(listOf(shelf),listOf(request)),AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                else ProviderCallResult.Failed(java.io.IOException("temporary"))
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 30_000L
+        session.loadHome()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        yield()
+        assertEquals(listOf(request),session.state.value.paging[null]!!.pending)
+        assertTrue(session.state.value.paging[null]!!.failed)
+        session.loadHome(); yield()
+        assertEquals(2,calls)
+        clock += 30_000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        clock = 1000L + 15L*60L*1000L
+        session.loadHome(); yield()
+        assertEquals(4,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertNull(session.state.value.paging[null])
+    }
+
     @Test fun coldPartialLandingRetriesSoonAndCannotMasqueradeAsCompleteSnapshot(): Unit = runBlocking {
         val g = gate()
         var clock = 1000L
@@ -908,6 +1161,77 @@ class AppleMusicWebEditorialUiSessionTest {
                 storeUrl="https://music.apple.com/us/album/ambient-techno/201?i=301")),
             "br","ambient techno",
         ).isEmpty())
+    }
+
+    @Test fun sourceSupplementDoesNotDispatchLandingAndRevocationOrRouteSwitchWithdrawsCards() = runBlocking {
+        var current:ProviderPolicyGate?=gate()
+        val pending=CompletableDeferred<Unit>()
+        var nativeCalls=0
+        var sourceCalls=0
+        val card=ShelfItem("Track","Artist",null,null,"apple_music_web:br:song:123")
+        val session=AppleMusicWebEditorialUiSession(this,{current},
+            {ProviderCallResult.Denied},{_,_,_->nativeCalls++;ProviderCallResult.Denied},
+            readSourceGenre={tag,_->
+                sourceCalls++
+                if(tag=="v-pop")pending.await()
+                ProviderCallResult.Success(AriaSourceGenreProjection(tag,listOf(HomeShelf("Músicas do estilo",
+                    listOf(card),catalogRole=CatalogShelfRole.GENRE_STYLE_SONGS)),emptyMap()))
+            })
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertEquals(1,sourceCalls)
+        assertEquals(0,nativeCalls)
+        assertTrue(session.containsSourceCard("progressive metal",card))
+        assertTrue(session.state.value.genres.isEmpty())
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertEquals(1,sourceCalls)
+        session.loadSourceGenre("v-pop")
+        yield()
+        assertFalse(session.containsSourceCard("progressive metal",card))
+        session.loadSourceGenre(null)
+        pending.complete(Unit)
+        yield()
+        assertNull(session.state.value.sourceGenre)
+        session.loadSourceGenre("progressive metal")
+        yield()
+        assertTrue(session.containsSourceCard("progressive metal",card))
+        current=null
+        assertFalse(session.containsSourceCard("progressive metal",card))
+        session.purgeRevoked()
+        assertNull(session.state.value.sourceGenre)
+    }
+
+    @Test fun actualSessionAdmitsTypedStationAndSongContinuationsAndRejectsWrongKinds():Unit=runBlocking{
+        val g=gate()
+        val curator=AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val stationRoom=room.copy(curatorId=curator.id,title="Estações",id="126")
+        val songRoom=room.copy(curatorId=curator.id,title="Faixas em destaque",id="127")
+        val stationReq=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(stationRoom,"station-next"),curator=curator,tag="metal",resourceKind=AppleMusicWebKind.STATION)
+        val songReq=AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(songRoom,"song-next"),curator=curator,tag="metal",resourceKind=AppleMusicWebKind.SONG)
+        val station=ShelfItem("Station","",null,null,"apple_music_web:br:station:ra.123",
+            appleStoreUrl="https://music.apple.com/br/station/metal/ra.123")
+        val bad=station.copy(browseId="apple_music_web:us:station:ra.123")
+        val song=ShelfItem("Song","Artist",null,null,"apple_music_web:br:song:123",
+            appleStoreUrl="https://music.apple.com/br/album/album/456?i=123")
+        val playlist=ShelfItem("Wrong playlist","",null,null,"apple_music_web:br:playlist:pl.123456")
+        val session=AppleMusicWebEditorialUiSession(this,{g},{error("unexpected home")},
+            { _,_,_->ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(shelf),listOf(stationReq,songReq),curator))) },
+            readNext={request->ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(
+                if(request==stationReq)listOf(HomeShelf("Estações",listOf(station,bad),catalogRole=CatalogShelfRole.GENRE_STATIONS))
+                else listOf(HomeShelf("Faixas em destaque",listOf(song,playlist),catalogRole=CatalogShelfRole.GENRE_FEATURED_SONGS)),
+                curator=curator)))})
+        session.loadGenre("metal");yield()
+        session.loadGenreModuleNext("metal",CatalogShelfRole.GENRE_STATIONS);yield()
+        session.loadGenreModuleNext("metal",CatalogShelfRole.GENRE_FEATURED_SONGS);yield()
+        val paging=session.state.value.paging["metal"]!!
+        assertEquals(listOf(station),paging.additionalByHeading["Estações"])
+        assertEquals(listOf(song),paging.additionalByHeading["Faixas em destaque"])
+        val displayed=amsGenreWithPlaylistContinuation(listOf(shelf),paging)
+        assertEquals(listOf(station),displayed.single{it.catalogRole==CatalogShelfRole.GENRE_STATIONS}.items)
+        assertEquals(listOf(song),displayed.single{it.catalogRole==CatalogShelfRole.GENRE_FEATURED_SONGS}.items)
+        assertFalse(session.containsCard("metal",bad))
+        assertFalse(session.containsCard("metal",playlist))
     }
 
 }

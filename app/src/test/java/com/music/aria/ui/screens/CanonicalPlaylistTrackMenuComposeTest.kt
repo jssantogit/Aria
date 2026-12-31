@@ -1,6 +1,8 @@
 package com.music.aria.ui.screens
 
 import android.app.Application
+import com.music.aria.R
+import org.robolectric.RuntimeEnvironment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -38,7 +40,7 @@ class CanonicalPlaylistTrackMenuComposeTest {
             }
         }
         compose.onNodeWithContentDescription("Ações da música").assertDoesNotExist()
-        compose.onNodeWithText("Abrir álbum").performClick()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.open_album)).performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 
@@ -56,9 +58,9 @@ class CanonicalPlaylistTrackMenuComposeTest {
                 }
             }
         }
-        compose.onNodeWithText("Reproduzir a seguir").assertExists()
-        compose.onNodeWithText("Adicionar à fila").assertExists()
-        compose.onNodeWithText("Abrir álbum").assertDoesNotExist()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.play_next)).assertExists()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.add_to_queue)).assertExists()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.open_album)).assertDoesNotExist()
     }
 
     @Test fun savedAlbumActionIsSeparateAndDismissesNativeMenu() {
@@ -102,8 +104,8 @@ class CanonicalPlaylistTrackMenuComposeTest {
             }
         }
         compose.onNodeWithText("Reproduzir daqui").assertDoesNotExist()
-        compose.onNodeWithText("Reproduzir a seguir").assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à fila").assertDoesNotExist()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.play_next)).assertDoesNotExist()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.add_to_queue)).assertDoesNotExist()
         compose.onNodeWithText("Remover faixa").performClick()
         compose.runOnIdle { assertEquals(1, removals) }
     }

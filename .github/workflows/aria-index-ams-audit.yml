@@ -1,0 +1,81 @@
+name: Aria Index — audit AMS artist and release evidence
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-ams-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate previous AMS report and original identity seeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ams-audit"
+          mkdir -p "$root"
+          req=.github/aria-source-index/projection-request.json
+          run="$(jq -r .verified.run "$req")"
+          head="$(jq -r .verified.head "$req")"
+          id="$(jq -r .verified.id "$req")"
+          sha="$(jq -r .verified.sha256 "$req")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/verified.zip"
+          echo "$sha  $root/verified.zip" | sha256sum --strict -c -
+          unzip -q "$root/verified.zip" -d "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51863025167" | jq -e '.conclusion=="success" and .head_sha=="8749e3451ed5ca5b79e954090015a34f8380f3ba"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879454726" | jq -e '.workflow_run.id==51863025167 and .digest=="sha256:000d933f3b0b4cd7fdfdabd4bd22918a2c65ea025d31061a59500bcfdddf520b" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879454726/zip" > "$root/report.zip"
+          echo "000d933f3b0b4cd7fdfdabd4bd22918a2c65ea025d31061a59500bcfdddf520b  $root/report.zip" | sha256sum --strict -c -
+          unzip -q "$root/report.zip" -d "$root"
+      - name: Distinguish exact native artist credit, name agreement, compilation, and ambiguous relationships
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,pathlib,unicodedata,collections,statistics
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"ams-audit"
+          v=json.loads((root/"ams-verified.json").read_text())
+          r=json.loads((root/"discography-coverage.json").read_text())
+          assert r["scope"]=="ams_br_discography_metadata_coverage_only" and r["snapshot"]==v["snapshot"] and r["source_index_sha256"]==v["source_index_sha256"] and r["queue_sha256"]==v["queue_sha256"]
+          seeds={a["apple_id"]:a for a in v["artists"]}
+          albums={a["apple_id"]:a for a in r["albums"]}
+          assert len(albums)==len(r["albums"])==35987
+          def norm(s): return " ".join(unicodedata.normalize("NFKC",s or "").casefold().split())
+          pairs={(p["artist_id"],i) for p in r["artist_pages"] for i in p["album_ids"]}
+          counts=collections.Counter();by_artist=collections.Counter();by_album=collections.defaultdict(set)
+          for artist,album in pairs:
+              assert artist in seeds and album in albums
+              a=albums[album];seed=seeds[artist]
+              if a.get("artist_id")==artist: kind="exact_native_artist_id"
+              elif a.get("artist_id"): kind="different_native_artist_id"
+              elif norm(a.get("credit"))==norm(seed.get("name")): kind="name_agreement_only"
+              elif a.get("is_compilation") or norm(a.get("credit")) in {"various artists","vários artistas"}: kind="compilation_or_various"
+              else: kind="unresolved_credit"
+              counts[kind]+=1;by_album[album].add(kind);by_artist[artist]+=1
+          by_album_counts=collections.Counter()
+          for labels in by_album.values():
+              k=next(k for k in ["exact_native_artist_id","name_agreement_only","compilation_or_various","different_native_artist_id","unresolved_credit"] if k in labels)
+              by_album_counts[k]+=1
+          song_ids={t["apple_id"] for t in r["tracks"]}
+          missing_links=sum(t["observed_album_id"] not in albums for t in r["tracks"])
+          assert not missing_links and len(song_ids)==r["summary"]["distinct_apple_tracks"]
+          report={"album_relationships":dict(counts),"distinct_albums_by_best_evidence":dict(by_album_counts),"distinct_albums_in_relationships":len(by_album),"tracks_distinct":len(song_ids),"artists_with_albums":len(by_artist),"median_albums_per_artist":statistics.median(by_artist.values()),"largest_artist_album_counts":sorted(by_artist.values(),reverse=True)[:10],"scope":"coverage_observations_not_genre_or_playback"}
+          print("ARIA_AMS_DISCOGRAPHY_AUDIT "+json.dumps(report,sort_keys=True))
+          (root/"audit.json").write_text(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-ams-artist-evidence-audit
+          path: ${{ runner.temp }}/ams-audit/audit.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ams-audit"

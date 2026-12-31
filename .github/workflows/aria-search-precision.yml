@@ -1,0 +1,39 @@
+name: Aria search precision
+on:
+  push:
+    branches: [study/aria-search-precision-20261229, fix/aria-integrated-search-20261229]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  precision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ARIA_VERIFIED_SESSION_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compare exact and misspelled public queries
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaSearchPrecisionTest
+      - name: Publish precision even on mismatches
+        if: always()
+        run: |
+          if test -f app/build/search-precision/summary.tsv; then
+            cat app/build/search-precision/summary.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+            cat app/build/search-precision/rows.tsv
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-search-precision
+          path: app/build/search-precision/*.tsv
+          retention-days: 14

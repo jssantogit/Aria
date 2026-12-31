@@ -61,7 +61,7 @@ internal object AppleMusicWebOperationRegistry {
                     }
                     // Public metadata only, exact linked song identity. No
                     // library, stream, playback or relationship subroutes.
-                    "songs" -> parts.size == 5 && id.matches(parts[4])
+                    "songs" -> parts.size == 4 || (parts.size == 5 && id.matches(parts[4]))
                     "playlists" -> parts.size == 4 || (parts.size in 5..7 && Regex("pl\\.[A-Za-z0-9-]{6,120}").matches(parts[4]) &&
                         when (parts.size) {
                             5 -> true

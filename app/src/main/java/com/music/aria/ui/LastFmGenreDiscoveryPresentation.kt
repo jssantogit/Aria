@@ -31,6 +31,8 @@ internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): Shel
     if (admittedMusicBrainzGenreDiscoveryProofs(listOf(row)).isEmpty()) return null
     return ShelfItem(row.title, row.subtitle.orEmpty(), row.artworkUri, null,
         "catalog:RECORDING:${row.musicBrainzId}",
+        recordingDurationMs = row.durationMs,
+        recordingIsrc = row.recordingIsrc,
         recordingArtworkReleaseMbid = row.coverReleaseMbid?.lowercase(java.util.Locale.ROOT)
             ?.takeIf { it != "00000000-0000-0000-0000-000000000000" &&
                 publicArchiveReleaseId("catalog:RELEASE:$it") == it },

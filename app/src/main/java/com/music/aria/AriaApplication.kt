@@ -65,6 +65,9 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         val applicationStarted = SystemClock.elapsedRealtimeNanos()
         Diagnostics.install(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            com.music.aria.data.catalog.metadata.AriaTrackHints.install(this@AriaApplication.assets)
+        }
         com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
             override fun enabled(): Boolean = Diagnostics.captureStatus().active
             override fun detailEnabled(): Boolean = Diagnostics.diagnosticMode() == com.music.aria.diagnostics.DiagnosticMode.VERBOSE
@@ -302,20 +305,7 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
      * HTTP 403 under its User-Agent policy, so every image request carries an
      * identifying agent. Anything else falls through to Coil's own fetchers.
      */
-    private val coilHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                chain.proceed(
-                    chain.request().newBuilder()
-                        .header(
-                            "User-Agent",
-                            "Aria/${BuildConfig.VERSION_NAME} (Android; +https://github.com/jssantogit/Aria)",
-                        )
-                        .build(),
-                )
-            }
-            .build()
-    }
+    private val coilHttpClient by lazy { artworkHttpClient() }
 
     /**
      * Artwork loading, which was previously left entirely on Coil's defaults.
@@ -416,3 +406,17 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         }
     }
 }
+
+internal fun artworkHttpClient(): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header(
+                            "User-Agent",
+                            "Aria/${BuildConfig.VERSION_NAME} (Android; +https://github.com/jssantogit/Aria)",
+                        )
+                        .build(),
+                )
+            }
+            .build()

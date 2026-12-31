@@ -450,6 +450,14 @@ internal class AppleMusicWebEditorialGateway(
             else AppleMusicWebOutcome.Complete(page)
         }
 
+    suspend fun mixedRoomContents(room:AppleMusicWebRoomRef,kinds:Set<AppleMusicWebKind>,limit:Int=25,cursor:String?=null):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebMixedRoomPage>> = guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,room.storefront){storefront->
+            val page=catalog.mixedRoomContents(room,kinds,limit,cursor)
+            validateItems(page.items,storefront,kinds)
+            if(page.unresolvedReferences>0)AppleMusicWebOutcome.Partial(page,AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES)
+            else AppleMusicWebOutcome.Complete(page)
+        }
+
     suspend fun mostPlayedChart(
         kind: AppleMusicWebKind, country: String, genreId: String? = null,
         limit: Int = 25, cursor: String? = null,
@@ -565,12 +573,37 @@ internal class AppleMusicWebEditorialGateway(
             outcome
         }
 
+    suspend fun filteredIdentityMetadata(kind: AppleMusicWebKind, filter: String, requested: List<String>, country: String,positiveArtworkOnly:Boolean=false):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebIdentityBatch>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
+            val batch=catalog.filteredIdentityMetadata(kind,filter,requested,storefront,positiveArtworkOnly)
+            validateItems(batch.rows.map { it.item },storefront,setOf(kind))
+            AppleMusicWebOutcome.Complete(batch)
+        }
+
+    suspend fun linkedIdentityMetadata(kind: AppleMusicWebKind, ids: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebIdentityRow>>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
+            val rows=catalog.linkedIdentityMetadata(kind,ids,storefront)
+            validateItems(rows.map { it.item },storefront,setOf(kind))
+            AppleMusicWebOutcome.Complete(rows)
+        }
+
     suspend fun linkedArtistMetadata(ids: List<String>, country: String):
         ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
             val rows = catalog.linkedArtistMetadata(ids, storefront)
             validateItems(rows, storefront, setOf(AppleMusicWebKind.ARTIST))
             AppleMusicWebOutcome.Complete(rows)
+        }
+
+    suspend fun linkedSongMetadata(ids: List<String>, isrcs: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebBatchSongs>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
+            val batch = catalog.linkedSongMetadata(ids, isrcs, storefront)
+            validateItems(batch.rows, storefront, setOf(AppleMusicWebKind.SONG))
+            // A returned page is positive evidence only; truncated=true forbids an absence claim.
+            AppleMusicWebOutcome.Complete(batch)
         }
 
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String):

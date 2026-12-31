@@ -545,15 +545,16 @@ internal suspend fun <T> onMediaControllerThread(
 ): T = withContext(dispatcher) { command() }
 
 /** Actual Media3 result is awaited; command rejection is never shown as queued. */
-private suspend fun submitCanonicalBatch(
+internal suspend fun submitCanonicalBatch(
     controller: MediaController?,
     plan: CanonicalCollectionIntentPlan,
+    station: com.music.aria.playback.AriaStationBatchGuard? = null,
 ): Boolean {
     val session = controller ?: run {
         SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "controller_null")
         return false
     }
-    val token = CanonicalBatchQueueRequests.submit(plan)
+    val token = CanonicalBatchQueueRequests.submit(plan,station)
     val request = try {
         // Controller is created by the UI on the Android main looper. Access
         // from this coroutine's IO dispatcher throws Media3 wrong-thread state.
@@ -802,14 +803,14 @@ internal fun rememberCatalogLibraryTrackAction(
     }
 }
 
-internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
+internal fun catalogLibraryPlaybackGate(context: Context,allowProvisional:Boolean=true): CatalogLibraryPlaybackGate {
     val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
         Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_library_identity_v1", metadata = mapOf("reason" to reason))
     }
     return CatalogLibraryPlaybackGate(
         trustedRecordingId = identity::trustedRecordingId,
-        provisionalLocalRecordingId = identity::resolveLocalRecordingId,
-        resolveBatch = identity::resolveCollection,
+        provisionalLocalRecordingId = if(allowProvisional)identity::resolveLocalRecordingId else { _->null },
+        resolveBatch = if(allowProvisional)identity::resolveCollection else null,
         browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
         planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
         traceOutcome = { reason -> Diagnostics.event(

@@ -483,6 +483,7 @@ internal class DiscogsNativeCatalogSession(
     private var genrePagingJob: Job? = null
     private var genrePagingEpoch = 0L
     private var homeEditorialAtMs = 0L
+    private var homeRetryAfterMs = 0L
     private var homeSnapshotLease: ProviderReadLease? = null
     private var homeLandingComplete = false
     private var genreSnapshotLease: ProviderReadLease? = null
@@ -523,6 +524,7 @@ internal class DiscogsNativeCatalogSession(
                 ++homePagingEpoch
                 _homePaging.value = DiscogsHomePageSnapshot()
                 homeEditorialAtMs = 0L
+                homeRetryAfterMs = 0L
                 _homeEditorial.value = UiState.Loading
             }
         }
@@ -650,12 +652,14 @@ internal class DiscogsNativeCatalogSession(
             homeEditorialExpiryJob?.cancel()
             ++homeEditorialExpiryEpoch
             homeEditorialAtMs = 0L
+            homeRetryAfterMs = 0L
             _homeEditorial.value = UiState.Error(
                 "Ative Busca e Discografia do Discogs em Provedores.",
             )
             return
         }
         if (!force && (homeEditorialJob?.isActive == true && homeSnapshotLease?.isCurrent() == true ||
+            homeSnapshotLease?.isCurrent() == true && now < homeRetryAfterMs ||
             discogsEditorialSnapshotReusable(
                 homeEditorialAtMs, now, _homeEditorial.value,
                 completeLanding = homeLandingComplete,
@@ -664,7 +668,7 @@ internal class DiscogsNativeCatalogSession(
         )) return
         val priorAt = homeEditorialAtMs
         val priorShelf = (_homeEditorial.value as? UiState.Success)?.takeIf {
-            homeLandingComplete && homeSnapshotLease?.isCurrent() == true &&
+            homeSnapshotLease?.isCurrent() == true &&
                 discogsEditorialSnapshotReusable(priorAt, now, it) && it.data.isNotEmpty()
         }
         val priorPaging = _homePaging.value.copy(loading = false)
@@ -764,10 +768,12 @@ internal class DiscogsNativeCatalogSession(
                 )
             ) {
                 _homePaging.value = priorPaging.copy(failed = true)
+                homeRetryAfterMs = System.currentTimeMillis() + 30_000L
                 return@launch
             }
             homeSnapshotLease = lease
             homeLandingComplete = failure == null
+            homeRetryAfterMs = if (failure != null) System.currentTimeMillis() + 30_000L else 0L
             homeEditorialAtMs = now
             scheduleHomeEditorialExpiry(5L * 60L * 60L * 1_000L - (System.currentTimeMillis() - now))
             _homePaging.value = DiscogsHomePageSnapshot()
@@ -1024,6 +1030,7 @@ internal class DiscogsNativeCatalogSession(
             homeEditorialExpiryJob?.cancel()
             ++homeEditorialExpiryEpoch
             homeEditorialAtMs = 0L
+            homeRetryAfterMs = 0L
             _homeEditorial.value = UiState.Loading
         }
         if (editorialDenied || genreSnapshotLease?.isCurrent() == false) {

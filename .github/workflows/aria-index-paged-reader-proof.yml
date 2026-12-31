@@ -1,0 +1,77 @@
+name: Aria Index — make signed development page proof readable privately (non-latest)
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-paged-reader-proof.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-paged-proof-private-draft
+  cancel-in-progress: false
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate exact signed draft, then make it private prerelease without changing latest
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-paged-reader"
+          mkdir -p "$root"
+          repo=jssantogit/Aria-Index
+          tag=aria-paged-proof-20261225-31b8ea7d741b
+          gh api "repos/$repo" | jq -e '.private==true and .full_name=="jssantogit/Aria-Index"' >/dev/null
+          before="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          [[ "$before" =~ ^musicbrainz-[0-9]+$ ]]
+          gh api "repos/$repo/releases/497872533" | jq -e --arg tag "$tag" '.id==497872533 and .tag_name==$tag and .draft==true and (.assets|length)==12' >/dev/null
+          gh release download "$tag" --repo "$repo" --pattern catalog-root.json --pattern catalog-signature.der --dir "$root"
+          echo "31b8ea7d741ba81d14e1a6215ee31442c51f7aec271b97518281b026a6e319e7  $root/catalog-root.json" | sha256sum --strict -c -
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
+          gh api "repos/$repo/releases/497872533" | tee "$root/release.json" | jq -e --arg tag "$tag" '.id==497872533 and .tag_name==$tag and .draft==false and .prerelease==true and (.assets|length)==12' >/dev/null
+          test "$before" = "$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          echo "ARIA_PAGED_PRIVATE_PRERELEASE $(jq -c '{id,tag_name,prerelease,draft,html_url}' "$root/release.json")"
+      - name: Verify independent reader credential and exact byte range
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-paged-reader"
+          repo=jssantogit/Aria-Index
+          tag=aria-paged-proof-20261225-31b8ea7d741b
+          test -n "$GH_TOKEN"
+          gh api "repos/$repo/releases/tags/$tag" | jq -e '.id==497872533 and .draft==false and .prerelease==true' > "$root/reader-release.json"
+          id="$(jq -r '.assets[]|select(.name=="catalog-root.json").id' "$root/release.json")"
+          gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$root/reader-root.json"
+          cmp "$root/catalog-root.json" "$root/reader-root.json"
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,pathlib
+          from urllib.parse import urlsplit
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"aria-paged-reader"
+          r=json.loads((root/"release.json").read_text())
+          a=next(a for a in r["assets"] if a["name"]=="catalog-pack-00000.bin")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          url=a["url"];headers={"Accept":"application/octet-stream","Range":"bytes=0-4095","Authorization":"Bearer "+os.environ["GH_TOKEN"]}
+          try:rsp=opener.open(urllib.request.Request(url,headers=headers),timeout=30)
+          except urllib.error.HTTPError as e:
+              if e.code not in (301,302,303,307,308):raise
+              dest=e.headers["Location"];u=urlsplit(dest)
+              if u.scheme!="https" or u.username or u.password or u.hostname not in {"release-assets.githubusercontent.com","objects.githubusercontent.com"}:raise RuntimeError("unexpected redirect")
+              rsp=opener.open(urllib.request.Request(dest,headers={"Range":"bytes=0-4095","Accept-Encoding":"identity"}),timeout=30)
+          with rsp:
+              assert rsp.status==206 and rsp.headers["Content-Range"]==f"bytes 0-4095/{a['size']}" and len(rsp.read(4097))==4096
+          print("ARIA_PAGED_READONLY_PROOF verified root and HTTP206 range")
+          PY
+          jq -c '{tag_name,id,prerelease,assets:[.assets[]|{name,id,size}]}' "$root/release.json" > "$root/asset-map.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-paged-private-reader-proof
+          path: ${{ runner.temp }}/aria-paged-reader/asset-map.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-paged-reader"

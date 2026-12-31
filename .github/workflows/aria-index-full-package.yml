@@ -1,0 +1,65 @@
+name: Aria Index — ten-component full logical package proof
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-full-package.yml','scripts/aria_index_full_package_proof.py','scripts/aria_index_full_package_pins.json','scripts/aria_index_full_package_receipts.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test all typed query contracts
+        run: |
+          set -euo pipefail
+          for module in query_bank entity_query source_evidence_query taxonomy_facets; do
+            python3 -m unittest discover -s scripts -p "test_aria_index_${module}.py" -v
+          done
+      - name: Authenticate ten component databases and proof receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/full-query-bank";receipts="$RUNNER_TEMP/full-query-receipts"
+          mkdir -p "$root" "$receipts"
+          download() {
+            local dest="$1" name="$2" run="$3" head="$4" id="$5" sha="$6"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest/$name.zip"
+            echo "$sha  $dest/$name.zip" | sha256sum --strict -c -
+            unzip -q "$dest/$name.zip" -d "$dest/$name";rm "$dest/$name.zip"
+          }
+          while IFS=$'\t' read -r name run head id sha; do
+            download "$root" "$name" "$run" "$head" "$id" "$sha"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+            df -h "$root"
+          done < <(jq -r 'to_entries[] | [.key,.value.run,.value.head,.value.artifact_id,.value.zip_sha256] | @tsv' scripts/aria_index_full_package_pins.json)
+          while IFS=$'\t' read -r name run head id sha; do
+            download "$receipts" "$name" "$run" "$head" "$id" "$sha"
+            if test "$name" = prior; then (cd "$receipts/$name";sha256sum --strict -c SHA256SUMS); fi
+          done < <(jq -r 'to_entries[] | [.key,.value.run,.value.head,.value.artifact_id,.value.zip_sha256] | @tsv' scripts/aria_index_full_package_receipts.json)
+      - name: Prove exact integrated generation, full editions, identity, sources and taxonomy
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/full-query-bank";receipts="$RUNNER_TEMP/full-query-receipts"
+          python3 scripts/aria_index_full_package_proof.py --root "$root" --pins scripts/aria_index_full_package_pins.json --prior-proof "$receipts/prior/query-proof.json" --anchor-report "$receipts/anchor-report/report.json" --anchors "$receipts/anchors/anchors.json" --report "$root/full-proof.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir "$root/output";mv "$root/full-proof.json" "$root/output/"
+          cp scripts/aria_index_full_package_receipts.json "$root/output/receipt-pins.json"
+          (cd "$root/output";sha256sum full-proof.json receipt-pins.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-ten-component-full-package-proof
+          path: ${{ runner.temp }}/full-query-bank/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/full-query-bank" "$RUNNER_TEMP/full-query-receipts"

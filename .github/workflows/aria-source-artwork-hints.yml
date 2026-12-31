@@ -1,0 +1,83 @@
+name: Aria source index — precompute exact MB artwork identity bridge
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-artwork-hints.yml'
+      - 'scripts/aria_source_artwork_hints.py'
+      - 'scripts/test_aria_source_artwork_hints.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline identity and conflict contracts
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_source_artwork_hints.py -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Authenticate exact identity and regional verification artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-artwork"
+          mkdir -p "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51793589792" | jq -e '.conclusion=="success" and .head_sha=="bcf17005e94785524dcb0fff413d7bc32d9b7ab4"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51798228041" | jq -e '.conclusion=="success" and .head_sha=="da2b81fda24b4723270d9f917d7bebba066d6e19"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17852883061/zip" > "$root/hints.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17854692813/zip" > "$root/verified.zip"
+          echo "a29e00777e430ba7287fdfa44c773f91c6e44619fc856fa95f71ed81629b8cb4  $root/hints.zip" | sha256sum --strict -c -
+          echo "09c868e662aa695c6c48bd3a6054f4956f725b856cac65bc367338bfba561c1e  $root/verified.zip" | sha256sum --strict -c -
+          unzip -q "$root/hints.zip" -d "$root"
+          unzip -q "$root/verified.zip" -d "$root"
+      - name: Verify same official core snapshot
+        run: |
+          set -euo pipefail
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          root="$RUNNER_TEMP/source-artwork"
+          cd "$root"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          base="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2"' SHA256SUMS > core.sha256
+          test "$(wc -l < core.sha256)" -eq 1
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$base/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c core.sha256
+          awk '$2=="mbdump-derived.tar.bz2" || $2=="*mbdump-derived.tar.bz2"' SHA256SUMS > derived.sha256
+          test "$(wc -l < derived.sha256)" -eq 1
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$base/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          sha256sum --strict -c derived.sha256
+      - name: Precompute bounded exact artwork hints (no media)
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-artwork"
+          python3 scripts/aria_source_artwork_hints.py --core "$root/mbdump.tar.bz2" --derived "$root/mbdump-derived.tar.bz2" --checksums "$root/SHA256SUMS" --hints "$root/provider-hints.json" --verified "$root/ams-verified.json" --root . --output "$root/aria-source-artwork-v1.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.purpose=="typed_artwork_only_not_catalog_or_playback" and (.rows|length)>0' "$root/aria-source-artwork-v1.json" >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-artwork-hints
+          path: ${{ runner.temp }}/source-artwork/aria-source-artwork-v1.json
+          retention-days: 14
+      - name: Clean trusted private scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/source-artwork"

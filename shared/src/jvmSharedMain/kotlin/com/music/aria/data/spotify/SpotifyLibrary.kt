@@ -58,7 +58,7 @@ object SpotifyLibrary {
 
     private const val GQL = "https://api-partner.spotify.com/pathfinder/v2/query"
     private const val LIBRARY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
-    private const val PLAYLIST = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
+    const val PLAYLIST_QUERY_HASH = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
     /** The pseudo-playlist id for the Liked Songs collection, which has no playlist uri. */
     const val LIKED_ID = "liked"
     /** Spotify's own Liked Songs artwork, the purple heart; the collection has no cover of its own. */
@@ -145,7 +145,7 @@ object SpotifyLibrary {
             put("limit", 100)
             put("enableWatchFeedEntrypoint", false)
         }
-        return parseTrackPage(gql("fetchPlaylist", PLAYLIST, variables, headers))
+        return parseTrackPage(gql("fetchPlaylist", PLAYLIST_QUERY_HASH, variables, headers))
     }
 
     /**
@@ -161,7 +161,7 @@ object SpotifyLibrary {
             put("limit", 1)
             put("enableWatchFeedEntrypoint", false)
         }
-        val root = gql("fetchPlaylist", PLAYLIST, variables, authHeaders())
+        val root = gql("fetchPlaylist", PLAYLIST_QUERY_HASH, variables, authHeaders())
         largestSource(root.obj("data")?.obj("playlistV2")?.obj("images"))
     }
 

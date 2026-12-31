@@ -3,6 +3,7 @@ package com.music.aria
 import com.music.aria.data.providers.CatalogNativeIdentity
 import com.music.aria.data.providers.CatalogSearchAdapter
 import com.music.aria.data.providers.CatalogSearchAdapterReader
+import com.music.aria.data.providers.CatalogSearchContinuation
 import com.music.aria.data.providers.CatalogSearchItem
 import com.music.aria.data.providers.CatalogSearchKind
 import com.music.aria.data.providers.CatalogSearchPage
@@ -154,5 +155,30 @@ class CatalogSearchAdapterReaderTest {
         } catch (_: CancellationException) {
             // expected
         }
+    }
+
+    @Test fun transientFailureAndReplayedCursorsCannotPoisonRetryOrSwitchProvider() = runBlocking {
+        val cursor = CatalogSearchContinuation(apple,kind,request.query,"br",3,request.limit,
+            "current",visitedTokens=setOf("older"))
+        val paged = request.copy(page=3,continuation=cursor)
+        var calls = 0
+        val reader = CatalogSearchAdapterReader(gate(),listOf(
+            adapter(apple) {
+                val token = when (++calls) {
+                    1 -> throw java.io.IOException("offline")
+                    2 -> "current"
+                    3 -> "older"
+                    else -> "next"
+                }
+                ProviderCallResult.Success(page(apple).copy(page=3,hasMore=true,
+                    continuation=cursor.copy(page=4,token=token,visitedTokens=emptySet())))
+            },
+            adapter(mb) { ProviderCallResult.Success(page(mb)) },
+        ))
+        repeat(3) { assertTrue(reader.read(apple,paged) is ProviderCallResult.Failed) }
+        assertTrue(reader.read(mb,paged) is ProviderCallResult.Failed)
+        assertTrue(reader.read(mb,request) is ProviderCallResult.Success)
+        assertTrue(reader.read(apple,paged) is ProviderCallResult.Success)
+        assertEquals(4,calls)
     }
 }

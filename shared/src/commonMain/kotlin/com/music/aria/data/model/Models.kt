@@ -420,6 +420,11 @@ enum class SearchFilter(val label: String, val params: String?) {
 }
 
 /** A card in a home-feed carousel: either a track (videoId) or an album/playlist (browseId). */
+/** Positive identity nominations from an authenticated Aria Index page; never provider IDs. */
+data class CatalogArtworkEditionHint(val editionId:String,val gtin:String,val title:String,val credit:String)
+data class CatalogRecordingCaaHint(val editionId:String,val credit:String)
+data class CatalogArtworkIdentityHint(val namespace:String,val id:String,val isrcs:List<String> = emptyList(),val editions:List<CatalogArtworkEditionHint> = emptyList(), val recordingAlbum:CatalogArtworkEditionHint?=null,val recordingCaa:CatalogRecordingCaaHint?=null)
+
 data class ShelfItem(
     val title: String,
     val subtitle: String,
@@ -436,6 +441,9 @@ data class ShelfItem(
     /** Source-reported recording identity evidence, never preview length. */
     val recordingDurationMs: Long? = null,
     val recordingIsrc: String? = null,
+    /** Source-observed date, display ordering only. Partial years are not exact dates. */
+    val catalogReleaseDate:String?=null,
+    val catalogArtworkIdentityHint:CatalogArtworkIdentityHint?=null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */
@@ -494,9 +502,21 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_PUBLIC_SAMPLE_SONGS("home/public-sample-songs"),
     HOME_BEST_NEW_SONGS("home/best-new-songs"),
     HOME_UPDATED_PLAYLISTS("home/updated-playlists"),
+    HOME_AUTHORIAL_PLAYLISTS("home/authorial-playlists"),
+    HOME_AUTHORIAL_YEARS("home/authorial-years"),
+    HOME_AUTHORIAL_DECADES("home/authorial-decades"),
     HOME_CITY_CHARTS("home/city-charts"),
     HOME_ON_TOUR("home/on-tour"),
     HOME_COMING_SOON("home/coming-soon"),
+    HOME_DJ_MIXES("home/dj-mixes"),
+    HOME_STATIONS("home/stations"),
+    HOME_HISTORY("home/history"),
+    HOME_FOCUS("home/focus"),
+    HOME_LIVE("home/live"),
+    HOME_BR_ALBUM_CHART("home/br-albums-ranked"),
+    HOME_ESSENTIAL_ALBUMS("home/essential-albums"),
+    HOME_SEASONAL_PLAYLISTS("home/seasonal-playlists"),
+    HOME_YEAR_REVIEW("home/year-review"),
     HOME_COUNTRY_CHARTS("home/country-charts"),
     HOME_CONTINUATION("home/continuation"),
     HOME_OTHER_RELEASES("home/other-releases"),
@@ -519,12 +539,23 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_ARTIST_RELEASES("genre/artist-releases"),
     GENRE_ARTIST_ESSENTIALS("genre/artist-essentials"),
     GENRE_PLAYLISTS("genre/playlists"),
+    GENRE_STATIONS("genre/stations"),
+    GENRE_SPATIAL_COLLECTIONS("genre/spatial-collections"),
+    GENRE_FEATURED_SONGS("genre/featured-songs"),
+    GENRE_NEW_SONGS("genre/new-songs"),
+    GENRE_EDITORIAL_ALBUMS("genre/editorial-albums"),
+    GENRE_DEEP_PLAYLISTS("genre/deep-playlists"),
+    GENRE_SETLISTS("genre/setlists"),
+    GENRE_WORLD_PLAYLISTS("genre/world-playlists"),
     GENRE_ESSENTIAL_ALBUMS("genre/essential-albums"),
     GENRE_FEATURED_ARTISTS("genre/featured-artists"),
     GENRE_ARTIST_PLAYLISTS("genre/artist-playlists"),
     GENRE_DECADE_HITS("genre/decade-hits"),
     GENRE_YEAR_HITS("genre/year-hits"),
+    GENRE_COMPILATIONS("genre/compilations"),
     GENRE_LIVE_ALBUMS("genre/live-albums"),
+    GENRE_REMIXES("genre/remixes"),
+    GENRE_REISSUES("genre/reissues"),
     GENRE_COMING_SOON("genre/coming-soon"),
     GENRE_EMERGING_ARTISTS("genre/emerging-artists"),
     GENRE_MEMBER_ARTISTS("genre/member-artists"),
@@ -532,6 +563,11 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_PUBLIC_PLAYLISTS("genre/public-playlists"),
     GENRE_CONTINUATION("genre/continuation"),
     GENRE_COMMUNITY_SONGS("genre/community-songs"),
+    GENRE_INDEX_RELEASE_CONTEXT("genre/index-release-context"),
+    GENRE_INDEX_ARTIST_CONTEXT("genre/index-artist-context"),
+    GENRE_INDEX_DISCOGS_RELEASES("genre/index-discogs-releases"),
+    GENRE_INDEX_DISCOGS_TITLES("genre/index-discogs-titles"),
+    GENRE_INDEX_VIDEOS("genre/index-videos"),
 }
 
 data class HomeShelf(

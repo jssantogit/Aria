@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.aria.ui.components.ShelfRow
 import com.music.aria.ui.components.ResilientAppleCover
+import com.music.aria.ui.components.appleVerifiedCdnCoverFallbackUrl
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -259,6 +264,9 @@ internal val LocalEditorialShelfArtwork =
     compositionLocalOf<Map<String, EditorialShelfArtwork>> { emptyMap() }
 
 /** Display-only artwork; its resolver never modifies the card used for actions. */
+internal val LocalAmsSupplementalArtwork =
+    compositionLocalOf<@Composable (ShelfItem) -> String?> { { null } }
+
 internal val LocalCatalogResolvedArtwork =
     compositionLocalOf<@Composable (String?, String?) -> String?> { { _, _ -> null } }
 
@@ -378,8 +386,11 @@ fun HomeScreen(
     onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
     onShelfItemLongPress: ((ShelfItem, HomeShelf) -> Unit)? = null,
     catalogArtwork: @Composable (String?, String?) -> String? = { _, _ -> null },
+    amsArtwork: @Composable (ShelfItem) -> String? = { null },
     expandedShelf: CatalogShelfExpansionKey? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
+    indexedPagingKeys: Set<String> = emptySet(),
+    onIndexedPage: ((String) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -433,7 +444,8 @@ fun HomeScreen(
             }
             val safePaging = homeUnambiguousModulePagingRoles(live, modulePagingRoles)
             val role = shelf.catalogRole
-            CompositionLocalProvider(LocalCatalogResolvedArtwork provides catalogArtwork) {
+            CompositionLocalProvider(LocalCatalogResolvedArtwork provides catalogArtwork,
+                LocalAmsSupplementalArtwork provides amsArtwork) {
             CatalogExpandedShelfPage(
                 shelf = shelf,
                 contentPadding = contentPadding,
@@ -451,6 +463,7 @@ fun HomeScreen(
                     }
                 } else null,
                 onLoadMore = when {
+                    shelf.moreBrowseId in indexedPagingKeys && onIndexedPage != null -> ({ onIndexedPage(requireNotNull(shelf.moreBrowseId)) })
                     role != null && role in safePaging && onModuleRowEnd != null -> ({ onModuleRowEnd(role) })
                     shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                     else -> null
@@ -545,6 +558,7 @@ fun HomeScreen(
                         shelves = visibleShelves,
                         editorialArtwork = editorialArtwork,
                         catalogArtwork = catalogArtwork,
+                        amsArtwork = amsArtwork,
                         onItemClick = { item, shelf ->
                             if (item.browseId == CONTINUE_LISTENING_BROWSE_ID)
                                 onContinue?.invoke(currentSong?.videoId.orEmpty())
@@ -568,6 +582,7 @@ fun HomeScreen(
                         onModuleRowEnd = onModuleRowEnd,
                         shelfIdentityScope = shelfIdentityScope,
                         onExpandedShelfChange = onExpandedShelfChange,
+                        indexedPagingKeys = indexedPagingKeys,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
                                 if (recentsViewType == LibraryViewType.LIST) {
@@ -671,6 +686,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelfIdentityScope: String? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
     catalogArtwork: @Composable (String?, String?) -> String? = { _, _ -> null },
+    amsArtwork: @Composable (ShelfItem) -> String? = { null },
+    indexedPagingKeys: Set<String> = emptySet(),
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
@@ -680,25 +697,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             CompositionLocalProvider(
                 LocalEditorialShelfArtwork provides editorialArtwork,
                 LocalCatalogResolvedArtwork provides catalogArtwork,
+                LocalAmsSupplementalArtwork provides amsArtwork,
             ) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
             ) null else onItemLongPress?.let { hold -> { item: ShelfItem -> hold(item, shelf) } }
             val moduleRole = shelf.catalogRole
+            val indexed = shelf.moreBrowseId.orEmpty().startsWith("aria-paged:")
+            val previewShelf = if (indexed) shelf.copy(items = shelf.items.take(10)) else shelf
             val onRowEndReached: (() -> Unit)? = when {
+                indexed -> null
                 moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
                     ({ onModuleRowEnd(moduleRole) })
                 shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                 else -> null
             }
-            val expansion = catalogShelfExpansionKey(shelves, shelf, canContinue = onRowEndReached != null)
+            val expansion = catalogShelfExpansionKey(shelves, shelf, canContinue = onRowEndReached != null || shelf.moreBrowseId in indexedPagingKeys)
             val onExpand = if (expansion != null && onExpandedShelfChange != null)
                 ({ onExpandedShelfChange(expansion) }) else null
             val presentation = homeShelfPresentation(shelf.title, if (index == heroIndex) 0 else 1, heroIndex != null)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
@@ -710,7 +731,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
                 shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) || catalogChartTile(it.browseId) != null }) {
                 HeroShelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
@@ -720,7 +741,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 )
             } else {
                 Shelf(
-                    shelf = shelf,
+                    shelf = previewShelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
@@ -808,33 +829,14 @@ private fun RecentSectionHeader(
     onViewTypeToggle: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        ShelfHeading(title, subtitle, false, Modifier.weight(1f).padding(vertical = 10.dp))
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onViewTypeToggle),
             contentAlignment = Alignment.Center,
@@ -939,13 +941,14 @@ internal fun CatalogEditorialTrackRow(
     isPlaying: Boolean,
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
+    val ams = LocalAmsSupplementalArtwork.current(item)
     val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
-    val model = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
+    val model = editorialTrackArtworkModel(item.browseId, ams ?: proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
     CompactTrackRow(
         title = item.title,
         subtitle = item.subtitle,
         thumbnailUrl = model,
-        onArtworkState = observeCatalogCardArtwork(item, model.artworkAt(ROW_ART_PX), "track_row"),
+        onArtworkState = observeCatalogCardArtwork(item, compactTrackArtworkModel(model), "track_row"),
         onClick = onClick,
         onLongPress = onLongPress,
         isCurrent = isCurrent,
@@ -966,6 +969,7 @@ internal fun CatalogEssentialAlbumRow(
     featured: Boolean = false,
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
+    val ams = LocalAmsSupplementalArtwork.current(item)
     val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
     val panel = if (featured) Modifier
         .clip(NativeMediaCardMetrics.squareCoverShape)
@@ -981,8 +985,8 @@ internal fun CatalogEssentialAlbumRow(
         val shape = RoundedCornerShape(7.dp)
         Box(Modifier.size(if (featured) 112.dp else 88.dp).clip(shape).thumbnailBorder(shape)) {
             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
-            val model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
-            AsyncImage(
+            val model = ams ?: nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
+            ResilientAppleCover(
                 model = model,
                 onState = observeCatalogCardArtwork(item, model, "essential_row") ?: {},
                 contentDescription = null,
@@ -1004,6 +1008,10 @@ internal fun CatalogEssentialAlbumRow(
         }
     }
 }
+
+/** Preserve a verified Apple asset URL so same-asset recovery can run. */
+private fun compactTrackArtworkModel(url:String?):String? =
+    if(appleVerifiedCdnCoverFallbackUrl(url)!=null)url else url.artworkAt(ROW_ART_PX)
 
 /**
  * One row of Recents' four-to-a-column pager. Public so the desktop artist page
@@ -1030,8 +1038,8 @@ fun CompactTrackRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp)) {
-            AsyncImage(
-                model = thumbnailUrl.artworkAt(ROW_ART_PX),
+            ResilientAppleCover(
+                model = compactTrackArtworkModel(thumbnailUrl),
                 onState = onArtworkState ?: {},
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -1202,57 +1210,81 @@ private fun SectionHeader(
 ) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
+    val action = shelfHeadingAction(showAllChevron, onShowAll != null)
+    val label = stringResource(Res.string.show_all)
+    val clickableHeader = if (action == ShelfHeadingAction.EXPAND && onShowAll != null)
+        Modifier.clickable(
+            onClickLabel = label,
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClick = onShowAll,
+        ) else Modifier
     Row(
-        modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(clickableHeader)
+            .heightIn(min = 48.dp).padding(horizontal = PAGE_GUTTER),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Row(
-                modifier = if (showAllChevron && onShowAll != null)
-                    Modifier.clickable(onClick = onShowAll) else Modifier,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        ShelfHeading(displayTitle, displaySubtitle, action == ShelfHeadingAction.EXPAND,
+            Modifier.weight(1f).padding(vertical = 10.dp))
+        if (action == ShelfHeadingAction.SHOW_ALL && onShowAll != null) {
             Text(
-                text = displayTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (showAllChevron && onShowAll != null) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = stringResource(Res.string.show_all),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(27.dp),
-                )
-            }
-            }
-            if (displaySubtitle.isNotBlank()) {
-                Text(
-                    text = displaySubtitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (onShowAll != null && !showAllChevron) {
-            Text(
-                text = stringResource(Res.string.show_all),
+                text = label,
                 style = MaterialTheme.typography.titleSmall,
                 color = appleMusicKeyColor(),
-                modifier = Modifier
-                    .clickable(onClick = onShowAll)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onShowAll)
+                    .heightIn(min = 48.dp).wrapContentHeight().padding(start = 12.dp),
             )
         }
     }
 }
+
+internal enum class ShelfHeadingAction { NONE, EXPAND, SHOW_ALL }
+
+internal fun shelfHeadingAction(chevron: Boolean, hasDestination: Boolean) = when {
+    !hasDestination -> ShelfHeadingAction.NONE
+    chevron -> ShelfHeadingAction.EXPAND
+    else -> ShelfHeadingAction.SHOW_ALL
+}
+
+private val shelfWhitespace = Regex("\\s+")
+internal fun shelfSupportingText(title: String, subtitle: String): String {
+    fun normalize(value: String) = value.trim().replace(shelfWhitespace, " ")
+    return subtitle.trim().takeUnless { normalize(it).equals(normalize(title), ignoreCase = true) }.orEmpty()
+}
+
+@Composable
+private fun ShelfHeading(title: String, subtitle: String, chevron: Boolean, modifier: Modifier) {
+    val supporting = shelfSupportingText(title, subtitle)
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+            )
+            if (chevron) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(27.dp),
+                )
+            }
+        }
+        if (supporting.isNotBlank()) {
+            Text(
+                text = supporting,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun localizeShelfTitle(title: String): String {
     val trimmed = title.trim()
@@ -1526,13 +1558,14 @@ private fun HeroCard(
         val isAppleCard = item.browseId?.startsWith("itunes:") == true ||
             item.browseId?.startsWith("apple_music_web:") == true
         val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-        val prominent = nativeShelfArtworkModel(
+        val ams = LocalAmsSupplementalArtwork.current(item)
+        val prominent = ams ?: nativeShelfArtworkModel(
             item.browseId, proof?.artworkUrl ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
         )
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
         )
-        val model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(HEADER_ART_PX)
+        val model = if (ams != null || proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(HEADER_ART_PX)
         val observedArtwork = observeCatalogCardArtwork(item, model, "hero", onArtworkState)
         if (prominent != null || !(hasCatalogIdentity || isAppleCard)) {
             ResilientAppleCover(
@@ -1817,21 +1850,23 @@ internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUM
 internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
     size <= 0 -> CatalogShelfLayout.STANDARD
     role in setOf(
-        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS, CatalogShelfRole.HOME_FOCUS,
         CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
         CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
         CatalogShelfRole.GENRE_STYLE_SONGS, CatalogShelfRole.GENRE_PLAYLIST_SONGS,
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,
+        CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT, CatalogShelfRole.GENRE_INDEX_ARTIST_CONTEXT,
+        CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,
     ) -> CatalogShelfLayout.TRACK_COLUMNS
     role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) ||
         (size >= 4 && role == CatalogShelfRole.HOME_NEW_THIS_WEEK) -> CatalogShelfLayout.FEATURED_RELEASES
-    role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS, CatalogShelfRole.GENRE_PLAYLISTS,
+    role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW, CatalogShelfRole.GENRE_PLAYLISTS,
         CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->
         CatalogShelfLayout.PLAYLIST_COLUMNS
-    role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS ||
+    role in setOf(CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS) ||
         (size >= 4 && role in setOf(CatalogShelfRole.HOME_SINGLES_EPS, CatalogShelfRole.GENRE_SINGLES_EPS,
-            CatalogShelfRole.GENRE_LIVE_ALBUMS)) ->
+            CatalogShelfRole.GENRE_LIVE_ALBUMS,CatalogShelfRole.HOME_LIVE)) ->
         CatalogShelfLayout.ESSENTIAL_LIST
     else -> CatalogShelfLayout.STANDARD
 }
@@ -1952,8 +1987,8 @@ internal fun ShelfCard(
                 if (chart != null) {
                     CatalogChartArtwork(chart)
                 } else if (item.browseId?.startsWith("catalog:GENRE:") == true) {
-                    // Genre is a navigation category. Its typography is
-                    // intentional artwork, not a fabricated release sleeve.
+                    // Keep the category title and gradient fallback. Admitted AMS
+                    // artwork is decorative; the navigation identity is unchanged.
                     val palettes = listOf(
                         listOf(Color(0xFF412A82), Color(0xFF7B3B8E)),
                         listOf(Color(0xFF135960), Color(0xFF178A7C)),
@@ -1968,6 +2003,15 @@ internal fun ShelfCard(
                             .testTag("explore-genre-card"),
                         contentAlignment = Alignment.CenterStart,
                     ) {
+                        nativeShelfArtworkModel("apple_music_web:", item.thumbnailUrl)?.let { artwork ->
+                            ResilientAppleCover(
+                                model = artwork,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.48f)))
+                        }
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.headlineMedium,
@@ -1988,9 +2032,10 @@ internal fun ShelfCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp))
                         val nativePortrait = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl)
-                        val portrait = nativePortrait ?: nativeShelfArtworkModel(item.browseId,
+                        val ams = LocalAmsSupplementalArtwork.current(item)
+                        val portrait = ams ?: nativePortrait ?: nativeShelfArtworkModel(item.browseId,
                             LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl))
-                        val portraitModel = if (item.browseId?.startsWith("apple_music_web:") == true)
+                        val portraitModel = if (ams != null || item.browseId?.startsWith("apple_music_web:") == true)
                             portrait else portrait.artworkAt(CARD_ART_PX)
                         val observedPortrait = observeCatalogCardArtwork(item, portraitModel, "artist_portrait")
                         portrait?.let {
@@ -2016,14 +2061,15 @@ internal fun ShelfCard(
                     val isAppleCard = item.browseId?.startsWith("itunes:") == true ||
                         item.browseId?.startsWith("apple_music_web:") == true
                     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-                    val prominent = nativeShelfArtworkModel(
+                    val ams = LocalAmsSupplementalArtwork.current(item)
+                    val prominent = ams ?: nativeShelfArtworkModel(
                         item.browseId, proof?.artworkUrl
                             ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
                     )
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),
                     )
-                    val model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(CARD_ART_PX)
+                    val model = if (ams != null || proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(CARD_ART_PX)
                     val observedArtwork = observeCatalogCardArtwork(item, model, "square", onArtworkState)
                     if (prominent != null || !(hasCatalogIdentity || isAppleCard)) {
                         ResilientAppleCover(

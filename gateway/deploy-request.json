@@ -1,0 +1,6 @@
+{
+  "request": "authenticated-exact-byte-framing-for-mobile",
+  "requested_at": "2026-12-27T03:04:00Z",
+  "scope": "private metadata only",
+  "target": "aria-index-gateway"
+}

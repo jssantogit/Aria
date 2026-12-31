@@ -1,0 +1,46 @@
+name: Aria Index V2 exact recording pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [refactor/architecture-unification-20261221]
+    paths:
+      - '.github/workflows/aria-index-v2-recording-pilot.yml'
+      - 'app/src/test/java/com/music/aria/AriaIndexTrackCoverageLiveTest.kt'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Download and verify signed index
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-release-public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$RUNNER_TEMP/mb-release-public.der" --output "$RUNNER_TEMP/mb-release-bundle"
+      - name: Evaluate identity and artwork coverage using exact MBIDs
+        env:
+          ARIA_INDEX_TRACK_PILOT: '1'
+          AMS_PORTRAIT_BUNDLE: ${{ runner.temp }}/mb-release-bundle
+          AMS_PORTRAIT_TRUST_KEY: ${{ runner.temp }}/mb-release-public.der
+          ARIA_INDEX_TRACK_OUTPUT: ${{ runner.temp }}/aria-track-pilot
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaIndexTrackCoverageLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-index-v2-recording-coverage
+          path: ${{ runner.temp }}/aria-track-pilot/coverage.json
+      - name: Clean private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-release-bundle" "$RUNNER_TEMP/mb-release-public.der"

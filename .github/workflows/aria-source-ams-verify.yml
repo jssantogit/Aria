@@ -1,0 +1,66 @@
+name: Aria source index — reconcile exact source metadata in AMS BR
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/ams-bridge-request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-source-ams-bridge
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Authenticate immutable candidate evidence and gated contract CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/ams-bridge-request.json
+          root="$RUNNER_TEMP/aria-source-ams-bridge"
+          mkdir -p "$root"
+          jq -e '.schema==1 and (.run|type=="number") and (.head|test("^[a-f0-9]{40}$")) and (.artifact|type=="number") and (.sha256|test("^[a-f0-9]{64}$")) and (.contracts_run|type=="number") and (.contracts_head|test("^[a-f0-9]{40}$"))' "$req" >/dev/null
+          run="$(jq -r .run "$req")"
+          head="$(jq -r .head "$req")"
+          artifact="$(jq -r .artifact "$req")"
+          sha="$(jq -r .sha256 "$req")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .contracts_run "$req")" | jq -e --arg head "$(jq -r .contracts_head "$req")" '.conclusion=="success" and .head_sha==$head' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/hints.zip"
+          echo "$sha  $root/hints.zip" | sha256sum --strict -c -
+          unzip -q "$root/hints.zip" -d "$root"
+          jq -e '.scope=="typed_offline_provider_identity_hints_not_availability" and .summary.queue_distinct==15821' "$root/provider-hints.json" >/dev/null
+      - name: Verify exact linked metadata; pace calls and stop on access denial or quota
+        env:
+          ARIA_SOURCE_BRIDGE_LIVE: '1'
+          ARIA_SOURCE_BRIDGE_BUDGET: '1000'
+          ARIA_SOURCE_BRIDGE_INPUT: ${{ runner.temp }}/aria-source-ams-bridge/provider-hints.json
+          ARIA_SOURCE_BRIDGE_OUTPUT: ${{ runner.temp }}/aria-source-ams-bridge/ams-verified.json
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaSourceProviderBridgeLiveTest'
+          jq -c '.summary' "$ARIA_SOURCE_BRIDGE_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-source-ams-verified-br
+          path: ${{ runner.temp }}/aria-source-ams-bridge/ams-verified.json
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Clean scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-source-ams-bridge"

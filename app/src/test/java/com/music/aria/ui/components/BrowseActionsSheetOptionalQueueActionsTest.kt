@@ -49,7 +49,7 @@ class BrowseActionsSheetOptionalQueueActionsTest {
 
         compose.onNodeWithText(context.getString(R.string.play_next)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.add_to_queue)).assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à playlist").assertExists().performClick()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.add_to_playlist)).assertExists().performClick()
         compose.onNodeWithText(context.getString(R.string.unpin)).assertExists().performClick()
         assertEquals(1, playlistTaps)
         assertEquals(1, pinTaps)
@@ -95,7 +95,7 @@ class BrowseActionsSheetOptionalQueueActionsTest {
         }
         compose.onNodeWithTag("native-solid-browse-header")
             .assertHeightIsEqualTo(112.dp)
-        compose.onNodeWithText("Adicionar à playlist").performClick()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.add_to_playlist)).performClick()
         compose.onNodeWithText("Editar avaliação").performClick()
         assertEquals(1, playlistTaps)
         assertEquals(1, ratingTaps)

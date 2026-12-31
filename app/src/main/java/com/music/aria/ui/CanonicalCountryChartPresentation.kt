@@ -30,14 +30,14 @@ internal fun canonicalCountryChartShelf(
         listOf(
             ShelfItem(
                 title = "Top 100 músicas · ${territory.displayName}",
-                subtitle = (if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) "Apple Music Web" else "Apple Music") + " · Músicas mais tocadas",
+                subtitle = "Músicas mais tocadas",
                 thumbnailUrl = null,
                 videoId = null,
                 browseId = canonicalAppleChartRoute(provider,territory.code,false),
             ),
             ShelfItem(
                 title = "Top 100 álbuns · ${territory.displayName}",
-                subtitle = (if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) "Apple Music Web" else "Apple Music") + " · Álbuns mais tocados",
+                subtitle = "Álbuns mais ouvidos",
                 thumbnailUrl = null,
                 videoId = null,
                 browseId = canonicalAppleChartRoute(provider,territory.code,true),

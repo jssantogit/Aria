@@ -1,0 +1,35 @@
+name: Aria Home — editorial paging and composition contracts
+on:
+  push:
+    branches: [study/aria-home-editorial-20261227]
+    paths:
+      - 'app/src/main/**'
+      - 'app/src/test/**'
+      - 'sharedUi/src/**'
+      - '.github/workflows/aria-home-editorial-contracts.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate editorial sources and paging contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.AppleMusicWebBrowseTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AriaHomeHistoryTest' --tests 'com.music.aria.AriaHomeFocusTest' --tests 'com.music.aria.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AriaPagedCatalogReaderTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-home-editorial-contracts
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14

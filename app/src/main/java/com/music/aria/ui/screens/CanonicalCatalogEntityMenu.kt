@@ -130,6 +130,18 @@ internal fun CanonicalCatalogEntityMenuBody(
         validCatalogMetadataPin(pin)
     val pinned = pinnedItems.any { it.browseId == browseId }
 
+    val playback = catalogCollectionPlaybackActions { command ->
+        val sourceAction = when (command) {
+            CollectionMenuCommand.PLAY -> onAmsPlay
+            CollectionMenuCommand.SHUFFLE -> onAmsShuffle
+            CollectionMenuCommand.PLAY_NEXT -> onAmsPlayNext
+            CollectionMenuCommand.QUEUE -> onAmsAddToQueue
+        }
+        catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+            command.intent, command.shuffle, isCurrent, onDismiss)
+            ?: amsCollectionMenuAction(spec, sourceAction, isCurrent, onDismiss)
+    }
+
     BrowseActionsSheet(
         target = BrowseTarget(
             browseId = browseId,
@@ -144,18 +156,10 @@ internal fun CanonicalCatalogEntityMenuBody(
         onOpenLabel = onOpenLabel,
         // A source-owned collection is metadata; the host may explicitly
         // resolve it against the local library, never synthesize audio.
-        onPlay = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
-            CanonicalCollectionIntent.PLAY_NOW, false, isCurrent, onDismiss)
-            ?: amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
-        onShuffle = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
-            CanonicalCollectionIntent.PLAY_NOW, true, isCurrent, onDismiss)
-            ?: amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
-        onPlayNext = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
-            CanonicalCollectionIntent.ADD_NEXT, false, isCurrent, onDismiss)
-            ?: amsCollectionMenuAction(spec,onAmsPlayNext,isCurrent,onDismiss),
-        onAddToQueue = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
-            CanonicalCollectionIntent.ADD_TO_QUEUE, false, isCurrent, onDismiss)
-            ?: amsCollectionMenuAction(spec,onAmsAddToQueue,isCurrent,onDismiss),
+        onPlay = playback.play,
+        onShuffle = playback.shuffle,
+        onPlayNext = playback.playNext,
+        onAddToQueue = playback.queue,
         onAddToPlaylist = if (onAddAmsCollection != null && spec.ratingTarget.entityId.startsWith("apple_music_web:") &&
             spec.browseType in setOf(BrowseType.ALBUM,BrowseType.PLAYLIST)) {
             { if (isCurrent()) { onDismiss(); onAddAmsCollection() } }
@@ -182,29 +186,10 @@ internal fun CanonicalCatalogEntityMenuBody(
                 }
             }
         } else null,
-        onShare = share@{
-            if (!isCurrent()) return@share
-            onDismiss()
-            val text = buildString {
-                append(title)
-                if (subtitle.isNotBlank()) append(" — ").append(subtitle)
-                spec.sourceUrl?.let { append("\n").append(it) }
-            }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(Intent.createChooser(share, "Compartilhar catálogo"))
+        onShare = canonicalCatalogShareAction(title, subtitle, spec.sourceUrl, isCurrent, onDismiss),
+        onViewSource = catalogSourceViewAction(spec.sourceUrl, isCurrent, onDismiss) { source ->
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
         },
-        onViewSource = spec.sourceUrl?.let { source -> {
-            if (isCurrent()) {
-                onDismiss()
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
-                }
-                Unit
-            }
-        } },
         viewSourceLabel = spec.sourceLabel,
     )
 }

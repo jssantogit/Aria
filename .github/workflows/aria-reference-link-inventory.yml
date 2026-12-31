@@ -1,0 +1,114 @@
+name: Aria — candidate reference catalog URL inventory
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_reference_link_inventory.py','scripts/test_aria_reference_link_inventory.py','.github/workflows/aria-reference-link-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test typed link admission and ambiguity before full snapshot
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_reference_link_inventory.py -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Verify exact official MusicBrainz metadata snapshot
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/reference-links"
+          mkdir -p "$root"
+          cd "$root"
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 23622320128
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          origin="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport"
+          # Dated snapshots expire. Resolve once, pin and validate the signed checksum.
+          if ! curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/LATEST" -o latest.txt; then
+            curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/" -o listings.html
+            grep -oE 'href="[0-9]{8}-[0-9]{6}/"' listings.html | cut -d'"' -f2 | tr -d '/' | sort -u | tail -1 > latest.txt
+          fi
+          snapshot="$(tr -d '\r\n' < latest.txt)"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          printf '%s\n' "$snapshot" > snapshot.txt
+          echo "ARIA_REFERENCE_SNAPSHOT_CANDIDATE $snapshot"
+          base="$origin/$snapshot"
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2"' SHA256SUMS > core.sha256
+          test "$(wc -l < core.sha256)" -eq 1
+          # Resume only the exact same signed file; no alternative source or audio.
+          for attempt in 1 2 3 4 5; do
+            curl -fSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 -C - "$base/mbdump.tar.bz2" -o mbdump.tar.bz2 && break
+            sleep 15
+          done
+          sha256sum --strict -c core.sha256
+      - name: Inventory typed AMS Spotify YTM direct links
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/reference-links"
+          python3 -u scripts/aria_reference_link_inventory.py --core "$root/mbdump.tar.bz2" --snapshot "$(cat "$root/snapshot.txt")" --scratch "$root/scratch" --out "$root/candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="unsigned_link_inventory_not_live_confirmation_not_public_admission"' "$root/candidate/summary.json" >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52314378417
+          name: aria-coverage-research
+          path: ${{ runner.temp }}/baseline
+      - name: Compare identical artists to the original inventory
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os,json,sqlite3,collections,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          rows=json.loads((root/"baseline/coverage.json").read_text())["rows"]
+          assert len({r["mbid"] for r in rows})==len(rows)==1600
+          db=sqlite3.connect((root/"reference-links/candidate/reference-links-candidate.sqlite").as_uri()+"?mode=ro",uri=True)
+          counts=collections.Counter()
+          for row in rows:
+              ids=[r[0] for r in db.execute("SELECT provider FROM candidate_links WHERE kind='artist' AND mbid=?",(row["mbid"],))]
+              counts["+".join(sorted(ids)) or "none"]+=1
+              counts["before_multi"]+=int(len(row["providers"])>=2)
+              counts["after_multi"]+=int(len(ids)>=2)
+              counts["after_ams"]+=int("ams" in ids)
+          assert counts["before_multi"]==131
+          if (root/"reference-links/snapshot.txt").read_text().strip()=="20261226-002605":
+              assert (counts["after_multi"],counts["after_ams"])==(614,631),counts
+          print("SAME_SAMPLE",dict(counts))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reference-link-candidate-inventory
+          path: ${{ runner.temp }}/reference-links/candidate/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build and verify unsigned reciprocal lookup
+        run: |
+          root="$RUNNER_TEMP/reference-links"
+          python3 -u scripts/aria_reference_candidate_lookup.py --database "$root/candidate/reference-links-candidate.sqlite" --summary "$root/candidate/summary.json" --output "$root/lookup" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reference-candidate-lookup
+          path: ${{ runner.temp }}/reference-links/lookup/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/reference-links"

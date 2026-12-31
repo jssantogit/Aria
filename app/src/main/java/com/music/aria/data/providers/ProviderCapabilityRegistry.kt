@@ -87,6 +87,7 @@ internal object ProviderCapabilityRegistry {
         openSubsonicConfigured: Boolean = false,
         lastfmPublicConfigured: Boolean = false,
         musicBrainzIndexConfigured: Boolean = false,
+        spotifyConfigured: Boolean = false,
     ): List<ProviderInventoryEntry> = buildList {
         // 1. Catalog, Identity & Discography
         add(
@@ -179,6 +180,54 @@ internal object ProviderCapabilityRegistry {
                 readiness = amsReadiness(),
                 supportsReordering = true,
                 notes = "Kotlin-native Apple Music; explicit provider choice required",
+            ))
+        }
+        add(ProviderInventoryEntry(
+            key = BuiltInProviderKeys.YOUTUBE_MUSIC,
+            capability = ProviderCapability.CHART_MOST_PLAYED,
+            tab = ProviderSettingsTab.STATISTICS_AND_CHARTS,
+            displayName = "YouTube Music",
+            readiness = ProviderReadiness.READY,
+            supportsReordering = true,
+            notes = "Kotlin-native YouTube Music charts (audio-only, no video charts); explicit provider choice required",
+        ))
+        for (capability in listOf(
+            ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY,
+        )) {
+            add(ProviderInventoryEntry(
+                key = BuiltInProviderKeys.YOUTUBE_MUSIC,
+                capability = capability,
+                tab = ProviderSettingsTab.CATALOG,
+                displayName = "YouTube Music",
+                readiness = ProviderReadiness.READY,
+                supportsReordering = true,
+                notes = "Kotlin-native YouTube Music catalog (no video, playback or download); explicit provider choice required",
+            ))
+        }
+
+        // Independent, explicit visual fallback permissions. The exact
+        // MusicBrainz URL relation bridge requires the provider's editorial
+        // capability as well; no automatic enablement or name-based match.
+        for (capability in listOf(ProviderCapability.ARTIST_ARTWORK,ProviderCapability.RELEASE_ARTWORK)){
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.APPLE_MUSIC_WEB,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="Apple Music",readiness=amsReadiness(),
+                supportsReordering=true,notes="Imagens vinculadas ao catálogo Apple Music."))
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.YOUTUBE_MUSIC,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="YouTube Music",readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Artwork por identidade nativa verificada; não inclui vídeo."))
+            add(ProviderInventoryEntry(key=BuiltInProviderKeys.SPOTIFY,capability=capability,
+                tab=ProviderSettingsTab.ARTWORK,displayName="Spotify",
+                readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Artwork de catálogo público por identidade nativa verificada; autorização explícita."))
+        }
+
+        for (capability in listOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY)) {
+            add(ProviderInventoryEntry(
+                key=BuiltInProviderKeys.SPOTIFY,capability=capability,tab=ProviderSettingsTab.CATALOG,
+                displayName="Spotify",
+                readiness=ProviderReadiness.READY,
+                supportsReordering=true,notes="Metadados de catálogo público; autorização explícita, sem login pessoal.",
             ))
         }
 

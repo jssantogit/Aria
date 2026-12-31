@@ -1,0 +1,85 @@
+name: Aria — artwork fallback and Android draw timing
+on:
+  push:
+    branches: [study/aria-artwork-fallback-20261229, fix/aria-integrated-search-20261229]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    env:
+      ARIA_COVER_PROJECTION: ${{ github.workspace }}/cover-projection/index.json
+      ARIA_ART_SAMPLE: ${{ github.workspace }}/app/build/cover-input
+      ARIA_VERIFIED_SESSION_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aria-framework
+          key: aria-preview-android-14-10818077-16-13921718-i7-v1
+      - name: Verify Robolectric runtime and resource frameworks before tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aria-framework"
+          cd "$RUNNER_TEMP/aria-framework"
+          verify_jar() {
+            test -s "$1" && test -s "$1.sha512" || return 1
+            local hash
+            hash=$(awk 'NR==1{print $1}' "$1.sha512")
+            [[ $hash =~ ^[0-9a-fA-F]{128}$ ]] || return 1
+            printf '%s  %s\n' "$hash" "$1" | sha512sum --check --strict
+          }
+          for version in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+            file="android-all-instrumented-$version.jar"
+            if verify_jar "$file"; then continue; fi
+            for host in maven-central.storage-download.googleapis.com repo.maven.apache.org repo1.maven.org; do
+              url="https://$host/maven2/org/robolectric/android-all-instrumented/$version/$file"
+              opts=(--fail --silent --show-error --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 45)
+              curl "${opts[@]}" "$url.sha512" -o "$file.sha512" || continue
+              curl "${opts[@]}" "$url" -o "$file" || continue
+              if verify_jar "$file"; then break; fi
+            done
+            verify_jar "$file" || exit 1
+          done
+      - name: Compile and verify provider ordering and cancellation
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaNativeArtworkIdentityTest --tests com.music.aria.AppleVerifiedEditionArtworkResolverTest --tests com.music.aria.AppleVerifiedGroupCardArtworkResolverTest --tests com.music.aria.CoverArtArchiveFallbackTest --tests com.music.aria.CanonicalPublicArtworkPriorityTest --tests com.music.aria.AppleCoverRecoveryTest --tests com.music.aria.data.canvas.VisualArtworkPrefetchTest
+      - name: Pin public release IDs for independent archive checks
+        run: |
+          mkdir -p "$ARIA_ART_SAMPLE"
+          printf '%s\n' f8f79f3a-3a63-3286-a43d-0135c1a59fea eef3606d-0843-370f-8ea9-73b949e8bdfc ca6b19c7-08b3-4d98-a5db-d73a08562a73 > "$ARIA_ART_SAMPLE/releases"
+      - name: Collect verified search samples
+        run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaVerifiedSearchSessionLiveTest
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52540220830
+          name: aria-engine-projection
+          path: ${{ github.workspace }}/cover-projection
+      - name: Render cold and warm covers in Android
+        run: |
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaArtworkDrawTest
+      - name: Report available timing even on Android runtime failure
+        if: always()
+        run: |
+          if test -d app/build/cover-report; then cat app/build/cover-report/*.tsv | tee -a "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: artwork-timing
+          path: app/build/cover-report/*.tsv
+          if-no-files-found: warn
+          retention-days: 7

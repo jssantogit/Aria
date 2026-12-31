@@ -1,0 +1,23 @@
+name: Aria Index — verified genre counts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-genre-count-report.yml','scripts/aria_index_genre_count_report.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read exact verified genre proof and report coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/jssantogit/Aria/actions/artifacts/17919093485/zip > "$RUNNER_TEMP/genre-proof.zip"
+          python3 scripts/aria_index_genre_count_report.py "$RUNNER_TEMP/genre-proof.zip"

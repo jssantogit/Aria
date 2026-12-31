@@ -1,0 +1,55 @@
+name: Aria Index catalog depth study
+on:
+  push:
+    branches: ['study/aria-index-catalog-depth']
+    paths:
+      - '.github/workflows/aria-index-catalog-depth-study.yml'
+      - 'scripts/aria_index_catalog_depth_study.py'
+      - 'scripts/test_aria_index_catalog_depth_study.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic controls
+        run: python3 -m unittest discover -s scripts -p test_aria_index_catalog_depth_study.py
+      - name: Verify official derived snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport
+          snapshot="$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 64 "$base/LATEST")"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          root="$base/$snapshot"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" {print}' SHA256SUMS > derived.sha256
+          test "$(wc -l < derived.sha256)" -eq 1
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          sha256sum --strict -c derived.sha256
+      - name: Assess independent genre membership
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_catalog_depth_study.py --derived mbdump-derived.tar.bz2 --snapshot "$SNAPSHOT" --output catalog-depth.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalog-depth-aggregate
+          path: catalog-depth.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,38 @@
+name: Aria Index — census Discogs public published S3 export
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-discogs-public-export-census.yml']
+permissions:
+  contents: read
+concurrency:
+  group: aria-discogs-official-dump
+  cancel-in-progress: false
+jobs:
+  census:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test track counts and bounded cardinality estimates
+        run: python3 -m unittest discover -s scripts -p test_aria_discogs_census.py -v
+      - name: Measure full official CC0 release dump, authenticate entire compressed stream
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-census"
+          mkdir -p "$root"
+          # Use the historically published public S3 dump distribution documented by MTG Discogs-VI; no authentication, spoofing, scraping or retry on denial.
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 16384 'https://discogs-data-dumps.s3.us-west-2.amazonaws.com/data/2026/discogs_20261201_CHECKSUM.txt' -o "$root/discogs_20261201_CHECKSUM.txt"
+          grep -E '[a-fA-F0-9]{64} .*discogs_20261201_releases.xml.gz' "$root/discogs_20261201_CHECKSUM.txt"
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --max-time 19800 --speed-limit 32768 --speed-time 180 'https://discogs-data-dumps.s3.us-west-2.amazonaws.com/data/2026/discogs_20261201_releases.xml.gz' | \
+            python3 scripts/aria_discogs_census.py --filename discogs_20261201_releases.xml.gz --checksum "$root/discogs_20261201_CHECKSUM.txt" --output "$root/census.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-discogs-cc0-census
+          path: ${{ runner.temp }}/discogs-census/census.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/discogs-census"

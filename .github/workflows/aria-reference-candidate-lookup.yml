@@ -1,0 +1,36 @@
+name: Aria Index — unsigned exact native candidate lookup
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_reference_candidate_lookup.py','scripts/test_aria_reference_candidate_lookup.py','.github/workflows/aria-reference-candidate-lookup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify candidate lookup contract
+        run: python3 -m unittest discover -s scripts -p 'test_aria_reference_candidate_lookup.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-reference-link-candidate-inventory
+          run-id: 52240745775
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/reference-candidate-input
+      - name: Build and reconcile unsigned exact routes
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/reference-candidate-input"
+          python3 -u scripts/aria_reference_candidate_lookup.py --database "$src/reference-links-candidate.sqlite" --summary "$src/summary.json" --output "$RUNNER_TEMP/reference-candidate-output" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reference-candidate-lookup
+          path: ${{ runner.temp }}/reference-candidate-output
+          if-no-files-found: error
+          retention-days: 14

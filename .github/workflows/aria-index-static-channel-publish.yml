@@ -1,0 +1,47 @@
+name: Aria Index — private static channel proof and activation
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['scripts/aria_index_static_channel_request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-static-channel-activation
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify channel contracts
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v
+      - name: Authenticate four complete receipts and stage private nonlatest prereleases
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          ARIA_SOURCE_TOKEN: ${{ github.token }}
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 scripts/aria_index_static_channel_publish.py stage --request scripts/aria_index_static_channel_request.json --output "$RUNNER_TEMP/aria-channel"
+      - name: Verify exact paged ranges via independent read-only credential
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 scripts/aria_index_static_channel_publish.py probe --output "$RUNNER_TEMP/aria-channel"
+      - name: Activate signed channel with prior blob guard
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 scripts/aria_index_static_channel_publish.py activate --output "$RUNNER_TEMP/aria-channel"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-static-channel-proof
+          path: |
+            ${{ runner.temp }}/aria-channel/stage.json
+            ${{ runner.temp }}/aria-channel/reader-proof.json
+            ${{ runner.temp }}/aria-channel/envelope.json
+          if-no-files-found: error
+          retention-days: 30

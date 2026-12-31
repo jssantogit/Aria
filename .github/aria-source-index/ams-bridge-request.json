@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "run": 51793589792,
+  "head": "bcf17005e94785524dcb0fff413d7bc32d9b7ab4",
+  "artifact": 17852883061,
+  "sha256": "a29e00777e430ba7287fdfa44c773f91c6e44619fc856fa95f71ed81629b8cb4",
+  "contracts_run": 51794348157,
+  "contracts_head": "2f4966c7d834f4a357e525834f12c1cbf8e5e410"
+}

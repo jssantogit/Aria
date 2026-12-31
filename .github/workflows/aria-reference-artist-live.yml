@@ -1,0 +1,40 @@
+name: Aria — live reference identity observation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ARIA_REFERENCE_LIVE: '1'
+      ARIA_REFERENCE_REPORT: ${{ github.workspace }}/reference-observation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Typed identity tests and bounded live metadata
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaReferenceArtistLiveTest'
+      - name: Report independent catalog proof, not track identity
+        if: always()
+        run: |
+          if test -f reference-observation/reference-artist-observation.tsv; then
+            cat reference-observation/reference-artist-observation.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reference-artist-observation
+          path: |
+            reference-observation/
+            app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 7

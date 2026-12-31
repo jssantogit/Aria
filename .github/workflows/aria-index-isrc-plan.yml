@@ -1,0 +1,43 @@
+name: Aria Index — plan catalog-wide ISRC batch resolution
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-isrc-plan.yml','scripts/aria_index_isrc_plan.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate expanded catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/isrc-plan"
+          mkdir -p "$root/base" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51860346102" | jq -e '.head_sha=="e1d7f86717f1fb55e1589e2389e097efd990312e" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816" | jq -e '.workflow_run.id==51860346102 and .digest=="sha256:cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816/zip" > "$root/base.zip"
+          echo "cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0  $root/base.zip" | sha256sum --strict -c -
+          unzip -q "$root/base.zip" -d "$root/base"
+          (cd "$root/base"; sha256sum --strict -c SHA256SUMS)
+      - name: Generate all locally unique ISRC candidates
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/isrc-plan"
+          python3 scripts/aria_index_isrc_plan.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" --output "$root/output/plan.jsonl" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum plan.jsonl manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-isrc-resolution-plan
+          path: ${{ runner.temp }}/isrc-plan/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/isrc-plan"

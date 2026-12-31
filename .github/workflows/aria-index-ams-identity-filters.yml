@@ -1,0 +1,64 @@
+name: Aria Index — AMS UPC, equivalent IDs and complete native credits
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-ams-identity-filters.yml','app/src/test/java/com/music/aria/AriaAmsIdentityFiltersLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-ams-discography-depth
+  cancel-in-progress: false
+jobs:
+  identities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Authenticate bounded previously verified source IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ams-filters";mkdir -p "$root"
+          for spec in 'isrc 51874059101 347418a6d9db6a44c739143f4789b7dbd5a36934 17883627878 7856a82317ca0da92f0cf2bda103f615fd09028000970fd2a31dbb8b5c4ba5a0' 'album 51867918636 c7d0bf4c95bd4bbdfcf2fc28b5b7abcdcbdded6e 17881640471 e7f7d91ffed0543af18845b6c4dc2f40fa6caea974f0d71c8cf4c3fc35769048' 'song 51870365516 dc7aaddd46966bea079e1946525e0e68fb9654fa 17882270271 e730b47c1c1909f5a4beb451d899e5269369dec9bac49650350158449e8a35cc'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+          done
+      - name: Compile and test provider identity boundaries
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AppleMusicWebEditorialGatewayTest' --tests '*AriaGlobalIsrcBridgeLiveTest'
+      - name: Test bounded provider metadata only
+        env:
+          ARIA_AMS_IDENTITY_FILTERS_LIVE: '1'
+          ARIA_AMS_FILTER_ISRC: ${{ runner.temp }}/ams-filters/isrc/resolution.json
+          ARIA_AMS_FILTER_ALBUMS: ${{ runner.temp }}/ams-filters/album/album-ownership.json
+          ARIA_AMS_FILTER_SONGS: ${{ runner.temp }}/ams-filters/song/song-artist-bridge.json
+          ARIA_AMS_FILTER_OUTPUT: ${{ runner.temp }}/ams-filters/receipt.json
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaAmsIdentityFiltersLiveTest'
+          jq -e '.scope=="bounded_ams_native_identity_filter_evidence_only" and .calls<=100' "$ARIA_AMS_FILTER_OUTPUT" >/dev/null
+          echo "ARIA_AMS_IDENTITY_FILTERS $(jq -c 'del(.receipts)' "$ARIA_AMS_FILTER_OUTPUT")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-ams-native-identity-filter-evidence
+          path: ${{ runner.temp }}/ams-filters/receipt.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ams-filters"

@@ -1,0 +1,49 @@
+name: Aria — three public reference catalog validation
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/main/java/com/music/aria/data/catalog/provider/spotify/SpotifyAnonymousCatalogHttp.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceReader.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceEvidence.kt','app/src/test/java/com/music/aria/AriaTripartiteReferenceLiveTest.kt','.github/workflows/aria-tripartite-reference-live.yml']
+# Superseded revisions need not consume a second runner for the same contract.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  tripartite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_TRIPARTITE_LIVE: '1'
+      ARIA_TRIPARTITE_REPORT: ${{ github.workspace }}/tripartite-reference
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify real three-catalog metadata and exact independent proofs
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaTripartiteReferenceLiveTest' --tests 'com.music.aria.data.catalog.provider.spotify.SpotifyAnonymousCatalogHttpTest'
+      - name: Report source coverage and separate pair confirmation
+        if: always()
+        run: |
+          if test -d tripartite-reference; then
+            for f in tripartite-reference/source-observation.tsv tripartite-reference/pair-confirmation.tsv tripartite-reference/integrity-rejections.txt; do
+              if test -f "$f"; then cat "$f" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+            done
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-three-reference-catalogs
+          path: |
+            tripartite-reference/
+            app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 7

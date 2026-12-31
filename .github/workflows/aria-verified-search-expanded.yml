@@ -1,0 +1,48 @@
+name: Aria — expanded verified public search corpus
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['app/src/test/java/com/music/aria/AriaVerifiedSearchExpandedLiveTest.kt','.github/workflows/aria-verified-search-expanded.yml','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceEvidence.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaVerifiedReferenceGraph.kt','app/src/main/java/com/music/aria/ui/AriaContributionUiSession.kt','app/src/main/java/com/music/aria/ui/AriaSearchRelevancePolicy.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaReferenceSearchEvidence.kt','app/src/main/java/com/music/aria/data/catalog/metadata/AriaDirectReferenceReader.kt']
+  workflow_dispatch:
+# Superseded revisions need not consume a second runner for the same contract.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ARIA_VERIFIED_EXPANDED_LIVE: '1'
+      ARIA_VERIFIED_EXPANDED_REPORT: ${{ github.workspace }}/verified-expanded
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Execute broader actual production search corpus
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaVerifiedSearchExpandedLiveTest'
+      - name: Show exact intent measurements
+        if: always()
+        run: |
+          if test -f verified-expanded/expanded.tsv; then
+            cat verified-expanded/expanded.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-expanded-verified-search
+          path: |
+            verified-expanded/
+            app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 7

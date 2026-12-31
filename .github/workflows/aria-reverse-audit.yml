@@ -1,0 +1,152 @@
+name: Aria live chart and catalog reconciliation
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths:
+      - 'app/src/**/AriaStaticChannel*.kt'
+      - 'app/src/**/MusicBrainzIndexAndroidRuntime.kt'
+      - 'app/src/**/AriaTrackHints*.kt'
+      - 'app/src/**/AriaReferenceSearchEvidence.kt'
+      - 'app/src/**/AriaCountryRankingWindow.kt'
+      - 'scripts/aria_chart_*.py'
+      - 'scripts/test_aria_chart_*.py'
+      - 'scripts/*aria_recording_identity.py'
+      - 'scripts/*aria_index_catalog_reconciliation.py'
+      - 'scripts/*aria_period_crosswalk.py'
+      - 'scripts/*aria_reverse_audit.py'
+      - 'scripts/Aria*Chart*Test.kt'
+      - 'scripts/AriaEditionTest.kt'
+      - 'scripts/AriaLocaleTest.kt'
+      - '.github/workflows/aria-reverse-audit.yml'
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: aria-chart-history-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Test catalog, chart and period identity contracts
+        env:
+          PYTHONPATH: index-ref/scripts:scripts
+        run: |
+          set -eu
+          for suite in chart_remote chart_android chart_ledger recording_identity chart_pipeline chart_enrichment period_crosswalk reverse_audit index_catalog_matching index_catalog_reconciliation; do
+            python3 "scripts/test_aria_$suite.py"
+          done
+      - name: Recover private catalog or replay prior verified evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/aria_chart_checkpoint.py restore
+      - name: Build ephemeral signed preview against authenticated read-only channel
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          python3 scripts/aria_chart_android.py previous
+          python3 scripts/aria_chart_remote.py preview
+      - name: Resolve trusted link inventory and verify archive and database
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: scripts
+        run: python3 -c 'from aria_chart_pipeline import inventory, Path, os; inventory(Path(os.environ["RUNNER_TEMP"]))'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Stage previous private index and verify Android search and country window
+        env:
+          ARIA_HINTS_PROJECT: ${{ github.workspace }}
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:mergeDevDebugAssets :app:testDevDebugUnitTest --tests com.music.aria.AriaTrackHintsTest --tests com.music.aria.AriaStaticChannelTest --tests com.music.aria.AriaAuthorialPlaylistTest --tests com.music.aria.AriaVerifiedReferenceGraphTest
+      - name: Collect current AMS song charts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          cp scripts/{AriaReverseChartTest,AriaChartGapTest,AriaEditionTest,AriaLocaleTest}.kt app/src/test/java/com/music/aria/
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaReverseChartTest
+      - name: Restore index once and reconcile gaps, editions and locales from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_reverse_audit.py
+      - name: Validate cross-provider evidence and build private catalog overlay
+        run: python3 -u scripts/aria_chart_checkpoint.py apply
+      - name: Check updated SQLite projection in merged DevDebug assets
+        env:
+          ARIA_HINTS_PROJECT: ${{ github.workspace }}
+        run: |
+          python3 scripts/aria_chart_android.py current
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:mergeDevDebugAssets :app:testDevDebugUnitTest --tests com.music.aria.AriaTrackHintsTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reverse-report
+          path: |
+            ${{ runner.temp }}/charts.json
+            ${{ runner.temp }}/reference.json
+            ${{ runner.temp }}/reverse-report.json
+            ${{ runner.temp }}/gap-search.json
+            ${{ runner.temp }}/editions.json
+            ${{ runner.temp }}/pending.json
+            ${{ runner.temp }}/locales.json
+            ${{ runner.temp }}/local-search.json
+            ${{ runner.temp }}/enrichment.json
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-catalog-state
+          path: ${{ runner.temp }}/catalog-checkpoint/
+          retention-days: 90
+          if-no-files-found: error
+  refresh:
+    needs: reconcile
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: aria-static-channel-activation
+      cancel-in-progress: false
+    env:
+      MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-catalog-state
+          path: ${{ runner.temp }}/catalog-checkpoint
+      - name: Rebuild exact private projection from validated checkpoint
+        run: python3 scripts/aria_chart_android.py current
+      - name: Sign next channel sequence
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+        run: python3 scripts/aria_chart_remote.py stage
+      - name: Verify signed roots and remote ranges independently
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: python3 scripts/aria_chart_remote.py probe
+      - name: Activate only against the verified prior blob
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: python3 scripts/aria_chart_remote.py activate

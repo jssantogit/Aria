@@ -1,0 +1,36 @@
+name: Aria — crafted editorial direction
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_editorial_crafted_direction.py','.github/workflows/aria-editorial-crafted-direction.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Blender Python and native cover renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-core fonts-noto-cjk libcairo2 libgl1 libxrender1 libxi6 libxkbcommon0 libsm6
+          python -m pip install Pillow==11.3.0 fonttools==4.59.0 cairosvg==2.8.2 numpy==1.26.4 bpy==4.3.0
+          python -c 'import bpy; print(bpy.app.version_string)'
+      - name: Render six crafted compositions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -u scripts/aria_editorial_crafted_direction.py --out "$RUNNER_TEMP/aria-crafted-direction"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-crafted-direction
+          path: ${{ runner.temp }}/aria-crafted-direction/
+          if-no-files-found: error
+          retention-days: 14

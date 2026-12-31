@@ -1,0 +1,45 @@
+name: Aria — live audio editorial projection
+on:
+  push:
+    branches: [fix/aria-independent-editorial-composer-20261227]
+    paths: ['.github/workflows/aria-editorial-projection-live.yml','app/src/test/java/com/music/aria/AriaEditorialProjectionLiveTest.kt']
+permissions:
+  contents: read
+jobs:
+  rooms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ARIA_EDITORIAL_PROJECTION_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate production compositor using live typed rooms
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaEditorialProjectionLiveTest'
+      - name: Extract room evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          p=pathlib.Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.AriaEditorialProjectionLiveTest.xml")
+          r=ET.parse(p).getroot()
+          for n in r.iter('system-out'):
+              for line in (n.text or '').splitlines():
+                  if line.startswith('ARIA_EDITORIAL_PROJECTION|'):print(line)
+          assert int(r.attrib['tests'])==1 and int(r.attrib['skipped'])==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-editorial-projection-live
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14

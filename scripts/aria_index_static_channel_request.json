@@ -1,0 +1,42 @@
+{
+  "generation": "af22953022f736739c20156755fcf1c375bda983c32088f3d826d255e09c4228",
+  "full_proof_sha256": "adb42b65f046264908d1f020ad763a9c366986100e85716f39cb1ed9656cac22",
+  "families": {
+    "catalog": {
+      "run": 51952794004,
+      "head": "7826c23dbd7a171d969c06dfffc942306132c63f",
+      "artifact_id": 17915917381,
+      "artifact_sha256": "f9acd2d3f5f374d7b6a62304a9f4106908ddaa82644938d63987d3ca5dfcffda",
+      "root_sha256": "d7ba2f2c435fe01d5eaf16b966aaf98f9f02a35924dbaf93c63f7bcc2ed8637f",
+      "release_id": 498466581,
+      "tag": "aria-static-v2-catalog-af22953022f73673"
+    },
+    "lookup": {
+      "run": 51955794814,
+      "head": "f8fee0f1aafe6df7497a63d323b136f22ad693be",
+      "artifact_id": 17917342379,
+      "artifact_sha256": "c6b246a802a832b6d6fa1fb011d12fcc1254e65028cb19e820be9ff90d69bc2c",
+      "root_sha256": "240ee18c9ad25cc8d74a37a3c5e78c96b48b9fa9b4f00f926bbee65381b07170",
+      "release_id": 498504611,
+      "tag": "aria-static-v2-lookup-af22953022f73673"
+    },
+    "genre": {
+      "run": 51952794004,
+      "head": "7826c23dbd7a171d969c06dfffc942306132c63f",
+      "artifact_id": 17919093485,
+      "artifact_sha256": "e646cf64a8fa9e6098bf46bdfbf500433a01d40d7c79cb0bb77abe623f6f8a39",
+      "root_sha256": "5fbdb307c3d763a860e7fc9af4454a4879f163b4ef490639d7af4e0a623bdf48",
+      "release_id": 498547740,
+      "tag": "aria-static-v2-genre-af22953022f73673"
+    },
+    "entities": {
+      "run": 51995338668,
+      "head": "3209f1a74b0da044fced210fc47278d7f3be058d",
+      "artifact_id": 17935321920,
+      "artifact_sha256": "28cdc2a2ceb7a98470a58a4461725bf613aa5a94bcff9a30edf02d9899105391",
+      "root_sha256": "c157eaf791ca8d5888e43e0916bdc4031c4a9b3d51e538d5bc62b2849e838aee",
+      "release_id": 498821254,
+      "tag": "aria-static-v2-entities-af22953022f73673"
+    }
+  }
+}

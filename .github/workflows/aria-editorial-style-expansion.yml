@@ -1,0 +1,35 @@
+name: Aria — supplemental editorial art styles
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_editorial_style_expansion.py','docs/branding/editorial-style-expansion-pilot/**','.github/workflows/aria-editorial-style-expansion.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the original cover renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-core fonts-noto-cjk libcairo2
+          python -m pip install Pillow==11.3.0 fonttools==4.59.0 cairosvg==2.8.2 numpy==2.1.3
+      - name: Render twenty-four independent composition concepts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -u scripts/aria_editorial_style_expansion.py --out "$RUNNER_TEMP/aria-style-expansion"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-style-expansion
+          path: ${{ runner.temp }}/aria-style-expansion/
+          if-no-files-found: error
+          retention-days: 14

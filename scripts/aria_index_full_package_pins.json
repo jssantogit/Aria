@@ -1,0 +1,62 @@
+{
+  "base": {
+    "run": 51886003975,
+    "head": "4e54e05e22a481dfedb91387e7ccbdacc039ddc4",
+    "artifact_id": 17891525013,
+    "zip_sha256": "181ecb717b8a19c1bdd361b980ceba418098e1fa09b06b9e4e55b153be808615"
+  },
+  "bank": {
+    "run": 51900355690,
+    "head": "33b9328668908b93ece2f254e5481efe5e79cd14",
+    "artifact_id": 17893976369,
+    "zip_sha256": "60e26c52799d060647dfc592cce393e5c5c1243f466e28f95a4f8c2d6b78989a"
+  },
+  "mbctx": {
+    "run": 51903430658,
+    "head": "686025f7a2dd05692dada2a7b2ffd968a84ea464",
+    "artifact_id": 17894634434,
+    "zip_sha256": "9d6de6ce4a40c18476ba6a469b4bfe063d14db0b0c3dae8de77d1699cf001b8d"
+  },
+  "dcctx": {
+    "run": 51903272462,
+    "head": "0684c4bcd83e782ac508642fb4c5c98774ac69a7",
+    "artifact_id": 17895827735,
+    "zip_sha256": "e98caf69f3b800e86fa5eff62c7904765112bbd1f1d97c23a3d9ef9109c9fa4b"
+  },
+  "graph": {
+    "run": 51894477232,
+    "head": "347244631d0da106d012c85faf1da8a3dac85b67",
+    "artifact_id": 17891880284,
+    "zip_sha256": "339dfe82a833cb11dacdb691372db2da44cf5f1685fc59bd066a7f6c95753024"
+  },
+  "inf": {
+    "run": 51896974777,
+    "head": "a0aef6da6ff235d40d8209ab8c05ea2ddded685c",
+    "artifact_id": 17892067576,
+    "zip_sha256": "d7096e5830a839c6eccfc0b0df7256230dbe2bee9d16822b29b5805d00b997fb"
+  },
+  "aliases": {
+    "run": 51890121861,
+    "head": "8a98f5ddfc54fc5ff8fab1785f853307922ebd96",
+    "artifact_id": 17890849814,
+    "zip_sha256": "12e7777511735252b32b1ed878fb43625bda9b200f05e4505a8a5a22e971cb65"
+  },
+  "plan": {
+    "run": 51888819533,
+    "head": "c42c931558814be58f6f54ceddbd66ef8bf04a5a",
+    "artifact_id": 17890042133,
+    "zip_sha256": "89da0b40df7219e9afadab1a59d25255c7e65b37d2362478aacae8f98e302752"
+  },
+  "acoustic": {
+    "run": 51896530590,
+    "head": "d4f2ccfdf3f7aa8596346718e60045c7cbca05e5",
+    "artifact_id": 17897180474,
+    "zip_sha256": "b9c16eb5be11a79375b4a24ae80b9f8d74bc16587f5b0d4c79cf5d293ec220d6"
+  },
+  "editions": {
+    "run": 51918795956,
+    "head": "37657b879729e146962b0a49e7538fac8edecc51",
+    "artifact_id": 17901919783,
+    "zip_sha256": "cddef5da729c70bd737621b03a71e522336edec6e83d99ac8c4436d86e24d3c3"
+  }
+}

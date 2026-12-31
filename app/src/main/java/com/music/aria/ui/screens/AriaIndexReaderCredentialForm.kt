@@ -1,13 +1,11 @@
 package com.music.aria.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,80 +15,91 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.AriaIndexCredentialVault
-import com.music.aria.data.catalog.metadata.isValidAriaIndexReaderToken
+import com.music.aria.data.catalog.metadata.ariaGatewayOrigin
+import com.music.aria.data.catalog.metadata.AriaIndexGatewayClient
+import com.music.aria.data.catalog.metadata.AriaGatewayLoginResult
+import com.music.aria.ui.components.NativeSettingsPrimaryAction
+import com.music.aria.ui.components.NativeSettingsSecondaryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Device-local optional credential; no stored secret is ever projected into the UI. */
+/** A dedicated Providers account page; no passwords are persisted or restored into the fields. */
 @Composable
 internal fun AriaIndexReaderCredentialForm() {
-    val context = LocalContext.current
-    val vault = remember(context) { AriaIndexCredentialVault(context) }
-    val scope = rememberCoroutineScope()
-    var configured by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(vault) { configured = withContext(Dispatchers.IO) { vault.configured() } }
-
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
-        Text("Aria-Index", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (configured) "Credencial de leitura cadastrada."
-            else "Sem credencial de atualização remota.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            "Use apenas o token fine-grained de leitura do repositório privado Aria-Index. " +
-                "O índice local permanece disponível sem este token; a descoberta exige autorização MusicBrainz.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        OutlinedTextField(
-            value = input, onValueChange = { input = it.take(256) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
-            label = { Text("Token de leitura") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        )
-        Row {
-            TextButton(
-                enabled = !busy && isValidAriaIndexReaderToken(input.trim()),
-                onClick = {
-                    val secret = input.trim()
-                    input = ""
-                    busy = true
-                    message = null
-                    scope.launch {
-                        try {
-                            val saved = withContext(Dispatchers.IO) { vault.store(secret) }
-                            if (saved) configured = true
-                            message = if (saved) "Credencial salva." else "Não foi possível salvar com segurança."
-                        } finally { busy = false }
+    val context=LocalContext.current
+    val origin=ariaGatewayOrigin()
+    val vault=remember(context){AriaIndexCredentialVault(context)}
+    val revision by AriaIndexCredentialVault.changes.collectAsStateWithLifecycle()
+    val scope=rememberCoroutineScope()
+    var connected by remember{mutableStateOf<Boolean?>(null)}
+    var username by remember{mutableStateOf("")}
+    var password by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    var feedback by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(vault,revision){connected=withContext(Dispatchers.IO){vault.readGateway()!=null}}
+    fun login(){
+        if(origin==null||busy||username.isBlank()||password.isEmpty())return
+        val user=username;val secret=password
+        password="";busy=true;feedback=null
+        scope.launch{
+            try{
+                when(val result=withContext(Dispatchers.IO){AriaIndexGatewayClient(origin,{true}).login(user,secret)}){
+                    is AriaGatewayLoginResult.Success->{
+                        val saved=withContext(Dispatchers.IO){vault.storeGateway(result.session)}
+                        if(saved){connected=true;username=""}
+                        else feedback="Não foi possível salvar a sessão."
                     }
-                },
-            ) { Text("Salvar") }
-            TextButton(
-                enabled = !busy && configured,
-                onClick = {
-                    busy = true
-                    input = ""
-                    message = null
-                    scope.launch {
-                        try {
-                            val cleared = withContext(Dispatchers.IO) { vault.clear() }
-                            if (cleared) configured = false
-                            message = if (cleared) "Atualização remota desativada." else "Não foi possível remover."
-                        } finally { busy = false }
-                    }
-                },
-            ) { Text("Remover") }
+                    AriaGatewayLoginResult.Invalid->feedback="Usuário ou senha incorretos."
+                    AriaGatewayLoginResult.RateLimited->feedback="Aguarde um momento antes de tentar novamente."
+                    AriaGatewayLoginResult.Unavailable->feedback="Não foi possível conectar. Tente novamente."
+                }
+            }finally{busy=false}
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
+    fun logout(){
+        if(busy)return
+        busy=true;feedback=null
+        scope.launch{
+            try{
+                val cleared=withContext(Dispatchers.IO){vault.clearGateway()}
+                if(cleared){connected=false;username="";password=""}
+                else feedback="Não foi possível desconectar."
+            }finally{busy=false}
+        }
+    }
+    SettingsGroupSurface(modifier=Modifier.padding(horizontal=16.dp)){
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            AriaIndexAccountFields(connected,origin!=null,username,password,busy,feedback,
+                onUsernameChange={username=it.take(128)},onPasswordChange={password=it.take(512)},onLogin=::login,onLogout=::logout)
+        }
+    }
+}
+
+@Composable
+internal fun AriaIndexAccountFields(
+    connected:Boolean?,configured:Boolean,username:String,password:String,busy:Boolean,feedback:String?,
+    onUsernameChange:(String)->Unit,onPasswordChange:(String)->Unit,onLogin:()->Unit,onLogout:()->Unit,
+){
+    when{
+        !configured->Text("Catálogo indisponível nesta versão.",style=MaterialTheme.typography.bodyMedium)
+        connected==null->Text("Verificando conexão…",style=MaterialTheme.typography.bodyMedium)
+        connected==true->{
+            Text("Conectado ao catálogo",style=MaterialTheme.typography.bodyMedium,
+                modifier=Modifier.testTag("providers-aria-index-connected"))
+            NativeSettingsSecondaryAction(label="Desconectar conta",onClick=onLogout,enabled=!busy)
+        }
+        else->{
+            ProviderInlineField(label="Usuário",value=username,onValueChange=onUsernameChange,enabled=!busy)
+            ProviderInlineField(label="Senha",value=password,onValueChange=onPasswordChange,enabled=!busy,secret=true)
+            NativeSettingsPrimaryAction(label="Entrar",onClick=onLogin,
+                enabled=!busy&&username.isNotBlank()&&password.isNotEmpty(),loading=busy,
+                tag="providers-aria-index-sign-in")
+        }
+    }
+    feedback?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
 }

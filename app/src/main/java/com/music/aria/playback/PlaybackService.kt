@@ -552,6 +552,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private var player: ExoPlayer? = null
     private val canonicalBatchQueueMutex = Mutex()
+    private val ariaStationOwnership = AriaStationQueueOwnership()
+    private var ariaStationRefill:Job?=null
 
     /**
      * The idle player. Between transitions it holds nothing; to arm one,
@@ -4432,7 +4434,9 @@ class PlaybackService : MediaLibraryService() {
             val token = args.getString(EXTRA_CANONICAL_BATCH_TOKEN) ?: return@withLock false
             // Consumption precedes any suspension, so stale/doubled callbacks
             // and Activity recreation cannot apply the same operation twice.
-            val plan = CanonicalBatchQueueRequests.take(token) ?: return@withLock false
+            val submission = CanonicalBatchQueueRequests.takeSubmission(token) ?: return@withLock false
+            val plan = submission.plan
+            val station = submission.station
             SmartCollectionPlaybackTrace.stage(plan, "session_received")
             // Prevent oversized/untrusted commands from even triggering a
             // database scan; the policy will also enforce the same cap.
@@ -4453,6 +4457,7 @@ class PlaybackService : MediaLibraryService() {
                 com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
             if (!previewsAllowed()) return@withLock false
             val prior = captureCanonicalBatchSnapshot(exo)
+            if (station != null && !ariaStationOwnership.admit(station, plan, prior)) return@withLock false
             val prepared = try {
                 prepareCanonicalBatch(plan)
             } catch (cancelled: CancellationException) {
@@ -4471,12 +4476,18 @@ class PlaybackService : MediaLibraryService() {
                 actual = live,
                 freshSelections = prepared.freshSelections,
             )
-            val edit = decision as? CanonicalBatchQueueDecision.Apply ?: run {
+            val normalEdit = decision as? CanonicalBatchQueueDecision.Apply ?: run {
                 val code = (decision as? CanonicalBatchQueueDecision.Reject)?.reason?.name
                     ?: "unknown_policy"
                 SmartCollectionPlaybackTrace.stage(plan, "session_rejected", code)
                 return@withLock false
             }
+
+            if (station != null && !ariaStationOwnership.admit(station, plan, live)) return@withLock false
+            val edit = if (station?.mode == AriaStationBatchMode.REFILL) {
+                val insertion = ariaStationOwnership.refillInsertion(station,live) ?: return@withLock false
+                normalEdit.copy(insertionIndex=insertion)
+            } else normalEdit
 
             // No credential-bearing requests or URLs cross MediaSession.
             val previewsByIndex = plan.amsPreviewSlots.associateBy { it.index }
@@ -4523,7 +4534,9 @@ class PlaybackService : MediaLibraryService() {
             }
             // One owner-thread Media3 insertion, with no setMediaItems that
             // could erase played history, active context or pending tiers.
-            if (!previewsAllowed() || captureCanonicalBatchSnapshot(exo) != live) {
+            if (!previewsAllowed() || captureCanonicalBatchSnapshot(exo) != live ||
+                (station != null && (!ariaStationOwnership.admit(station,plan,live) ||
+                    ListenTogether.state.value.inParty || CastController.state.value.casting || castPlayback.active))) {
                 SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "timeline_or_preview_permission_changed")
                 return@withLock false
             }
@@ -4544,12 +4557,26 @@ class PlaybackService : MediaLibraryService() {
                     if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
                     exo.play()
                 }
+                val stationCommitted=if(station==null){
+                    ariaStationOwnership.clear();ariaStationRefill?.cancel();ariaStationRefill=null;true
+                }else ariaStationOwnership.committed(
+                    station,plan,live,captureCanonicalBatchSnapshot(exo),edit.insertionIndex,
+                    entries.mapNotNull{it.queueEntryId},
+                )
+                if(station!=null&&stationCommitted){
+                    station.continuation?.committed(plan)
+                    if(station.mode==AriaStationBatchMode.START){
+                        ariaStationRefill?.cancel();ariaStationRefill=null
+                        station.continuation?.let(::startAriaStationRefill)
+                    }
+                }
                 saveQueueSnapshotImmediately(exo)
                 SmartCollectionPlaybackTrace.stage(
                     plan, if (edit.startPlayback) "play_requested" else "queue_applied",
                 )
-                true
+                stationCommitted
             } catch (_: Exception) {
+                ariaStationOwnership.clear()
                 SmartCollectionPlaybackTrace.onPlaybackStopped()
                 SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "player_command_exception")
                 // A consumed one-shot token must never be replayed after an
@@ -4557,6 +4584,31 @@ class PlaybackService : MediaLibraryService() {
                 false
             }
         }
+
+    /** Session-owned refill survives navigation, but each window is
+     * bounded and rechecks the source lease, actual timeline and local asset
+     * identities before the service can mutate the queue. */
+    private fun startAriaStationRefill(source:AriaStationPlaybackSession){
+        ariaStationRefill=scope.launch(Dispatchers.Main){
+            while(isActive&&source.current()){
+                delay(900)
+                val exo=player?:break
+                if(ListenTogether.state.value.inParty||CastController.state.value.casting||castPlayback.active)break
+                val snapshot=captureCanonicalBatchSnapshot(exo)
+                val remaining=ariaStationOwnership.remaining(source.id,snapshot)?:break
+                if(remaining>5||snapshot.transitioning||!exo.playWhenReady)continue
+                val plan=try{withContext(Dispatchers.IO){source.prepare(AriaStationBatchMode.REFILL)}}
+                    catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}
+                    ?:break
+                if(!source.current())break
+                val live=captureCanonicalBatchSnapshot(exo)
+                val left=ariaStationOwnership.remaining(source.id,live)?:break
+                if(left>5||live.transitioning)break
+                val token=CanonicalBatchQueueRequests.submit(plan,source.guard(AriaStationBatchMode.REFILL))
+                if(!executeCanonicalBatch(Bundle().apply{putString(EXTRA_CANONICAL_BATCH_TOKEN,token)}))break
+            }
+        }
+    }
 
     /** Start one canonical remote item without exposing provider-native identity. */
     private fun startCanonicalRemotePlayback(args: Bundle) {

@@ -1,0 +1,39 @@
+name: Aria source index — bounded AMS batch contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-ams-batch-contracts.yml'
+      - 'app/src/test/java/com/music/aria/AriaSourceProviderBridgeLiveTest.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebCatalog.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebEditorialGateway.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebTransport.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebOperationRegistry.kt'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run exact identifier, transport, gateway and preview separation contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*AriaSourceProviderBridgeLiveTest' --tests '*AppleMusicWebOperationsTest' \
+            --tests '*AppleMusicWebTransportPolicyTest' --tests '*AppleMusicWebEditorialGatewayTest'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: aria-source-ams-batch-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore

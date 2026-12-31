@@ -101,7 +101,7 @@ internal fun projectCanonicalHomeEditorial(
         ),
         evidenceAuthorized = apple in catalogEditorialOrder,
     )
-    return selectCatalogEditorial(
+    val primary = selectCatalogEditorial(
         catalogEditorialOrder, mapOf(
             mb to if (canonicalWorldwideLoading && admittedMusicBrainzShelves.isEmpty())
                 UiState.Loading else UiState.Success(
@@ -113,6 +113,25 @@ internal fun projectCanonicalHomeEditorial(
         ),
         surface = CatalogEditorialSurface.HOME,
     )
+    return withIndependentHomeContributions(primary,catalogEditorialOrder,listOf(
+        HomeEditorialSource(BuiltInProviderKeys.APPLE_MUSIC_WEB,amsEditorial,::verifyAppleHomeContribution),
+    ))
+}
+
+/** Native action validation belongs to the adapter boundary, not the
+ * catalog's role selection. This is the first wired contributor; the same
+ * catalog roles can later receive independently verified Index/YTM/Spotify data. */
+private fun verifyAppleHomeContribution(role:CatalogShelfRole,item:com.music.aria.data.model.ShelfItem):Boolean {
+    val id=item.browseId ?: return false
+    if(!id.startsWith("apple_music_web:") ||
+        com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,id)==null) return false
+    val kind=id.split(':').getOrNull(2) ?: return false
+    return when(role) {
+        CatalogShelfRole.HOME_STATIONS -> kind=="station"
+        CatalogShelfRole.HOME_DJ_MIXES,CatalogShelfRole.HOME_ESSENTIAL_ALBUMS -> kind=="album"
+        CatalogShelfRole.HOME_UPDATED_PLAYLISTS -> kind=="playlist"
+        else -> kind in setOf("album","song","artist","playlist","station")
+    }
 }
 
 /**
@@ -160,15 +179,16 @@ internal fun projectCanonicalHomeDisplay(
 ): List<HomeShelf> {
     val selectedShelves = (selection.state as? UiState.Success)?.data
         .takeIf { selection.admittedProvider != null }.orEmpty()
-    val sourceShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val primaryShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsHomeWithTrendingContinuation(selectedShelves,amsPaging) else selectedShelves
+    val sourceShelves = primaryShelves + selection.homeComplements.map { it.shelf }
     val sourceArtists = if (selection.admittedProvider == BuiltInProviderKeys.ITUNES)
-        appleEditorialMemberArtists(sourceShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
+        appleEditorialMemberArtists(primaryShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
             CatalogEditorialSurface.HOME) else null
     val editorial = listOfNotNull(countryChartShelf?.takeIf { it.items.isNotEmpty() }) +
         sourceShelves + listOfNotNull(sourceArtists) +
         listOfNotNull(communityShelf?.takeIf { it.items.isNotEmpty() &&
-            (selection.admittedProvider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
+            (!selection.hasHomeContributor(BuiltInProviderKeys.APPLE_MUSIC_WEB) ||
                 sourceShelves.none { source -> source.title == it.title }) }) +
         listOfNotNull(personalRecommendationShelf?.takeIf { it.items.isNotEmpty() }) +
         listOfNotNull(chartArtistsShelf?.takeIf { it.items.isNotEmpty() })
@@ -471,7 +491,8 @@ internal fun projectCanonicalGenreDisplay(
     val signedIndex = if ((indexForPrimary || indexForAms) &&
         chosen.state is UiState.Success && mbIndexResolution != null)
         musicBrainzShardCommunityShelf(mbIndexResolution, base,
-            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
+            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence),
+            tag.orEmpty())
     else null
     val community = signedIndex ?: if (chosen.state is UiState.Success && chosen.admittedProvider in communityAuthorized)
         projectGenreCommunityShelf(
@@ -519,3 +540,16 @@ internal fun projectCanonicalGenreDisplay(
     // evidence. Use exactly the selection that composed the visible landing.
     return CatalogGenreDisplay(state, chosen.admittedProvider)
 }
+
+internal fun homePersonalAccessAllowed(enabled: Boolean, token: String, fresh: Boolean): Boolean =
+    enabled && token.isNotBlank() && fresh
+
+internal fun homePersonalTapAllowed(
+    enabled: Boolean,
+    token: String,
+    fresh: Boolean,
+    visible: List<HomeShelf>,
+    heading: String?,
+    item: com.music.aria.data.model.ShelfItem,
+): Boolean = homePersonalAccessAllowed(enabled, token, fresh) &&
+    visible.any { it.title == heading && item in it.items }

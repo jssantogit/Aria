@@ -5,7 +5,6 @@ import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCursor
 import com.music.aria.data.catalog.metadata.discogs.DiscogsGranularRead
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.CatalogShelfRole
-import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 
 /** Discogs genre reads never change existing native shelves or a competing source. */
@@ -129,33 +128,13 @@ internal fun discogsGenreContinuationShelf(
     paging: DiscogsGenrePageSnapshot,
 ): HomeShelf? {
     if (!selectedProviderIsDiscogs || paging.tag != tag) return null
-    val visibleIds = original.flatMap { it.items }
-        .mapNotNull { it.browseId }.toMutableSet()
-    val rows = paging.releases.asSequence()
-        .map { row ->
-            ShelfItem(
-                title = row.title,
-                subtitle = listOfNotNull(
-                    discogsArtistNameForGranularShelf(row.artist),
-                    row.year?.toString(),
-                ).joinToString(" · "),
-                thumbnailUrl = null,
-                videoId = null,
-                browseId = row.browseId,
-            )
-        }
-        .filter { row ->
-            row.browseId?.let(visibleIds::add) == true
-        }
-        .toList()
+    val rows = catalogContinuationCards(
+        original, paging.releases.asSequence().map(::discogsContinuationCard),
+    )
     return rows.takeIf { it.isNotEmpty() }?.let {
         HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
-
-/** Preserve Discogs' existing verified display sanitization, not source IDs. */
-private fun discogsArtistNameForGranularShelf(source: String): String =
-    com.music.aria.ui.screens.discogsArtistDisplayName(source)
 
 /** Do not page an artist supplement or an Apple/MusicBrainz release shelf. */
 internal fun canonicalGenreShowsDiscogsReleases(state: UiState<List<HomeShelf>>): Boolean =

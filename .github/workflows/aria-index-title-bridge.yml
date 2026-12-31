@@ -1,0 +1,48 @@
+name: Aria Index — artist-scoped title matching audit
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-title-bridge.yml','scripts/aria_index_title_bridge.py','scripts/test_aria_index_title_bridge.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test normalization and ambiguity handling
+        run: python3 -m unittest discover -s scripts -p test_aria_index_title_bridge.py -v
+      - name: Authenticate existing catalog and provider observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-title-bridge"
+          mkdir -p "$root"
+          for spec in 'base 51860346102 e1d7f86717f1fb55e1589e2389e097efd990312e 17879292816 cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0' 'ams 51863025167 8749e3451ed5ca5b79e954090015a34f8380f3ba 17879454726 000d933f3b0b4cd7fdfdabd4bd22918a2c65ea025d31061a59500bcfdddf520b'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            rm "$root/$name.zip"
+          done
+          (cd "$root/base"; sha256sum --strict -c SHA256SUMS)
+      - name: Measure title and artist constrained candidates without live calls
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-title-bridge"
+          python3 scripts/aria_index_title_bridge.py --database "$root/base/aria-index.sqlite" --manifest "$root/base/manifest.json" --report "$root/ams/discography-coverage.json" --output "$root/title-matches.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-title-bridge-review
+          path: ${{ runner.temp }}/aria-title-bridge/title-matches.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-title-bridge"

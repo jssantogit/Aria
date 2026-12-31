@@ -10,7 +10,24 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile
 
-VERSIONS = ('14-robolectric-10818077-i7', '15-robolectric-12650502-i7')
+# DefaultSdkProvider in the Robolectric release used by app/build.gradle.kts.
+FRAMEWORKS = {
+    '4.16.1': {34: '14-robolectric-10818077-i7', 35: '15-robolectric-13954326-i7'},
+}
+
+
+def required_frameworks():
+    app = Path(__file__).resolve().parents[1] / 'app'
+    gradle = (app / 'build.gradle.kts').read_text(encoding='utf-8')
+    versions = set(re.findall(r'"org\.robolectric:robolectric:([^"]+)"', gradle))
+    if len(versions) != 1 or not versions.issubset(FRAMEWORKS):
+        raise ValueError(f'Update framework pins for Robolectric {sorted(versions)}')
+    pins = FRAMEWORKS[versions.pop()]
+    test = app / 'src/test/java/com/music/aria/RobolectricFrameworkAvailabilityTest.kt'
+    sdk = re.search(r'@Config\(\s*sdk\s*=\s*\[([0-9,\s]+)\]', test.read_text(encoding='utf-8'))
+    if not sdk or {int(v) for v in sdk[1].split(',') if v.strip()} != set(pins):
+        raise ValueError('Offline framework pins and SDK preflight must cover the same API levels')
+    return pins.values()
 REPOSITORIES = (
     'https://maven-central.storage-download.googleapis.com/maven2',
     'https://repo.maven.apache.org/maven2',
@@ -85,7 +102,7 @@ def prepare(directory, version):
 def main():
     directory = Path(sys.argv[1]).resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    for version in VERSIONS:
+    for version in required_frameworks():
         prepare(directory, version)
 
 

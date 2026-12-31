@@ -1,0 +1,19 @@
+name: Aria Index — private metadata HTTP contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-http-api.yml','scripts/aria_index_http_api.py','scripts/test_aria_index_http_api.py']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test network boundary with real SQLite fixtures
+        run: python3 -m unittest discover -s scripts -p 'test_aria_index_http_api.py' -v

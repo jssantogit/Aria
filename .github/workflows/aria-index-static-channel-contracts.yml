@@ -1,0 +1,15 @@
+name: Aria Index — static channel gate contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['scripts/aria_index_static_channel_publish.py','scripts/test_aria_index_static_channel_publish.py','.github/workflows/aria-index-static-channel-contracts.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p 'test_aria_index_static_channel_publish.py' -v

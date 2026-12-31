@@ -1,0 +1,55 @@
+name: Aria — period relevance reference pilot
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_period_ranking.py','scripts/test_aria_period_ranking.py','app/src/test/java/com/music/aria/AriaPeriodReferenceLiveTest.kt','.github/workflows/aria-period-reference.yml']
+permissions:
+  contents: read
+jobs:
+  ranking-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify independent period evidence and provider consensus
+        run: python3 -u scripts/test_aria_period_ranking.py
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ARIA_PERIOD_REFERENCE_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Inventory authorized public period references, metadata only
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AriaPeriodReferenceLiveTest'
+      - name: Emit counts, not source playlist contents
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          reports=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AriaPeriodReferenceLiveTest.xml'))
+          assert len(reports)==1 and ET.parse(reports[0]).getroot().attrib['skipped']=='0'
+          p=Path(os.environ['RUNNER_TEMP'])/'aria-period-reference.json'
+          data=json.loads(p.read_text())
+          assert data['scope']=='bounded_retrospective_metadata_reference_not_playback'
+          print('ARIA_PERIOD_REFERENCE_INVENTORY',json.dumps(data['inventory']))
+          print('ARIA_PERIOD_REFERENCE_SAMPLE_SIZE',len(data['observations']))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-period-reference-metadata
+          path: ${{ runner.temp }}/aria-period-reference.json
+          if-no-files-found: error
+          retention-days: 14

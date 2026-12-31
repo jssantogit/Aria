@@ -1,0 +1,47 @@
+name: Aria Index — stream CC0 Discogs December CSV mirror census
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-discogs-kaggle-census.yml','scripts/aria_discogs_kaggle_census.py']
+permissions:
+  contents: read
+concurrency:
+  group: aria-discogs-official-dump
+  cancel-in-progress: false
+jobs:
+  census:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install documented streaming ZIP reader
+        run: python3 -m pip install 'stream-unzip==0.0.101'
+      - name: Verify public CC0 metadata and exact release file size
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-kaggle-census"
+          mkdir -p "$root"
+          dataset=ofurkancoban/discogs-data-dumps-december-2026
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/view/$dataset" -o "$root/metadata.json"
+          jq -e '.licenseName=="CC0: Public Domain" and .title=="Discogs Data Dumps (December 2026)"' "$root/metadata.json" >/dev/null
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 --max-filesize 5000000 "https://www.kaggle.com/api/v1/datasets/list/$dataset" -o "$root/files.json"
+          jq -e '[(.datasetFiles // .files // .resources // [])[]|select(.name=="discogs_20261201_releases.csv" and .totalBytes==33024619121)]|length==1' "$root/files.json" >/dev/null
+      - name: Stream only the public release metadata CSV; count without unpacking to disk
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/discogs-kaggle-census"
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --max-time 19800 --speed-limit 32768 --speed-time 180 "https://www.kaggle.com/api/v1/datasets/download/ofurkancoban/discogs-data-dumps-december-2026/discogs_20261201_releases.csv" | \
+            python3 scripts/aria_discogs_kaggle_census.py --expected-size 33024619121 --output "$root/census.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-discogs-kaggle-census
+          path: ${{ runner.temp }}/discogs-kaggle-census/census.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/discogs-kaggle-census"

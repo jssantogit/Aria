@@ -119,6 +119,8 @@ fun ProvidersScreen(
     onEditWebDav: () -> Unit,
     onEditSmb: () -> Unit,
     onConfirmJioSaavn: () -> Unit,
+    initialTab: ProviderSettingsTab = ProviderSettingsTab.CATALOG,
+    indexAccount: Boolean = false,
 ) {
     val configs by SourceRegistry.configs.collectAsState()
     val webdavUrl by AppSettings.webdavUrl.collectAsState()
@@ -139,11 +141,11 @@ fun ProvidersScreen(
     // An unsaved reorder draft must not revive after process recreation.
     var editing by remember { mutableStateOf(false) }
     // Search-category presentation: one active origin tab, never accordion sections.
-    var selectedTabName by rememberSaveable { mutableStateOf(ProviderSettingsTab.CATALOG.name) }
+    var selectedTabName by rememberSaveable { mutableStateOf(initialTab.name) }
     var tabBeforeOrganize by remember { mutableStateOf<String?>(null) }
     var categorySearch by rememberSaveable { mutableStateOf("") }
     var connections by rememberSaveable { mutableStateOf(false) }
-    var accountDetail by remember { mutableStateOf<ProviderAccountDetail?>(null) }
+    var accountDetail by remember { mutableStateOf<ProviderAccountDetail?>(if(indexAccount) ProviderAccountDetail.ARIA_INDEX else null) }
     var remoteLibraryDetail by remember { mutableStateOf<ProviderRemoteLibraryTarget?>(null) }
     var staged by remember { mutableStateOf<Map<ProviderCapability, List<ProviderKey>>>(emptyMap()) }
     var initialStaged by remember { mutableStateOf<Map<ProviderCapability, List<ProviderKey>>>(emptyMap()) }
@@ -156,6 +158,13 @@ fun ProvidersScreen(
     var listenBrainzTokenInput by remember { mutableStateOf("") }
     var discogsSavedHint by remember { mutableStateOf<String?>(null) }
     var credentialSaving by remember { mutableStateOf(false) }
+    val indexCredentialRevision by com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsState()
+    var indexConnected by remember { mutableStateOf(false) }
+    LaunchedEffect(connections, indexCredentialRevision) {
+        indexConnected = connections && withContext(Dispatchers.IO) {
+            com.music.aria.data.catalog.metadata.AriaIndexCredentialVault(context).readGateway() != null
+        }
+    }
 
     // The encrypted vault exposes only a four-character display hint.
     // Re-read it on every entrance to Connections (including process restore).
@@ -182,7 +191,7 @@ fun ProvidersScreen(
             saving || credentialSaving -> Unit
             // A nested account page returns to Connections, never to
             // Accounts & Integrations outside the Provider navigation tree.
-            accountDetail != null -> accountDetail = null
+            accountDetail != null -> if(indexAccount) onBack() else accountDetail = null
             connections -> {
                 discogsToken = ""
                 listenBrainzTokenInput = ""
@@ -238,34 +247,7 @@ fun ProvidersScreen(
         }
     }
 
-    fun publishCompatibility(capability: ProviderCapability) {
-        if (capability == ProviderCapability.LYRICS_LOOKUP) {
-            ProviderRuntime.authorityOrNull()?.currentLyricsProjection(
-                AppSettings.lyricsSourceOrder.value, AppSettings.lyricsSources.value,
-            )?.let { projected ->
-                AppSettings.lyricsSourceOrder.value = projected.order
-                AppSettings.lyricsSources.value = projected.enabled
-            }
-        }
-        if (capability == ProviderCapability.LISTENING_STATISTICS) {
-            // Legacy scrobblers still read AppSettings; mirror ONLY after a
-            // confirmed canonical preference commit, never on optimistic tap.
-            val saved = ProviderRuntime.state?.value?.configured?.get(capability).orEmpty()
-            val lastfm = saved.any { it.key.providerId == "lastfm" && it.enabled }
-            val listenBrainz = saved.any { it.key.providerId == "listenbrainz" && it.enabled }
-            AppSettings.setLastfmEnabled(lastfm)
-            AppSettings.setLastfmScrobbleEnabled(lastfm)
-            AppSettings.setListenBrainzEnabled(listenBrainz)
-        }
-        if (capability == ProviderCapability.EXTENSION_PLAYBACK) {
-            ProviderRuntime.authorityOrNull()?.currentExtensionsProjection(configs)
-                ?.let { projected ->
-                    SourceRegistry.applyProviderProjection(projected + configs.filterNot {
-                        it.kind == SourceKind.ADDON || it.kind == SourceKind.CUSTOM_MODULE
-                    })
-                }
-        }
-    }
+
 
     fun toggle(entry: ProviderInventoryEntry, enabled: Boolean) {
         if (saving || snapshot.status == ProviderSessionStatus.BOOTING) return
@@ -376,6 +358,7 @@ fun ProvidersScreen(
             ) {
                 when (target) {
                     ProviderAccountDetail.LASTFM -> ProviderLastFmAccountForm()
+                    ProviderAccountDetail.ARIA_INDEX -> AriaIndexReaderCredentialForm()
                     ProviderAccountDetail.SOULSEEK -> SoulseekAccountSettingsScreen(
                         contentPadding = PaddingValues(0.dp),
                         embeddedInProviders = true,
@@ -440,8 +423,10 @@ fun ProvidersScreen(
                     onSaveListenBrainzToken = ::saveListenBrainzToken,
                     onOpenAccounts = { accountDetail = ProviderAccountDetail.LASTFM },
                     onOpenSoulseek = { accountDetail = ProviderAccountDetail.SOULSEEK },
+                    showAriaIndex = "musicbrainz" in available && com.music.aria.data.catalog.metadata.ariaGatewayOrigin() != null,
+                    ariaIndexConnected = indexConnected,
+                    onOpenAriaIndex = { accountDetail = ProviderAccountDetail.ARIA_INDEX },
                 )
-                if ("musicbrainz" in available) AriaIndexReaderCredentialForm()
             }
         }
         return
@@ -1119,4 +1104,34 @@ private fun ProviderSettingsTab.providerIcon() = when (this) {
     ProviderSettingsTab.STATISTICS_AND_CHARTS -> Icons.Rounded.Tune
     ProviderSettingsTab.AUDIO_AND_EXTENSIONS -> Icons.Rounded.Headphones
     ProviderSettingsTab.DOWNLOADS -> Icons.Rounded.Download
+}
+
+internal fun publishCompatibility(capability: ProviderCapability) {
+    if (capability == ProviderCapability.LYRICS_LOOKUP) {
+        ProviderRuntime.authorityOrNull()?.currentLyricsProjection(
+            AppSettings.lyricsSourceOrder.value, AppSettings.lyricsSources.value,
+        )?.let { projected ->
+            AppSettings.lyricsSourceOrder.value = projected.order
+            AppSettings.lyricsSources.value = projected.enabled
+        }
+    }
+    if (capability == ProviderCapability.LISTENING_STATISTICS) {
+        // Legacy scrobblers still read AppSettings; mirror ONLY after a
+        // confirmed canonical preference commit, never on optimistic tap.
+        val saved = ProviderRuntime.state?.value?.configured?.get(capability).orEmpty()
+        val lastfm = saved.any { it.key.providerId == "lastfm" && it.enabled }
+        val listenBrainz = saved.any { it.key.providerId == "listenbrainz" && it.enabled }
+        AppSettings.setLastfmEnabled(lastfm)
+        AppSettings.setLastfmScrobbleEnabled(lastfm)
+        AppSettings.setListenBrainzEnabled(listenBrainz)
+    }
+    if (capability == ProviderCapability.EXTENSION_PLAYBACK) {
+        val configs = SourceRegistry.configs.value
+        ProviderRuntime.authorityOrNull()?.currentExtensionsProjection(configs)
+            ?.let { projected ->
+                SourceRegistry.applyProviderProjection(projected + configs.filterNot {
+                    it.kind == SourceKind.ADDON || it.kind == SourceKind.CUSTOM_MODULE
+                })
+            }
+    }
 }

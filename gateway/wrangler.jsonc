@@ -1,0 +1,28 @@
+{
+  "name": "aria-index-gateway",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-26",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "ratelimits": [
+    {
+      "name": "LOGIN_RATE",
+      "namespace_id": "82426061",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
+    },
+    {
+      "name": "READ_RATE",
+      "namespace_id": "82426062",
+      "simple": {
+        "limit": 240,
+        "period": 60
+      }
+    }
+  ]
+}

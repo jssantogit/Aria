@@ -203,6 +203,33 @@ internal class AppleMusicWebPolicyTransport(
                     params.keys.all { it in setOf("platform", "name", "genre", "l") })
             } else require(params.keys.all { it in setOf("limit", "offset", "l", "sort") })
         }
+        if (capability == ProviderCapability.EDITORIAL_DISCOGRAPHY && path.endsWith("/songs")) {
+            val ids = params["ids"]?.split(',').orEmpty()
+            val codes = params["filter[isrc]"]?.split(',').orEmpty()
+            val byId = params.keys == setOf("ids", "include") && params["include"] == "artists" &&
+                ids.size in 1..25 && ids.distinct().size == ids.size &&
+                ids.all { it.matches(Regex("[1-9][0-9]{0,11}")) }
+            val byIsrc = params.keys == setOf("filter[isrc]", "include", "limit") &&
+                params["include"] == "artists" && params["limit"] == "25" &&
+                codes.size in 1..20 && codes.distinct().size == codes.size &&
+                codes.all { it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")) }
+            val equivalents=params["filter[equivalents]"]?.split(',').orEmpty()
+            val byEquivalent=params.keys==setOf("filter[equivalents]","include","limit") &&
+                params["include"]=="artists" && params["limit"]=="25" &&
+                equivalents.size in 1..8 && equivalents.distinct().size==equivalents.size &&
+                equivalents.all { it.matches(Regex("[1-9][0-9]{0,11}")) }
+            require(byId || byIsrc || byEquivalent) { "Unsupported linked song metadata lookup" }
+        }
+        if (capability == ProviderCapability.EDITORIAL_DISCOGRAPHY && Regex("/v1/catalog/[a-z]{2}/albums").matches(path) &&
+            params.keys.any { it.startsWith("filter[") }) {
+            val filter=params.keys.singleOrNull { it.startsWith("filter[") }
+            val values=filter?.let { params[it] }?.split(',').orEmpty()
+            require(filter in setOf("filter[upc]","filter[equivalents]") &&
+                params.keys==setOf(filter,"include","limit") && params["include"]=="artists" && params["limit"]=="25" &&
+                values.size in 1..8 && values.distinct().size==values.size &&
+                (if (filter=="filter[upc]") values.all { appleMusicWebGtin(it)!=null } && values.map(::appleMusicWebGtin).distinct().size==values.size
+                 else values.all { it.matches(Regex("[1-9][0-9]{0,11}")) })) { "Unsupported linked album filter" }
+        }
         if (capability == ProviderCapability.EDITORIAL_DISCOGRAPHY && path.endsWith("/artists")) {
             val ids = params["ids"]?.split(',').orEmpty()
             require(params.keys == setOf("ids") && ids.size in 1..12 &&

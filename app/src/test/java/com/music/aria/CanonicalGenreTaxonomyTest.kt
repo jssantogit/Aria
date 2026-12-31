@@ -52,6 +52,15 @@ class CanonicalGenreTaxonomyTest {
         assertTrue(children.items.all { it.videoId == null && it.thumbnailUrl == null })
     }
 
+    @Test fun relationAndSearchCardsUseTheSameExactGenreArtwork() {
+        val metal = canonicalExploreGenreForBrowseId("catalog:GENRE:metal")!!
+        val covers = mapOf("death metal" to "https://is1-ssl.mzstatic.com/death.jpg")
+        val children = canonicalExploreGenreRelationsShelf(metal, covers = covers)!!.items
+        assertEquals(covers["death metal"], children.single { it.browseId == "catalog:GENRE:death metal" }.thumbnailUrl)
+        assertTrue(children.filter { it.browseId != "catalog:GENRE:death metal" }.all { it.thumbnailUrl == null })
+        assertEquals(covers["death metal"], canonicalExploreGenreSearchHits("death metal", covers = covers).first().thumbnailUrl)
+    }
+
     @Test fun searchIsAccentInsensitiveAndCategoriesAreNotAudio() {
         assertEquals("catalog:GENRE:metal", canonicalExploreGenreSearchHits("metal").first().browseId)
         val death = canonicalExploreGenreSearchHits("death metal").first()
@@ -62,6 +71,31 @@ class CanonicalGenreTaxonomyTest {
         assertTrue(canonicalExploreGenreSearchHits("camara").any { it.title == "Música de câmara" })
         assertTrue(canonicalExploreGenreSearchHits("x").isEmpty())
         assertTrue(canonicalExploreGenreSearchHits("fabricated-tag").isEmpty())
+    }
+
+    @Test fun exactTaxonomyRoutesIncludingEverySubgenreAreSearchable() {
+        for (genre in canonicalAllExploreGenres) {
+            val result = canonicalExploreGenreSearchHits(genre.tag, limit = 12)
+            assertTrue("Missing exact route: ${genre.tag}",
+                result.any { it.browseId == canonicalGenreBrowseId(genre) })
+            assertEquals(result.map { it.browseId }.distinct(), result.map { it.browseId })
+            assertTrue(result.all { it.videoId == null && it.subtitle == "Categoria" })
+            assertEquals(genre, canonicalExploreGenreForBrowseId(canonicalGenreBrowseId(genre)))
+        }
+    }
+
+    @Test fun familiarSpellingsFindTheSameCategoryWithoutProviderNames() {
+        val terms = mapOf("Kpop" to "k-pop", "K–pop" to "k-pop",
+            "k pop" to "k-pop", "hiphop" to "hip-hop",
+            "R&B" to "rnb", "rhythm and blues" to "rnb",
+            "vocal jazz" to "vocal jazz", "progressive-metal" to "progressive metal",
+            "alternative country" to "alt-country")
+        for ((query, tag) in terms) {
+            val result = canonicalExploreGenreSearchHits(query).first()
+            assertEquals("catalog:GENRE:$tag", result.browseId)
+            assertEquals("Categoria", result.subtitle)
+        }
+        assertTrue(canonicalExploreGenreSearchHits("invented jazz artist").isEmpty())
     }
 
     @Test fun relatedEdgesAreDirectAndAcyclicAtEveryDepth() {

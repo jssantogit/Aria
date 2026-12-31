@@ -453,8 +453,12 @@ internal fun DetailScreen(
     onArtistReleaseSearch: ((String) -> Unit)? = null,
     /** Same Apple discography pager from the native "Ver tudo" grid. */
     onArtistReleaseLoadMore: (() -> Unit)? = null,
+    onArtistSourceTracksLoadMore: (() -> Unit)? = null,
+    artistShelfCanContinue: (HomeShelf) -> Boolean = { false },
     /** Exact product link accompanying a verified external promotional cover. */
     sourceArtworkStoreUrl: String? = null,
+    onPlaylistStation: (() -> Unit)? = null,
+    playlistStationDecade: Int? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -1116,6 +1120,7 @@ internal fun DetailScreen(
                 item(key = "source-artist-tracks") {
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
+                        routeKey=page.browseId,onLoadMore=onArtistSourceTracksLoadMore,
                         onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
                             if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)
@@ -1184,6 +1189,14 @@ internal fun DetailScreen(
                         onSongSwipe = onSongSwipe,
                     )
                 } else if (!isArtist && canonicalTracks.isNotEmpty()) {
+                    if (onPlaylistStation != null && page.type == BrowseType.PLAYLIST) {
+                        item(key = "aria:playlist-station") {
+                            androidx.compose.material3.TextButton(
+                                onClick = onPlaylistStation,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(playlistStationDecade?.let { "Iniciar estação dos anos $it" } ?: "Iniciar estação da playlist", color = palette.onBackground) }
+                        }
+                    }
                     val albumCreditForRows = albumRowCredit.orEmpty()
                     // Keep the original release-page typography and numbered
                     // tracklist. A metadata-only row is simply non-playable;
@@ -1490,7 +1503,7 @@ internal fun DetailScreen(
                 }
             } else page.sections
             items(visibleReleaseSections) { shelf ->
-                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
+                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS || artistShelfCanContinue(shelf)
                 val displayItems = remember(shelf.items) {
                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
                 }
@@ -1546,6 +1559,7 @@ internal fun DetailScreen(
                         palette = palette,
                         onOpen = onCanonicalFeaturedReleaseOpen,
                         onLongPress = onCanonicalArtistEntityHold,
+                        onExpand=onActiveShelfChange,
                     )
                 }
             }
@@ -1609,14 +1623,26 @@ internal fun DetailScreen(
 
     }
 } else {
+    val similar=targetShelf.moreBrowseId=="aria-similar:"+publicArtistMbid&&publicArtistMbid!=null
+    fun similarRow(item:ShelfItem):CanonicalCatalogSearchRow?{
+        val id=item.browseId?.removePrefix("catalog:ARTIST:")?:return null
+        if(!item.browseId.orEmpty().startsWith("catalog:ARTIST:")||!Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(id))return null
+        return CanonicalCatalogSearchRow(id,CanonicalSearchKind.ARTIST,item.title,"")
+    }
     ArtistShelfGridPage(
-        shelf = nativeLiveArtistShelf(targetShelf, page.sections),
+        shelf = if(similar)targetShelf else nativeLiveArtistShelf(targetShelf,page.sections),
         palette = palette,
-        onItemClick = onSectionItemClick,
-        onItemLongPress = onSectionItemLongPress,
+        onItemClick = if (similar) ({ item ->
+            similarRow(item)?.let { onCanonicalFeaturedReleaseOpen?.invoke(it) }
+            Unit
+        }) else onSectionItemClick,
+        onItemLongPress = if (similar) ({ item ->
+            similarRow(item)?.let { onCanonicalArtistEntityHold?.invoke(it) }
+            Unit
+        }) else onSectionItemLongPress,
         contentPadding = contentPadding,
         appleGroupCardPromotions = appleGroupCardPromotions,
-        onNearEnd = onArtistReleaseLoadMore,
+        onNearEnd = if(similar)null else onArtistReleaseLoadMore,
     )
 }
 }
@@ -1741,9 +1767,9 @@ private fun ReleaseHeader(
             null
         }
     }
-    val creditArtistId = artist?.let { song ->
+    val creditArtistId = sourceAlbumArtistBrowseId ?: albumArtistRoute ?: artist?.let { song ->
         detailAlbumArtistBrowseId(page.browseId, song.artistId, song.artist)
-    } ?: albumArtistRoute ?: sourceAlbumArtistBrowseId
+    }
     val creditName = (if (sourceAlbumArtistBrowseId != null)
         sourceAlbumArtistDisplayName?.takeIf(String::isNotBlank) else null)
         ?: artist?.artist?.takeIf(String::isNotBlank) ?: credit
@@ -2456,18 +2482,13 @@ private fun ArtistShelfGridPage(
     onNearEnd: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
-    LaunchedEffect(gridState, shelf.items.size, onNearEnd) {
-        if (onNearEnd != null) {
-            snapshotFlow {
-                val layout = gridState.layoutInfo
-                nativeArtistShelfShouldPage(
-                    scrolling = gridState.isScrollInProgress,
-                    lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                    totalItems = layout.totalItemsCount,
-                )
-            }.first { it }
-            onNearEnd()
-        }
+    var visibleLimit by remember(shelf.moreBrowseId,shelf.title){mutableIntStateOf(com.music.aria.ui.ARIA_VISIBLE_PAGE_SIZE)}
+    val visible=shelf.items.take(visibleLimit)
+    val hasMore=shelf.items.size>visibleLimit||onNearEnd!=null
+    val advance:()->Unit={
+        val next=com.music.aria.ui.ariaAdvanceVisibleLimit(visibleLimit)
+        visibleLimit=next
+        if(shelf.items.size<next)onNearEnd?.invoke()
     }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
@@ -2482,9 +2503,12 @@ private fun ArtistShelfGridPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier
                 .fillMaxSize()
+                .catalogContinuationGesture(enabled=hasMore,pageKey=visible.size,
+                    atEnd={val info=gridState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                    onNext=advance)
                 .padding(horizontal = PAGE_GUTTER),
         ) {
-            items(shelf.items, key = { it.browseId ?: it.title }) { item ->
+            items(visible, key = { it.browseId ?: it.title }) { item ->
                 SectionCard(
                     item = item,
                     palette = palette,

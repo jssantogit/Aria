@@ -1,6 +1,8 @@
 package com.music.aria.ui.components
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.music.aria.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +34,7 @@ class BrowseActionsOpenAlbumTest {
                 )
             }
         }
-        compose.onNodeWithText("Abrir álbum").performClick()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.open_album)).performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 
@@ -45,6 +47,6 @@ class BrowseActionsOpenAlbumTest {
                 )
             }
         }
-        compose.onNodeWithText("Abrir álbum").assertDoesNotExist()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Application>().getString(R.string.open_album)).assertDoesNotExist()
     }
 }

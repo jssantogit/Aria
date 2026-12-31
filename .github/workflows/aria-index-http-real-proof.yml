@@ -1,0 +1,30 @@
+name: Aria Index — real private backup restore and API proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['scripts/aria_index_http_real_proof_request.json']
+permissions:
+  contents: read
+jobs:
+  real-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore private backup, verify actual full metadata service
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          python3 scripts/aria_index_http_real_proof.py --root "$RUNNER_TEMP/aria-generations" --output "$RUNNER_TEMP/http-proof.json"
+          df -h "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-full-http-proof
+          path: ${{ runner.temp }}/http-proof.json
+          if-no-files-found: error

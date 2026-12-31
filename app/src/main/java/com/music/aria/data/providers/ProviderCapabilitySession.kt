@@ -16,8 +16,31 @@ import kotlinx.coroutines.sync.withLock
 class ProviderCapabilitySession(
     private val store: ProviderPreferenceStore,
     initialDescriptors: List<ProviderDescriptor>,
+    initialDisabled:Set<MusicFeature> = setOf(MusicFeature.AUTO),
+    private val saveFeatures:((Set<MusicFeature>)->Boolean)?=null,
 ) {
     private val lock = Mutex()
+    private var disabled=initialDisabled.toSet()
+    suspend fun setFeature(feature:MusicFeature,enabled:Boolean):Boolean=lock.withLock {
+        if(!initialized || storageFailure)return@withLock false
+        val next=if(enabled)disabled-feature else disabled+feature
+        val persist=saveFeatures ?: return@withLock false
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+            if(!persist(next))return@withContext false
+            disabled=next
+            gate.replace(effectivePolicy())
+            publishSnapshot()
+            true
+        }
+    }
+
+    suspend fun prioritize(cap:ProviderCapability,key:ProviderKey):Boolean=lock.withLock {
+        if(!initialized || storageFailure || MusicFeature.AUTO !in disabled ||
+            quarantinedSlots.any{it.first==cap})return@withLock false
+        val before=choices[cap].orEmpty().sortedBy{it.order}
+        if(before.none{it.key==key && it.enabled})return@withLock false
+        updateLocked(cap,before.sortedBy{it.key!=key}.mapIndexed{i,c->c.copy(order=i)})
+    }
     private var descriptors: List<ProviderDescriptor> = initialDescriptors.toList()
     private var choices: Map<ProviderCapability, List<ProviderChoice>> = emptyMap()
     // Granular per-instance quarantine: (capability, provider key)
@@ -46,6 +69,7 @@ class ProviderCapabilitySession(
         }.toMap()
         _state.value = ProviderSessionSnapshot(
             status = status,
+            disabledMusicFeatures=disabled,
             configured = choices.mapValues { (_, selections) -> selections.toList() },
             eligible = eligible,
             quarantined = quarantinedSlots.map { it.first }.toSet(),
@@ -57,7 +81,7 @@ class ProviderCapabilitySession(
     private fun effectivePolicy(): ProviderCapabilityPolicy {
         // Construct choices omitting quarantined instances
         val adjustedChoices = choices.map { (capability, options) ->
-            capability to options.map { choice ->
+            capability to musicOrder(capability,options,disabled).map { choice ->
                 if ((capability to choice.key) in quarantinedSlots) {
                     choice.copy(enabled = false)
                 } else {

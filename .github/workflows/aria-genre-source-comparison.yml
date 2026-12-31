@@ -1,0 +1,43 @@
+name: Aria genre source comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [refactor/architecture-unification-20261221]
+    paths:
+      - '.github/workflows/aria-genre-source-comparison.yml'
+      - 'scripts/aria_genre_source_probe.py'
+      - 'app/src/test/java/com/music/aria/AriaGenreSourceComparisonLiveTest.kt'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe independent source nominations
+        env:
+          ARIA_GENRE_PROBE_OUT: ${{ runner.temp }}/aria-genre-probe
+          ARIA_DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+        run: python3 scripts/aria_genre_source_probe.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate nominated IDs directly against AMS BR and CDN
+        env:
+          ARIA_GENRE_PROBE_OUT: ${{ runner.temp }}/aria-genre-probe
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*AriaGenreSourceComparisonLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: genre-source-comparison
+          path: |
+            ${{ runner.temp }}/aria-genre-probe/aggregate.json
+            ${{ runner.temp }}/aria-genre-probe/ams-validation.json
+      - name: Discard unverified cross-provider nominations
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-genre-probe"

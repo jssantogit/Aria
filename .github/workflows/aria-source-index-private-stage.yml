@@ -1,0 +1,74 @@
+name: Aria source index — stage verified offline candidate privately
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/aria-source-index/stage-request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-source-index-private-draft
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact successful artifacts and candidate scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          req=.github/aria-source-index/stage-request.json
+          root="$RUNNER_TEMP/source-stage"
+          mkdir -p "$root"
+          jq -e '.schema==1 and .snapshot=="20261216-002810" and ([.database,.editorial,.queue]|all(.[]; (.run|type=="number") and (.head|test("^[0-9a-f]{40}$")) and (.id|type=="number") and (.sha256|test("^[0-9a-f]{64}$")))) and .database.run==.editorial.run and .database.head==.editorial.head' "$req" >/dev/null
+          for name in database editorial queue; do
+            run="$(jq -r ".${name}.run" "$req")"
+            head="$(jq -r ".${name}.head" "$req")"
+            artifact="$(jq -r ".${name}.id" "$req")"
+            zipsha="$(jq -r ".${name}.sha256" "$req")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$head" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$zipsha" '.workflow_run.id==$run and .digest==$digest and .expired==false and .size_in_bytes<2000000000' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/source-$name.zip"
+            echo "$zipsha  $root/source-$name.zip" | sha256sum --strict -c -
+          done
+          unzip -p "$root/source-editorial.zip" manifest.json > "$root/manifest.json"
+          unzip -p "$root/source-queue.zip" source-recording-plan.json > "$root/queue.json"
+          jq -e '.schema==1 and .scope=="identity_source_and_typed_candidate_index" and .census_snapshot=="20261216-002810" and .base.generation==1797380890' "$root/manifest.json" >/dev/null
+          jq -e --slurpfile m "$root/manifest.json" '.scope=="precomputed_review_candidates_not_production" and .source_index_sha256==$m[0].database_sha256 and .snapshot==$m[0].census_snapshot and .base==$m[0].base and .summary.queue_rows==(.rows|length) and .summary.queue_rows>0' "$root/queue.json" >/dev/null
+          cp "$req" "$root/provenance.json"
+          rm "$root/queue.json"
+          head="$(jq -r .database.head "$req")"
+          echo "SOURCE_CANDIDATE_TAG=aria-source-index-v1-candidate-20261225-${head:0:12}" >> "$GITHUB_ENV"
+          (cd "$root"; sha256sum source-*.zip manifest.json provenance.json > SHA256SUMS)
+      - name: Store and verify private draft without advancing active generation
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          repo=jssantogit/Aria-Index
+          root="$RUNNER_TEMP/source-stage"
+          tag="$SOURCE_CANDIDATE_TAG"
+          [[ "$tag" =~ ^aria-source-index-v1-candidate-20261225-[0-9a-f]{12}$ ]]
+          gh api "repos/$repo" | jq -e '.full_name=="jssantogit/Aria-Index" and .private==true' >/dev/null
+          before="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          [[ "$before" =~ ^musicbrainz-[0-9]+$ ]]
+          gh release list --repo "$repo" --limit 100 --json tagName | jq -e --arg tag "$tag" 'all(.[]; .tagName!=$tag)' >/dev/null
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes 'Private offline Aria Source Index candidate. Never publish as latest. MusicBrainz contributors (core CC0, derived CC BY-NC-SA 3.0); Wikidata contributors (CC0); VocaDB contributors (CC BY, https://wiki.vocadb.net/docs/footer/license). No media, no playback or production admission; signed baseline unchanged. SHA256SUMS and provenance.json identify verified CI artifacts.'
+          gh release upload "$tag" --repo "$repo" "$root/source-database.zip" "$root/source-editorial.zip" "$root/source-queue.zip" "$root/manifest.json" "$root/provenance.json" "$root/SHA256SUMS"
+          gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,tagName,assets,url | tee "$root/draft.json" | jq -e --arg tag "$tag" '.isDraft==true and .isPrerelease==false and .tagName==$tag and ([.assets[].name]|sort)==(["source-database.zip","source-editorial.zip","source-queue.zip","manifest.json","provenance.json","SHA256SUMS"]|sort)' >/dev/null
+          mkdir "$root/readback"
+          gh release download "$tag" --repo "$repo" --dir "$root/readback"
+          cmp "$root/SHA256SUMS" "$root/readback/SHA256SUMS"
+          (cd "$root/readback"; sha256sum --strict -c SHA256SUMS)
+          after="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          test "$before" = "$after"
+          echo "ARIA_SOURCE_DRAFT_VERIFIED $(jq -c '{url,tagName,isDraft}' "$root/draft.json")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Delete local data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/source-stage"

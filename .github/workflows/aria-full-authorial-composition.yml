@@ -1,0 +1,29 @@
+name: Aria — full artist, global and genre bank composition
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_full_authorial_composition.py','scripts/test_aria_full_authorial_composition.py','.github/workflows/aria-full-authorial-composition.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify overlay scope and duplicate rejection
+        run: python3 -u scripts/test_aria_full_authorial_composition.py
+      - name: Authenticate and compose all candidate banks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 -u scripts/aria_full_authorial_composition.py --output "$RUNNER_TEMP/aria-full-authorial"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-full-authorial-composite-unsigned
+          path: ${{ runner.temp }}/aria-full-authorial/
+          if-no-files-found: error
+          retention-days: 14

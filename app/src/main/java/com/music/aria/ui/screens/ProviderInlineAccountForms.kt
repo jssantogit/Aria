@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 internal enum class ProviderAccountDetail(val title: String) {
     LASTFM("Last.fm"),
     SOULSEEK("Soulseek"),
+    ARIA_INDEX("Aria Index"),
 }
 
 /**

@@ -1,0 +1,87 @@
+name: Aria Index — complete fixed artist discographies
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-discography.yml','scripts/aria_index_discography.py','scripts/test_aria_index_discography.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-index-discography
+  cancel-in-progress: false
+jobs:
+  depth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify depth contracts and decoder
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p test_aria_index_discography.py -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Authenticate expanded database candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-discography"
+          mkdir -p "$root/input" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51860346102" | jq -e '.head_sha=="e1d7f86717f1fb55e1589e2389e097efd990312e" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816" | jq -e '.workflow_run.id==51860346102 and .digest=="sha256:cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816/zip" > "$root/input.zip"
+          echo "cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0  $root/input.zip" | sha256sum --strict -c -
+          unzip -q "$root/input.zip" -d "$root/input"
+          rm "$root/input.zip"
+          (cd "$root/input"; sha256sum --strict -c SHA256SUMS)
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Materialize all direct artist credits and official group recordings
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-discography"
+          df -h .
+          python3 scripts/aria_index_discography.py --database "$root/input/aria-index.sqlite" --manifest "$root/input/manifest.json" \
+            --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --output "$root/output/aria-index.sqlite" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="expanded_unified_discographies_offline_candidate_not_production" and .counts.fixed_seed_artists>=151141 and .counts.distinct_recordings_combined>1608987 and .counts.recording_genre_pairs_unchanged==3496992' "$root/output/manifest.json" >/dev/null
+          echo "$(jq -r .database_sha256 "$root/output/manifest.json")  $root/output/aria-index.sqlite" | sha256sum --strict -c -
+          (cd "$root/output"; sha256sum aria-index.sqlite manifest.json > SHA256SUMS)
+          rm -rf "$root/input" mbdump.tar.bz2 mbdump-derived.tar.bz2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-expanded-discographies-candidate
+          path: ${{ runner.temp }}/aria-discography/output/
+          retention-days: 30
+          compression-level: 3
+      - name: Remove private working files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-discography" "$RUNNER_TEMP/aria-discography-workspace" mbdump.tar.bz2 mbdump-derived.tar.bz2 SHA256SUMS SHA256SUMS.asc musicbrainz-signing-key.asc signature-status.txt snapshots.sha256

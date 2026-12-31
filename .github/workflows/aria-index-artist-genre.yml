@@ -1,0 +1,41 @@
+name: Aria Index — infer artist genres from repeated recording evidence
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-artist-genre.yml','scripts/aria_index_artist_genre.py','scripts/test_aria_index_artist_genre.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  infer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test inference policy
+        run: python3 -m unittest discover -s scripts -p test_aria_index_artist_genre.py -v
+      - name: Authenticate expanded candidate and compile artist inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/artist-genre"
+          mkdir -p "$root/input" "$root/output"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51860346102" | jq -e '.head_sha=="e1d7f86717f1fb55e1589e2389e097efd990312e" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816" | jq -e '.workflow_run.id==51860346102 and .digest=="sha256:cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0" and .expired==false' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17879292816/zip" > "$root/input.zip"
+          echo "cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0  $root/input.zip" | sha256sum --strict -c -
+          unzip -q "$root/input.zip" -d "$root/input"
+          (cd "$root/input"; sha256sum --strict -c SHA256SUMS)
+          python3 scripts/aria_index_artist_genre.py --database "$root/input/aria-index.sqlite" --manifest "$root/input/manifest.json" --output "$root/output/artist-genre.sqlite" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd "$root/output"; sha256sum artist-genre.sqlite manifest.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-artist-genre-inference
+          path: ${{ runner.temp }}/artist-genre/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/artist-genre"

@@ -1,0 +1,54 @@
+name: Aria — full direct artist playlist membership
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_artist_member_projection.py','scripts/test_aria_artist_member_projection.py','.github/workflows/aria-artist-members.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify real direct, year, decade and collaboration member selection
+        env:
+          PYTHONPATH: scripts:index-ref/scripts
+        run: python3 -u scripts/test_aria_artist_member_projection.py
+  project:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [career, year, decade]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Materialize all exact artist recipe members
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: python3 -u scripts/aria_artist_member_projection.py --mode "${{ matrix.mode }}" --reference index-ref/scripts --output "$RUNNER_TEMP/artist-members"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-artist-members-${{ matrix.mode }}-unsigned
+          path: ${{ runner.temp }}/artist-members/
+          if-no-files-found: error
+          retention-days: 14

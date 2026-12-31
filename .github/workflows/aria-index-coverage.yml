@@ -1,0 +1,35 @@
+name: Aria Index — stratified artist coverage
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227]
+    paths: ['scripts/aria_index_coverage.py','.github/workflows/aria-index-coverage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52240745775
+          name: aria-reference-link-candidate-inventory
+          path: ${{ runner.temp }}/inventory
+      - name: Audit signed genre pages against the pinned local inventory
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        shell: bash
+        run: python3 -u scripts/aria_index_coverage.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-coverage-research
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 7

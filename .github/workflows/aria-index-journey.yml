@@ -1,0 +1,128 @@
+name: Aria Index — search through album tracks
+on:
+  push:
+    branches: [feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
+    paths: ['scripts/aria_search_timing.py','app/src/**/AriaDirectReferenceReader.kt','scripts/aria_engine_pages.py','scripts/aria_engine_index.py','scripts/aria_engine_cases.tsv','.github/workflows/aria-index-engine.yml','app/src/**/AriaIndexEngineLiveTest.kt','.github/workflows/aria-index-journey.yml','app/src/**/AriaIndexEngine*.kt','app/src/**/AriaReferenceArtistIdentity.kt','app/src/**/AriaContributionUiSession.kt','app/src/**/AriaReferenceSearchEvidence.kt']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: aria-index-journey-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARIA_INDEX_JOURNEY: '1'
+      ARIA_JOURNEY_DIR: ${{ github.workspace }}/journey
+      REFERENCE_RUN: '52365505708'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile Android unit tests
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:compileDevDebugUnitTestKotlin
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.REFERENCE_RUN }}
+          name: aria-reference-candidate-lookup
+          path: ${{ runner.temp }}/reference
+      - name: Rebuild reciprocal projection and read signed discography pages
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: python3 -u scripts/aria_engine_pages.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-engine-projection
+          path: journey/index.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Test verified search, discographies, album detail and menu
+        run: ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaIndexEngineLiveTest
+      - name: Report observed paths and latency
+        if: always()
+        run: |
+          if test -f journey/journey.tsv; then
+            cat journey/journey.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, statistics, math
+          rows=list(csv.DictReader(open("journey/journey.tsv"),delimiter="\t"))
+          print("cases",len(rows),"bound",sum(r["bound"]=="true" for r in rows),"with_tracks",sum(int(r["tracks"])>0 for r in rows))
+          print("Index paths",sum(int(r["index_tracks"])>0 for r in rows),"missing",[r["artist"] for r in rows if r["bound"]=="true" and r["index_tracks"]=="0"])
+          for field in ["index_ms","first_ms","settled_ms","new_session_ms","disk_ms","page2_ms"]:
+              t=sorted(int(r[field]) for r in rows if int(r[field])>=0)
+              if t: print(field,"samples",len(t),"p50",statistics.median(t),"p95",t[math.ceil(.95*len(t))-1])
+          PY
+          fi
+      - name: Summarize cold search spans
+        shell: bash
+        run: python3 scripts/aria_search_timing.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare the same 16 cold searches with run 52366912043
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, statistics
+          def read(name):
+              with open("journey/"+name+".tsv",encoding="utf8") as f:
+                  return list(csv.DictReader(f,delimiter="\t"))
+          cases=read("journey")
+          import json
+          sample=[line.split("\t") for line in open("scripts/aria_engine_cases.tsv").read().splitlines()]
+          assert [[r["genre"],r["artist"]] for r in cases]==sample
+          print("Reference root",json.load(open("journey/index.json"))["pins"]["reference"])
+          print("Linked, bound, complete",sum(int(r["linked_candidates"])>0 for r in cases),
+                sum(r["bound"]=="true" for r in cases),sum(int(r["tracks"])>0 for r in cases))
+          advances=[int(r["page2"]) for r in cases if int(r["page2"])>=0]
+          print("Page totals",sum(advances),"full",advances.count(20),"of",len(advances))
+          print("Page 2",[(r["artist"],r["page2"]) for r in cases if int(r["page2"])>=0])
+          print("Unresolved",[(r["artist"],r["current_mb_check"]) for r in cases if not int(r["tracks"])])
+          events=read("search-timing")
+          albums=[x for x in events if x["stage"]=="detail" and x["operation"]=="album"]
+          print("First album pages",len(albums),"baseline 543, delta",len(albums)-543)
+          for field,baseline in [("first_ms",5400),("settled_ms",12869.5)]:
+              values=[int(r[field]) for r in cases if int(r[field])>=0]
+              print(field,"p50 delta (ms)",statistics.median(values)-baseline)
+          print("Deferred",sum(e["stage"]=="deferred" for e in events))
+          assert len(cases)==16 and len(albums)>0
+          # Count complete journeys, not independent column totals. Artwork
+          # here means a reference, not the Android rendering benchmark.
+          def missing(r):
+              checks={
+                  "identity": r["bound"]=="true" and int(r["best_id_overlap"])>=2,
+                  "index": int(r["index_groups"])>0 and int(r["index_tracks"])>0,
+                  "first": int(r["visible"])==20 and int(r["first_ms"])>=0,
+                  "artwork": int(r["art"])==20 and r["artist_art"]==r["album_art"]=="true",
+                  "detail": int(r["albums"])>0 and int(r["tracks"])>0 and r["menu"]=="true",
+                  "disk": int(r["disk_visible"])==20 and int(r["disk_ms"])>=0,
+                  "page": 0<int(r["page2"])<=20 and int(r["page2_ms"])>=0,
+              }
+              return [name for name,ok in checks.items() if not ok]
+          complete=[r for r in cases if not missing(r)]
+          filled=sum(int(r["page2"]) for r in complete)
+          print("Complete journeys",len(complete),"/",len(cases),"second-page rows",filled,"/",20*len(complete))
+          for r in cases:
+              if missing(r): print("Incomplete",r["artist"],", ".join(missing(r)))
+          assert len(complete)>=15, "fewer than 15 complete journeys"
+          assert filled>=18*len(complete), "second-page coverage below 90%"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-index-journey
+          path: |
+            journey/journey.tsv
+            journey/search-timing.tsv
+          if-no-files-found: warn
+          retention-days: 7

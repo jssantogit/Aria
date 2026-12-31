@@ -1,0 +1,111 @@
+name: Aria Index catalog depth validation
+on:
+  push:
+    branches: ['study/aria-index-catalog-depth']
+    paths:
+      - '.github/workflows/aria-index-catalog-validation-sample.yml'
+      - 'scripts/aria_index_catalog_validation_sample.py'
+      - 'scripts/test_aria_index_catalog_validation_sample.py'
+      - 'app/src/test/java/com/music/aria/AriaIndexCatalogDepthLiveTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic controls
+        run: python3 -m unittest discover -s scripts -p test_aria_index_catalog_validation_sample.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile live test before expensive snapshot download
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugUnitTestKotlin
+      - name: Verify matching official core and derived snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport
+          snapshot=20261216-002810
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          root="$base/$snapshot"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --fail --silent --show-error --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --fail --silent --show-error --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Select frozen stratified samples from official recording eligibility
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq lbzip2
+          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 scripts/aria_index_catalog_validation_sample.py --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --snapshot "$SNAPSHOT" --output catalog-validation-sample.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify sample identities in AMS BR
+        env:
+          ARIA_CATALOG_DEPTH_VALIDATE: '1'
+          ARIA_CATALOG_DEPTH_SAMPLE: ${{ github.workspace }}/catalog-validation-sample.json
+          ARIA_CATALOG_DEPTH_OUTPUT: ${{ runner.temp }}/catalog-depth-validation
+        run: ./gradlew :app:testDevDebugUnitTest --tests '*AriaIndexCatalogDepthLiveTest'
+      - name: Print aggregate coverage and latency
+        if: always()
+        env:
+          REPORT: ${{ runner.temp }}/catalog-depth-validation/validation.json
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json,os,statistics
+          from collections import defaultdict,Counter
+          from pathlib import Path
+          p=Path(os.environ["REPORT"])
+          if not p.exists():
+              print("No validation report produced.")
+              raise SystemExit(1)
+          report=json.loads(p.read_text())
+          groups=defaultdict(list)
+          for row in report["samples"]:
+              groups[(row["route"],row["tier"])].append(row)
+              groups[("ALL",row["tier"])].append(row)
+          print("| Route | Tier | n | Strong AMS | Metadata only | No proof | Inconclusive | Exact AMS genre label | Median/max AMS ms |")
+          print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+          for (route,tier),rows in sorted(groups.items()):
+              c=Counter(r["identity_status"] for r in rows)
+              times=[r["ams_ms"] for r in rows if r["ams_ms"]>0]
+              timing=f"{statistics.median(times):.0f}/{max(times)}" if times else "n/a"
+              print(f'| {route} | {tier} | {len(rows)} | {c["AMS_ISRC_MATCH"]+c["AMS_EXPLICIT_LINK_MATCH"]} | {c["AMS_METADATA_ONLY"]} | {c["AMS_NO_PROOF"]} | {c["AMS_INCONCLUSIVE"]+c["MB_INCONCLUSIVE"]} | {sum(r["ams_exact_label"] for r in rows)} | {timing} |')
+          print("Semantic precision: UNREVIEWED; exact AMS labels are not human ground truth.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-validation-aggregate
+          path: ${{ runner.temp }}/catalog-depth-validation/validation.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-depth-blind-review
+          path: ${{ runner.temp }}/catalog-depth-validation/blind-review.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove temporary raw inputs and sample
+        if: always()
+        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 catalog-validation-sample.json

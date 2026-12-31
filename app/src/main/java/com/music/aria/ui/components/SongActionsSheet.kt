@@ -25,28 +25,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.PlaylistRemove
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbDownOffAlt
 import androidx.compose.material.icons.rounded.Tune
@@ -207,187 +196,76 @@ fun SongActionsSheet(
     // A local file may not have a provider-managed playlist entry.
     val isOffline = song.localUri != null
 
-    val rows: @Composable ColumnScope.() -> Unit = {
+    val albumAction = resolveTrackAlbumAction(
+        player = onOpenPlayerAlbum,
+        sourceOwned = onOpenSourceOwnedAlbum,
+        canonicalRoute = verifiedCanonicalAlbumRoute,
+        openCanonical = onOpenCanonicalAlbum,
+        legacyAlbumId = song.albumId,
+        openLegacy = onOpenAlbum,
+    )
+    val artistAction = onOpenSourceOwnedArtist ?: onOpenAppleArtist
+        ?: verifiedLegacyPlayerArtistBrowseId(song.artistId)?.let { id -> { onOpenArtist(id) } }
+
+    val playerPlaylistLabel = stringResource(R.string.apple_player_add_to_playlist)
+    val playerShareLabel = stringResource(R.string.apple_player_share_song)
+    val entries = buildList<TrackMenuEntry> {
+        fun appendAction(id: ContextualActionId, execute: (() -> Unit)?) {
+            execute?.let { add(TrackMenuEntry.Action(id, it)) }
+        }
         if (appleQueuePlayerMenu) {
-            // Only approved actions; preserve order in the tested policy.
             for (action in APPLE_PLAYER_MENU_ACTIONS) {
                 when (action) {
-                    ApplePlayerMenuAction.LIBRARY -> ActionRow(
-                        icon = Icons.Rounded.Add,
-                        label = stringResource(
-                            if (alreadyPinned) R.string.remove_from_library else R.string.add_to_library,
-                        ),
-                        accent = palette.accent,
-                        enabled = onPinToLibrary != null,
-                        onClick = { onPinToLibrary?.invoke() },
-                    )
-                    ApplePlayerMenuAction.PLAYLIST -> ActionRow(
-                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        label = stringResource(R.string.apple_player_add_to_playlist),
-                        accent = palette.accent,
-                        onClick = onAddToPlaylist,
-                    )
-                    ApplePlayerMenuAction.SHARE_SONG -> onShare?.let { share ->
-                        ActionRow(
-                            icon = Icons.Rounded.Share,
-                            label = stringResource(R.string.apple_player_share_song),
-                            accent = palette.accent,
-                            onClick = share,
-                        )
+                    ApplePlayerMenuAction.LIBRARY -> add(TrackMenuEntry.Action(
+                        if (alreadyPinned) ContextualActionId.REMOVE_FROM_LIBRARY else ContextualActionId.ADD_TO_LIBRARY,
+                        execute = { onPinToLibrary?.invoke() }, enabled = onPinToLibrary != null,
+                    ))
+                    ApplePlayerMenuAction.PLAYLIST -> add(TrackMenuEntry.Action(
+                        ContextualActionId.ADD_TO_PLAYLIST, onAddToPlaylist,
+                        label = playerPlaylistLabel, icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    ))
+                    ApplePlayerMenuAction.SHARE_SONG -> onShare?.let {
+                        add(TrackMenuEntry.Action(ContextualActionId.SHARE, it, label = playerShareLabel))
                     }
-                    ApplePlayerMenuAction.SHARE_LYRICS -> ActionRow(
-                        icon = Icons.Rounded.ChatBubbleOutline,
-                        label = stringResource(R.string.apple_player_share_lyrics),
-                        accent = palette.accent,
+                    ApplePlayerMenuAction.SHARE_LYRICS -> add(TrackMenuEntry.Action(
+                        ContextualActionId.SHARE_LYRICS, execute = { onShareLyrics?.invoke() },
                         enabled = onShareLyrics != null,
-                        onClick = { onShareLyrics?.invoke() },
-                    )
-                    ApplePlayerMenuAction.PLAY_NEXT -> ActionRow(
-                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        label = stringResource(R.string.play_next),
-                        accent = palette.accent,
-                        onClick = onPlayNext,
-                    )
-                    ApplePlayerMenuAction.ADD_TO_QUEUE -> ActionRow(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                        label = stringResource(R.string.add_to_queue),
-                        accent = palette.accent,
-                        onClick = onAddToQueue,
-                    )
+                    ))
+                    ApplePlayerMenuAction.PLAY_NEXT -> appendAction(ContextualActionId.PLAY_NEXT, onPlayNext)
+                    ApplePlayerMenuAction.ADD_TO_QUEUE -> appendAction(ContextualActionId.ADD_TO_QUEUE, onAddToQueue)
                 }
             }
-            // Navigation is source-owned, even when playback actions are Apple styled.
-            val artistNavigation = onOpenSourceOwnedArtist ?: onOpenAppleArtist
-                ?: verifiedLegacyPlayerArtistBrowseId(song.artistId)
-                    ?.let { id -> { onOpenArtist(id) } }
-            artistNavigation?.let { open ->
-                ActionRow(
-                    icon = Icons.Rounded.Person,
-                    label = stringResource(R.string.open_artist),
-                    accent = palette.accent,
-                    onClick = open,
-                )
-            } ?: onFindArtist?.let { search ->
-                ActionRow(
-                    icon = Icons.Rounded.Person,
-                    label = "Buscar artista",
-                    accent = palette.accent,
-                    onClick = search,
-                )
-            }
-            // The Apple queue's six playback actions do not include discovery.
-            // A verified release route is still an essential track action.
-            if (onOpenPlayerAlbum != null || onOpenSourceOwnedAlbum != null || song.albumId != null || verifiedCanonicalAlbumRoute != null) {
-                ActionRow(
-                    icon = Icons.Rounded.Album,
-                    label = stringResource(R.string.open_album),
-                    accent = palette.accent,
-                    onClick = {
-                        if (onOpenPlayerAlbum != null) onOpenPlayerAlbum()
-                        else if (onOpenSourceOwnedAlbum != null) onOpenSourceOwnedAlbum()
-                        else if (verifiedCanonicalAlbumRoute != null && onOpenCanonicalAlbum != null)
-                            onOpenCanonicalAlbum(verifiedCanonicalAlbumRoute)
-                        else song.albumId?.let(onOpenAlbum)
-                    },
-                )
-            }
         } else {
-        // Native playlists work for local and canonical playback without login.
-        if (appleQueuePlayerMenu || (signedIn && !isOffline)) {
-            ActionRow(
-                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                label = stringResource(R.string.add_to_playlist),
-                accent = palette.accent,
-                onClick = onAddToPlaylist,
-            )
-            onRemoveFromPlaylist?.let {
-                ActionRow(
-                    icon = Icons.Rounded.PlaylistRemove,
-                    label = stringResource(R.string.remove_from_playlist),
-                    accent = palette.accent,
-                    onClick = it,
-                )
+            if (signedIn && !isOffline) {
+                appendAction(ContextualActionId.ADD_TO_PLAYLIST, onAddToPlaylist)
+                appendAction(ContextualActionId.REMOVE_FROM_PLAYLIST, onRemoveFromPlaylist)
+                add(TrackMenuEntry.Content { GroupSeparator(palette) })
             }
-            GroupSeparator(palette)
+            canonicalRatingContent?.let { add(TrackMenuEntry.Content(it)) }
+            add(TrackMenuEntry.Content { DownloadRow(song, palette, isOffline, onDownload) })
+            add(TrackMenuEntry.Content { WebDavUploadRow(song, palette, isOffline, onUploadToWebDav) })
+            appendAction(ContextualActionId.START_RADIO, onStartRadio)
+            appendAction(ContextualActionId.PLAY_NEXT, onPlayNext)
+            appendAction(ContextualActionId.ADD_TO_QUEUE, onAddToQueue)
+            when {
+                albumAction != null -> appendAction(ContextualActionId.OPEN_ALBUM, albumAction)
+                resolvingLinks -> add(TrackMenuEntry.Content {
+                    LoadingActionRow(Icons.Rounded.Album, stringResource(R.string.open_album), palette)
+                })
+            }
         }
-
-        // L9: explicit first-party rating only when canonical identity is proven.
-        canonicalRatingContent?.invoke()
-
-        DownloadRow(song, palette, isOffline, onDownload)
-        WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
-        // Station generation is not implemented for the Apple queue variant.
-        if (!appleQueuePlayerMenu) {
-            ActionRow(
-                icon = Icons.Rounded.Radio,
-                label = stringResource(R.string.start_radio),
-                accent = palette.accent,
-                onClick = onStartRadio,
-            )
-        }
-        ActionRow(
-            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-            label = stringResource(R.string.play_next),
-            accent = palette.accent,
-            onClick = onPlayNext,
-        )
-        ActionRow(
-            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-            label = stringResource(R.string.add_to_queue),
-            accent = palette.accent,
-            onClick = onAddToQueue,
-        )
-        val verifiedRelease = verifiedCanonicalAlbumRoute
-            ?.takeIf { onOpenCanonicalAlbum != null }
         when {
-            onOpenPlayerAlbum != null -> ActionRow(
-                Icons.Rounded.Album,
-                stringResource(R.string.open_album),
-                accent = palette.accent,
-                onClick = onOpenPlayerAlbum,
-            )
-            onOpenSourceOwnedAlbum != null -> ActionRow(
-                Icons.Rounded.Album,
-                stringResource(R.string.open_album),
-                accent = palette.accent,
-                onClick = onOpenSourceOwnedAlbum,
-            )
-            verifiedRelease != null -> ActionRow(
-                Icons.Rounded.Album,
-                stringResource(R.string.open_album),
-                accent = palette.accent,
-            ) { onOpenCanonicalAlbum?.invoke(verifiedRelease) }
-            song.albumId != null -> ActionRow(
-                Icons.Rounded.Album,
-                stringResource(R.string.open_album),
-                accent = palette.accent,
-            ) { song.albumId?.let(onOpenAlbum) }
-            resolvingLinks -> LoadingActionRow(
-                Icons.Rounded.Album, stringResource(R.string.open_album), palette,
-            )
+            artistAction != null -> appendAction(ContextualActionId.OPEN_ARTIST, artistAction)
+            !appleQueuePlayerMenu && resolvingLinks -> add(TrackMenuEntry.Content {
+                LoadingActionRow(Icons.Rounded.Person, stringResource(R.string.open_artist), palette)
+            })
+            else -> appendAction(ContextualActionId.FIND_ARTIST, onFindArtist)
         }
-        val verifiedArtistAction = onOpenSourceOwnedArtist ?: onOpenAppleArtist
-            ?: verifiedLegacyPlayerArtistBrowseId(song.artistId)
-                    ?.let { id -> { onOpenArtist(id) } }
-        when {
-            verifiedArtistAction != null -> ActionRow(
-                Icons.Rounded.Person,
-                stringResource(R.string.open_artist),
-                accent = palette.accent,
-                onClick = verifiedArtistAction,
-            )
-            resolvingLinks -> LoadingActionRow(
-                Icons.Rounded.Person, stringResource(R.string.open_artist), palette,
-            )
-            onFindArtist != null -> ActionRow(
-                Icons.Rounded.Person, "Buscar artista", accent = palette.accent,
-                onClick = onFindArtist,
-            )
-        }
-        onShare?.let {
-            ActionRow(Icons.Rounded.Share, stringResource(R.string.share), accent = palette.accent, onClick = it)
-        }
-        }
+        if (appleQueuePlayerMenu) appendAction(ContextualActionId.OPEN_ALBUM, albumAction)
+        else appendAction(ContextualActionId.SHARE, onShare)
+    }
+    val rows: @Composable ColumnScope.() -> Unit = {
+        CanonicalTrackContextMenu(entries, compact = false, accent = palette.accent)
     }
 
     if (menu) {
@@ -597,52 +475,29 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
         onDispose { Downloads.dismissFailure(song.videoId) }
     }
 
-    when (val state = active[song.videoId]) {
-        is DownloadState.Queued -> ActionRow(
-            icon = Icons.Rounded.Downloading,
-            label = stringResource(R.string.queued),
-            value = stringResource(R.string.cancel),
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Running -> ActionRow(
-            icon = Icons.Rounded.Downloading,
-            label = stringResource(R.string.download_notification_title),
-            // Indeterminate until the first response names a length; a
-            // stuck "0%" reads as broken where a bare label reads as starting.
-            value = if (state.fraction > 0f) "${(state.fraction * 100).toInt()}%" else null,
-            tint = palette.accent,
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Failed -> ActionRow(
-            icon = Icons.Rounded.ErrorOutline,
-            label = state.reason,
-            value = stringResource(R.string.retry),
-            // Not the artwork's colour: a failure has to stay legible as a
-            // failure whatever the sleeve happens to be tinted.
-            tint = MaterialTheme.colorScheme.error,
-            accent = MaterialTheme.colorScheme.error,
-            onClick = onDownload,
-        )
-
-        null -> if (file != null) {
-            ActionRow(
-                icon = Icons.Rounded.DownloadDone,
-                label = stringResource(R.string.saved_to_downloads),
-                value = stringResource(R.string.delete),
-                tint = palette.accent,
-                accent = palette.accent,
-            ) { scope.launch { Downloads.delete(context, song.videoId) } }
-        } else if (!isOffline) {
-            ActionRow(
-                icon = Icons.Rounded.Download,
-                label = stringResource(R.string.download),
-                accent = palette.accent,
-                onClick = onDownload,
-            )
+    val state = active[song.videoId]
+    val status = when (state) {
+        is DownloadState.Queued -> DownloadMenuStatus.Waiting
+        is DownloadState.Running -> DownloadMenuStatus.Running(state.fraction)
+        is DownloadState.Failed -> DownloadMenuStatus.Failed(state.reason)
+        null -> when {
+            file != null -> DownloadMenuStatus.Saved
+            !isOffline -> DownloadMenuStatus.Available
+            else -> return
         }
     }
+    CanonicalDownloadMenuRow(
+        scope = DownloadMenuScope.TRACK,
+        status = status,
+        accent = palette.accent,
+        onClick = {
+            when (status) {
+                DownloadMenuStatus.Waiting, is DownloadMenuStatus.Running -> Downloads.cancel(song.videoId)
+                DownloadMenuStatus.Saved -> scope.launch { Downloads.delete(context, song.videoId) }
+                DownloadMenuStatus.Available, is DownloadMenuStatus.Failed -> onDownload()
+            }
+        },
+    )
 }
 
 /**

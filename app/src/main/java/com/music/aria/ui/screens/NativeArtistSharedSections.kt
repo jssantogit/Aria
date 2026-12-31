@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -228,6 +230,8 @@ internal fun <T> NativeArtistTracksShelf(
     horizontalPadding: Dp = PAGE_GUTTER,
     itemKey: ((T) -> Any)? = null,
     supportingText: String? = null,
+    visibleLimit:Int=20,
+    onNearEnd:(()->Unit)?=null,
     row: @Composable (T) -> Unit,
 ) {
     if (tracks.isEmpty()) return
@@ -244,6 +248,8 @@ internal fun <T> NativeArtistTracksShelf(
         tracks = tracks,
         horizontalPadding = horizontalPadding,
         itemKey = itemKey,
+        visibleLimit=visibleLimit,
+        onNearEnd=onNearEnd,
         row = row,
     )
 }
@@ -299,17 +305,26 @@ internal fun NativeArtistSourceMetadataTracksSection(
     ranked: Boolean = false,
     onTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onTrackClick: ((NativeMetadataTrack) -> Unit)? = null,
+    routeKey:String="",onLoadMore:(()->Unit)?=null,
 ) {
-    val shown = tracks.filter { track ->
+    var visibleLimit by androidx.compose.runtime.remember(routeKey,query){androidx.compose.runtime.mutableIntStateOf(20)}
+    val eligible = tracks.filter { track ->
         query.isBlank() || track.title.contains(query, ignoreCase = true) ||
             track.credit?.contains(query, ignoreCase = true) == true
-    }.take(if (ranked) 20 else 16)
+    }
+    val shown=eligible.take(visibleLimit)
+    val advance:()->Unit={
+        val next=(visibleLimit.toLong()+20).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        visibleLimit=next
+        if(eligible.size<next)onLoadMore?.invoke()
+    }
     NativeArtistTracksShelf(
         title = if (ranked) androidx.compose.ui.res.stringResource(com.music.aria.R.string.top_songs) else "Faixas",
         tracks = shown,
         palette = palette,
         itemKey = { it.key },
-        supportingText = if (ranked) null else "Amostra de faixas dos lançamentos verificados, sem ranking.",
+        visibleLimit=visibleLimit,
+        onNearEnd=advance.takeIf{eligible.size>visibleLimit||onLoadMore!=null},
     ) { track ->
         NativeArtistInformationalTrackRow(
             title = track.title,
@@ -343,8 +358,8 @@ private const val ARTIST_TRACK_ROWS_PER_COLUMN = 4
  * separate, source-specific implementation. Filtering and playback identity
  * remain the caller's responsibility.
  */
-internal fun <T> nativeArtistTrackColumns(tracks: List<T>): List<List<T>> =
-    tracks.take(ARTIST_TRACK_LIMIT).chunked(ARTIST_TRACK_ROWS_PER_COLUMN)
+internal fun <T> nativeArtistTrackColumns(tracks: List<T>,visibleLimit:Int=ARTIST_TRACK_LIMIT): List<List<T>> =
+    tracks.take(visibleLimit).chunked(ARTIST_TRACK_ROWS_PER_COLUMN)
 
 /**
  * One visual track strip shared by DetailScreen and the unified Library.
@@ -356,6 +371,8 @@ internal fun <T> NativeArtistTracksCarousel(
     tracks: List<T>,
     horizontalPadding: Dp = PAGE_GUTTER,
     itemKey: ((T) -> Any)? = null,
+    visibleLimit:Int=ARTIST_TRACK_LIMIT,
+    onNearEnd:(()->Unit)?=null,
     row: @Composable (T) -> Unit,
 ) {
     if (tracks.isEmpty()) return
@@ -364,12 +381,15 @@ internal fun <T> NativeArtistTracksCarousel(
         val scrollState = rememberLazyListState()
         // Bounded to 20 tracks; do not compare a potentially huge Library list
         // on each recomposition just to render its first five columns.
-        val columns = nativeArtistTrackColumns(tracks)
+        val columns = nativeArtistTrackColumns(tracks,visibleLimit)
         val columnKey: ((List<T>) -> Any)? = itemKey?.let { key ->
             { column: List<T> -> key(column.first()) }
         }
         LazyRow(
             state = scrollState,
+            modifier=Modifier.catalogContinuationGesture(enabled=onNearEnd!=null,pageKey=tracks.size,horizontal=true,
+                atEnd={val info=scrollState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
+                onNext={onNearEnd?.invoke()}),
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             flingBehavior = rememberSnapFlingBehavior(lazyListState = scrollState),

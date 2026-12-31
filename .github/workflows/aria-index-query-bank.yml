@@ -1,0 +1,52 @@
+name: Aria Index — read-only pagination contract proof
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-query-bank.yml','scripts/aria_index_query_bank.py','scripts/test_aria_index_query_bank.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test keyset cursors, context boundaries and native identifiers
+        run: python3 -m unittest discover -s scripts -p test_aria_index_query_bank.py -v
+      - name: Authenticate full MusicBrainz, genre bank and related discographies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/query-bank";mkdir -p "$root/output"
+          for spec in 'bank 51900355690 33b9328668908b93ece2f254e5481efe5e79cd14 17893976369 60e26c52799d060647dfc592cce393e5c5c1243f466e28f95a4f8c2d6b78989a' 'mbctx 51903430658 686025f7a2dd05692dada2a7b2ffd968a84ea464 17894634434 9d6de6ce4a40c18476ba6a469b4bfe063d14db0b0c3dae8de77d1699cf001b8d' 'base 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Query all pages of small routes and contextual discography
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/query-bank"
+          rmdir "$root/output"
+          python3 scripts/aria_index_query_bank.py --root "$root" --report "$root/query-proof.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir "$root/output";mv "$root/query-proof.json" "$root/output/"
+          (cd "$root/output";sha256sum query-proof.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-readonly-keyset-query-proof
+          path: ${{ runner.temp }}/query-bank/output
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/query-bank"

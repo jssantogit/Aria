@@ -1,0 +1,19 @@
+{
+  "origin": "https://aria-index-gateway.joaoprs2007.workers.dev",
+  "reason": "Verify actual framed pages of private sequence 3; no deployment or APK change",
+  "sequence": 3,
+  "activation_run": 52069793760,
+  "genre_root_sha256": "e485340e3f16de32f63fa3fa803a57ce92095f9fc379cf99ce2e8c24a635ebc2",
+  "tracks": {
+    "progressive death metal": 9581,
+    "raw black metal": 5210,
+    "progressive metal": 155770,
+    "technical death metal": 26270,
+    "djent": 18676,
+    "k-pop": 49904
+  },
+  "metal_evidence": [
+    "progressive death metal",
+    "raw black metal"
+  ]
+}

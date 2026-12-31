@@ -1,0 +1,20 @@
+{
+  "prior": {
+    "run": 51909735050,
+    "head": "9cf700905ea3177959d8cfa21c43e95f6466b01d",
+    "artifact_id": 17898402221,
+    "zip_sha256": "a749b158a14cd91b7033dd150b6956a48454790b892f57e0f55426e7298dc3a4"
+  },
+  "anchor-report": {
+    "run": 51896745832,
+    "head": "fa8b10f95e47a989ca8b1e69721093400e094765",
+    "artifact_id": 17892627252,
+    "zip_sha256": "450e1da2d1b407468e236aa98318fde76947bfd4629829afd38600ba92862b7d"
+  },
+  "anchors": {
+    "run": 51896745832,
+    "head": "fa8b10f95e47a989ca8b1e69721093400e094765",
+    "artifact_id": 17892450995,
+    "zip_sha256": "6b9d743032fd8d36fba4c6c870b6c8c7c78fd6ac75eff34c9d9cdc2a97c1a3b0"
+  }
+}

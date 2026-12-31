@@ -1,0 +1,29 @@
+name: Aria Index — live private gateway smoke
+on:
+  push:
+    branches: [fix/aria-pagination-boundaries-20261226]
+    paths: ['gateway/smoke-request.json']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test gateway/worker.test.mjs
+      - name: Verify live owner login and signed K-pop pages without redeploying
+        env:
+          ARIA_INDEX_LOGIN_USERNAME: ${{ secrets.ARIA_INDEX_LOGIN_USERNAME }}
+          ARIA_INDEX_LOGIN_PASSWORD: ${{ secrets.ARIA_INDEX_LOGIN_PASSWORD }}
+          ARIA_MB_INDEX_PUBLIC_KEY_BASE64: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          url="$(jq -er .origin gateway/smoke-request.json)"
+          [[ "$url" =~ ^https://aria-index-gateway\.[a-z0-9-]+\.workers\.dev$ ]]
+          node gateway/smoke.mjs "$url" gateway/smoke-request.json

@@ -481,25 +481,12 @@ internal fun canonicalSearchCoverPriorityQueue(
     }
 }
 
-/**
- * Producer-neutral Home content for the existing Android HomeScreen, not a parallel screen.
- *
- * MusicBrainz proves releases and names but NOT listening popularity or audio.
- * Picks require an existing local URI. Trending requires recorded plays supplied
- * by the Listening Event Store AND a linked catalog MediaAsset, revalidated at play.
- * A shelf without honest evidence is omitted instead of publishing fake charts.
- */
-internal fun canonicalCuratedHomeShelves(
+/** Native Home only receives releases. Play history and playable assets cannot create rails. */
+internal fun canonicalReleaseHomeShelves(
     savedReleases: List<ShelfItem>,
     metadata: List<CanonicalCatalogSearchRow>,
-    localPicks: List<Song>,
-    trendingRecordingMbids: List<String>,
-    trendingLocalPicks: List<Song> = emptyList(),
     releasesHeading: String,
-    picksHeading: String,
-    trendingHeading: String,
     todayIsoDate: String,
-    remotePicks: List<CanonicalServerSearchRow> = emptyList(),
 ): List<HomeShelf> = buildList {
     val releasedCandidates = metadata.asSequence()
         .filter {
@@ -578,6 +565,25 @@ internal fun canonicalCuratedHomeShelves(
         if (albums.isNotEmpty()) add(HomeShelf("Álbuns para descobrir", albums))
         if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", singles))
     }
+}
+
+/** Compatibility projection for callers that explicitly request private picks. */
+internal fun canonicalCuratedHomeShelves(
+    savedReleases: List<ShelfItem>,
+    metadata: List<CanonicalCatalogSearchRow>,
+    localPicks: List<Song>,
+    trendingRecordingMbids: List<String>,
+    trendingLocalPicks: List<Song> = emptyList(),
+    releasesHeading: String,
+    picksHeading: String,
+    trendingHeading: String,
+    todayIsoDate: String,
+    remotePicks: List<CanonicalServerSearchRow> = emptyList(),
+): List<HomeShelf> = buildList {
+    addAll(canonicalReleaseHomeShelves(savedReleases, metadata, releasesHeading, todayIsoDate))
+    if (localPicks.isEmpty() && remotePicks.isEmpty() &&
+        trendingRecordingMbids.isEmpty() && trendingLocalPicks.isEmpty()
+    ) return@buildList
 
     val localCards = localPicks.asSequence()
         .filter(::isPlayableLocalPick)

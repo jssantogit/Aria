@@ -1,0 +1,3 @@
+# Aria editorial selective revision V5
+
+Preserve the seven owner-accepted V4 covers byte-for-byte (exact artifact lineage and file hashes). Revise six rejected covers with new original print-art masters and typography selected separately: Fraunces, Barlow Condensed, Syne, Unbounded, DM Serif Display and Bricolage Grotesque. All are open OFL fonts from the exact pinned Google Fonts commit, validated by Git blob hashes; full license files accompanying output. Original artwork has intentional negative space. Text/mark use actual glyph contrast checks; no drop shadows, local scrims, black patches, or title bands. Not production or published. Visual approval still required.

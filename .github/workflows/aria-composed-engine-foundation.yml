@@ -1,0 +1,214 @@
+name: Aria — combined engine foundation
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
+    paths:
+      - 'app/src/**'
+      - 'scripts/aria_genre_journey.py'
+      - 'scripts/aria_genre_bank_replay.py'
+      - 'scripts/aria_genre_country.py'
+      - 'scripts/test_aria_genre_country.py'
+      - 'scripts/aria_engine_index.py'
+      - 'shared/src/**'
+      - 'sharedUi/src/**'
+      - '.github/workflows/aria-composed-engine-foundation.yml'
+# Superseded revisions need not consume a second runner for the same contract.
+concurrency:
+  group: ${{ github.workflow }}-parallel-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify combined metadata and existing editorial contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.AppleMusicWebBrowseTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.CanonicalCuratedHomeFeedTest.homeReleasesStayStableWhenPlayableRecordingsAppear' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AriaHomeHistoryTest' --tests 'com.music.aria.AriaHomeFocusTest' --tests 'com.music.aria.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AriaPagedCatalogReaderTest' --tests 'com.music.aria.AppleMusicWebSharedDetailAdapterTest' --tests 'com.music.aria.AppleMusicWebCuratorLandingTest' --tests 'com.music.aria.AppleMusicWebCuratorsTest' --tests 'com.music.aria.AriaPagedGenreUiTest' --tests 'com.music.aria.ui.DynamicCatalogProviderPolicyTest' --tests 'com.music.aria.AppleCoverRecoveryTest' --tests 'com.music.aria.CoverArtArchiveFallbackTest' --tests 'com.music.aria.AriaSourceArtworkHintsTest' --tests 'com.music.aria.AriaNativeArtworkIdentityTest' --tests 'com.music.aria.AriaSearchRelevanceBenchmarkTest' --tests 'com.music.aria.AriaVerifiedReferenceGraphTest' --tests 'com.music.aria.AriaOwnCollectionSearchTest' --tests 'com.music.aria.YouTubeMusicMarketColdStartTest' --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' --tests 'com.music.aria.ProviderGroupedPresentationTest' --tests 'com.music.aria.ProviderCapabilityPolicyTest' --tests 'com.music.aria.CatalogSearchAdapterReaderTest' --tests 'com.music.aria.data.catalog.provider.spotify.*' --tests 'com.music.aria.ui.AriaSectionComposerTest' --tests 'com.music.aria.AriaCatalogContributionReaderTest' --tests 'com.music.aria.AriaNativeCatalogDetailTest' --tests 'com.music.aria.AriaContributionUiSessionTest' --tests 'com.music.aria.AriaAuthorialPlaylistTest' --tests 'com.music.aria.AriaSignedAuthorialCatalogTest' --tests 'com.music.aria.playback.AriaStationQueueOwnershipTest' --tests 'com.music.aria.playback.CanonicalBatchQueuePolicyTest' --tests 'com.music.aria.ui.CanonicalGenreTaxonomyTest' --tests 'com.music.aria.CanonicalGenreNavigationTest'
+      - name: Prove all three provider and editorial test groups executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          tests = [t for p in Path('app/build/test-results/testDevDebugUnitTest').glob('TEST-*.xml') for t in ET.parse(p).iter('testcase') if t.find('skipped') is None]
+          names = [t.get('classname','') for t in tests]
+          for family in ['AppleMusicWeb','AriaPagedGenreUi','AriaHome','YouTubeMusic','SpotifyDiscovery','CanonicalGenreTaxonomy']:
+              count=sum(family in n for n in names)
+              print('ARIA_FOUNDATION_FAMILY',family,count)
+              assert count>0,family
+          required={'failedWindowRetriesOnlyMissingSourceWithoutDoublingVisibleLimit',
+                    'similarArtistsContinueAcrossOverlapsWithoutForeignOrSelfLinks',
+                    'subgenreNavigationStaysLastAndDeduplicatesOnlyCurrentExactRoutes',
+                    'transientFailureAndReplayedCursorsCannotPoisonRetryOrSwitchProvider',
+                    'recordingCannotReturnThroughAnotherLocalAssetOrCanonicalAlias',
+                    'albumOrdersDiscsNumericallyAndPreservesGuestCreditsAndDistinctVersions',
+                    'subgenreCannotBorrowDiscoveryFromParentOrSibling',
+                    'descriptorWindowsRejectBrokenTotalsSkippedPagesAndWrongRoutes',
+                    'stationQueueUsesOnlyAdmittedMembershipAndNoRepeatAcrossWindows'}
+          missing=required-{t.get('name','').split('(')[0] for t in tests}
+          assert not missing, sorted(missing)
+          print('ARIA_GENRE_CONTRACT',len(required))
+          print('ARIA_FOUNDATION_TOTAL',len(tests))
+          for p in Path('app/build/test-results/testDevDebugUnitTest').glob('*AriaSearchRelevanceBenchmarkTest.xml'):
+              for node in ET.parse(p).iter('system-out'):
+                  for line in (node.text or '').splitlines():
+                      if line.startswith('ARIA_SEARCH_CALIBRATION '): print(line)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-composed-engine-foundation
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 14
+
+  genre-journey:
+    permissions:
+      contents: read
+      actions: read
+    if: github.ref_name == 'feat/aria-genre-collections-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Read a bounded genre sample from the verified Index
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_journey.py
+      - name: Verify the separate unpublished genre bank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_bank_replay.py
+      - name: Check country projection exclusions
+        run: python3 -m unittest discover -s scripts -p test_aria_genre_country.py -v
+      - name: Verify official MusicBrainz snapshot checksums
+        id: mb_manifest
+        env:
+          MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+          set -euo pipefail
+          root="$RUNNER_TEMP/country-core"
+          mkdir -p "$root"
+          cd "$root"
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 23622320128
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          origin="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport"
+          # Dated snapshots expire. Resolve once, pin and validate the signed checksum.
+          if ! curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/LATEST" -o latest.txt; then
+            curl --retry 2 --retry-delay 5 -fsSL --proto '=https' --max-time 60 "$origin/" -o listings.html
+            grep -oE 'href="[0-9]{8}-[0-9]{6}/"' listings.html | cut -d'"' -f2 | tr -d '/' | sort -u | tail -1 > latest.txt
+          fi
+          snapshot="$(tr -d '\r\n' < latest.txt)"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          printf '%s\n' "$snapshot" > snapshot.txt
+          echo "ARIA_REFERENCE_SNAPSHOT_CANDIDATE $snapshot"
+          base="$origin/$snapshot"
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2"' SHA256SUMS > core.sha256
+          test "$(wc -l < core.sha256)" -eq 1
+          key=$(sha256sum core.sha256 "$RUNNER_TEMP/genre-sample.json" "$GITHUB_WORKSPACE/scripts/aria_genre_country.py" "$GITHUB_WORKSPACE/scripts/catalog_recording_tag_global_eligibility.py" snapshot.txt | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+          echo "key=aria-country-v1-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore matching country evidence
+        uses: actions/cache/restore@v4
+        id: country_cache
+        with:
+          path: ${{ runner.temp }}/genre-sample.json.countries
+          key: ${{ steps.mb_manifest.outputs.key }}
+      - name: Download and verify the official dump on cache miss
+        if: steps.country_cache.outputs.cache-hit != 'true'
+        timeout-minutes: 225
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/country-core"
+          base="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$(cat snapshot.txt)"
+          # Resume only the exact same signed file; no alternative source or audio.
+          for attempt in 1 2 3 4 5; do
+            curl -fSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 12600 --max-filesize 10737418240 -C - "$base/mbdump.tar.bz2" -o mbdump.tar.bz2 && break
+            sleep 15
+          done
+          sha256sum --strict -c core.sha256
+      - name: Match artist countries by exact MusicBrainz recording and artist IDs
+        if: steps.country_cache.outputs.cache-hit != 'true'
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          ARIA_MB_BZIP2_DECODER=lbzip2 ARIA_MB_BZIP2_THREADS=2 python3 -u scripts/aria_genre_country.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-country-evidence
+          path: ${{ runner.temp }}/genre-sample.json.countries
+          retention-days: 14
+          if-no-files-found: error
+      - name: Reuse the verified ranking sample or refresh expired observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/rank.zip"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18269847366/zip" > "$zip"; then
+            echo "4ebc1af16dcc680e8d3919ed7811c823938f1462dbbb0e6224f5ed408fbe8b40  $zip" | sha256sum -c -
+            unzip -p "$zip" genre-sample.json.popularity.json > "$ARIA_GENRE_SAMPLE.popularity.json"
+          else
+            python3 -u scripts/aria_popularity_sample.py
+          fi
+      - name: Replay live and unpublished collections separately through Android
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --rerun --tests com.music.aria.AriaGenreJourneyTest
+          test -s "$ARIA_GENRE_SAMPLE.tsv"
+          test -s "$ARIA_GENRE_SAMPLE.bank.tsv"
+          test -s "$ARIA_GENRE_SAMPLE.countries.tsv"
+      - name: Cache only evidence validated by the Android replay
+        if: steps.country_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/genre-sample.json.countries
+          key: ${{ steps.mb_manifest.outputs.key }}
+      - name: Report counts only
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/genre-sample.json.countries.tsv"; then
+            cat "$RUNNER_TEMP/genre-sample.json.countries.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if test -f "$RUNNER_TEMP/genre-sample.json.bank.tsv"; then
+            cat "$RUNNER_TEMP/genre-sample.json.bank.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if test -f "$RUNNER_TEMP/genre-sample.json.tsv"; then
+            cat "$RUNNER_TEMP/genre-sample.json.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

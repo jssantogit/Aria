@@ -3,17 +3,12 @@ package com.music.aria.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.listening.ListeningEventDatabase
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Policy callbacks can inspect the application-thread MediaController.
@@ -56,47 +51,33 @@ internal fun CanonicalMetadataRecordingRatingDialog(
     val dao = remember(context) { ListeningEventDatabase.get(context).recordingRatingDao() }
     val current by remember(dao, recordingId) { dao.observeCurrent(recordingId) }
         .collectAsState(initial = null)
-    var saving by remember(recordingId) { mutableStateOf(false) }
-    var denied by remember(recordingId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    CanonicalRecordingFeedbackPanel(
+    CanonicalRatingEditor(
+        identity = recordingId,
         rating = current?.ratingValue,
         title = "Avaliar faixa",
         anchorBounds = anchorBounds,
         artworkUrl = artworkUrl,
         hazeState = hazeState,
-        saving = saving,
-        denied = denied,
-        onDismiss = { if (!saving) onDismiss() },
-        onSave = { value ->
-            if (!saving && latestCurrent()) {
-                saving = true
-                denied = false
-                scope.launch {
-                    val ok = try {
-                        if (!isLocalMetadataRecordingId(recordingId) ||
-                            (value != 0.0 && !isValidCanonicalEntityRating(value))) false
-                        else writeMetadataRatingAfterAdmission(
-                            isCurrent = { latestCurrent() },
-                            persistLabel = {
-                                value == 0.0 || sourceLabel == null ||
-                                    CatalogMetadataRecordingLabelRepository.get(context).rememberLabel(sourceLabel)
-                            },
-                            writeRating = {
-                                val now = System.currentTimeMillis()
-                                if (value == 0.0) dao.clearRating(recordingId, now)
-                                else dao.setRating(recordingId, value, now)
-                            },
-                        )
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                      catch (failure: Exception) {
-                          android.util.Log.w("MetadataRating", "write failed: " + failure.javaClass.simpleName)
-                          false
-                      }
-                    saving = false
-                    if (ok) onDismiss() else denied = true
-                }
-            }
+        isCurrent = { latestCurrent() },
+        onDismiss = onDismiss,
+        onFailure = { failure ->
+            android.util.Log.w("MetadataRating", "write failed: " + failure.javaClass.simpleName)
+        },
+        persist = { value ->
+            if (!isLocalMetadataRecordingId(recordingId) ||
+                (value != 0.0 && !isValidCanonicalEntityRating(value))) false
+            else writeMetadataRatingAfterAdmission(
+                isCurrent = { latestCurrent() },
+                persistLabel = {
+                    value == 0.0 || sourceLabel == null ||
+                        CatalogMetadataRecordingLabelRepository.get(context).rememberLabel(sourceLabel)
+                },
+                writeRating = {
+                    val now = System.currentTimeMillis()
+                    if (value == 0.0) dao.clearRating(recordingId, now)
+                    else dao.setRating(recordingId, value, now)
+                },
+            )
         },
     )
 }

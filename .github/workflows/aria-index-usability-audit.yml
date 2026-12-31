@@ -1,0 +1,87 @@
+name: Aria Index — audit actual catalog usability
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-usability-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate catalog and inference inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-page-proof"
+          mkdir -p "$root"
+          for spec in 'base 51860346102 e1d7f86717f1fb55e1589e2389e097efd990312e 17879292816 cc1426607bbabbfb43d83209f229ac3e2ae66372f75d939b155a80090e2069b0' 'infer 51867811555 11e7ac4a6456a2282f34206fb8d9eaf3e317265f 17879289455 ebda0ad9ec590ed97bcff6141b817deca795cd4fc906ecad117f6f7c44735397'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            (cd "$root/$name"; sha256sum --strict -c SHA256SUMS)
+            rm "$root/$name.zip"
+          done
+      - name: Count catalog, exact provider evidence and genre coverage separately
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,sqlite3,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"aria-page-proof"
+          db=sqlite3.connect((root/"base/aria-index.sqlite").resolve().as_uri()+"?mode=ro&immutable=1",uri=True)
+          db.execute("PRAGMA temp_store=FILE")
+          db.execute("ATTACH DATABASE ? AS inf",((root/"infer/artist-genre.sqlite").resolve().as_uri()+"?mode=ro&immutable=1",))
+          db.executescript("""
+          CREATE TEMP TABLE eligible(id INTEGER PRIMARY KEY);
+          INSERT INTO eligible SELECT DISTINCT recording FROM full_recording_genre;
+          CREATE TEMP TABLE signed(id INTEGER PRIMARY KEY);
+          INSERT INTO signed SELECT DISTINCT r.id FROM full_recording r JOIN signed_recording_genre s ON s.recording=r.mbid;
+          CREATE TEMP TABLE direct_provider(id INTEGER PRIMARY KEY);
+          INSERT INTO direct_provider SELECT DISTINCT r.id FROM full_recording r JOIN verified_provider p ON p.kind='recording' AND p.mbid=r.mbid AND p.storefront='br';
+          CREATE TEMP TABLE inferred_credited(id INTEGER PRIMARY KEY);
+          INSERT INTO inferred_credited SELECT DISTINCT r.id FROM full_recording r JOIN full_credit_artist c ON c.credit=r.credit_id JOIN (SELECT DISTINCT artist_id FROM inf.inferred_artist_genre) a ON a.artist_id=c.artist;
+          CREATE TEMP TABLE inferred_solo(id INTEGER PRIMARY KEY);
+          INSERT INTO inferred_solo SELECT DISTINCT r.id FROM full_recording r JOIN full_credit cr ON cr.id=r.credit_id AND cr.expected_artists=1 JOIN full_credit_artist c ON c.credit=r.credit_id AND c.position=0 JOIN (SELECT DISTINCT artist_id FROM inf.inferred_artist_genre) a ON a.artist_id=c.artist;
+          """)
+          q={
+           "catalog_distinct":"SELECT COUNT(*) FROM full_recording",
+           "genre_eligible_distinct":"SELECT COUNT(*) FROM eligible",
+           "without_genre":"SELECT COUNT(*) FROM full_recording r LEFT JOIN eligible e ON e.id=r.id WHERE e.id IS NULL",
+           "signed_baseline_distinct":"SELECT COUNT(*) FROM signed",
+           "genre_eligible_signed":"SELECT COUNT(*) FROM eligible e JOIN signed s ON s.id=e.id",
+           "genre_eligible_joint_not_signed":"SELECT COUNT(*) FROM eligible e LEFT JOIN signed s ON s.id=e.id WHERE s.id IS NULL",
+           "exact_previous_ams_br_identity":"SELECT COUNT(*) FROM direct_provider",
+           "genre_eligible_exact_previous_ams_br_identity":"SELECT COUNT(*) FROM direct_provider p JOIN eligible e ON e.id=p.id",
+           "genre_eligible_no_previous_ams_br_identity":"SELECT COUNT(*) FROM eligible e LEFT JOIN direct_provider p ON p.id=e.id WHERE p.id IS NULL",
+           "recordings_with_isrc":"SELECT COUNT(DISTINCT recording) FROM full_isrc",
+           "recordings_with_any_group":"SELECT COUNT(DISTINCT recording) FROM full_recording_group",
+           "recordings_with_any_inferred_artist_credit":"SELECT COUNT(*) FROM inferred_credited",
+           "recordings_with_inferred_solo_artist_credit":"SELECT COUNT(*) FROM inferred_solo",
+           "quarantined_genre_pairs":"SELECT COUNT(*) FROM full_genre_quarantine",
+           "recordings_without_credit_or_title":"SELECT COUNT(*) FROM full_recording r LEFT JOIN full_credit c ON c.id=r.credit_id WHERE c.id IS NULL OR r.title IS NULL OR length(trim(r.title))=0"
+          }
+          out={k:db.execute(v).fetchone()[0] for k,v in q.items()}
+          assert out["catalog_distinct"]==1608987
+          assert out["genre_eligible_distinct"]+out["without_genre"]==out["catalog_distinct"]
+          assert out["genre_eligible_signed"]+out["genre_eligible_joint_not_signed"]==out["genre_eligible_distinct"]
+          assert out["genre_eligible_exact_previous_ams_br_identity"]+out["genre_eligible_no_previous_ams_br_identity"]==out["genre_eligible_distinct"]
+          print("ARIA_CATALOG_USABILITY "+json.dumps(out,sort_keys=True))
+          (root/"usability.json").write_text(json.dumps(out,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-catalog-usability-audit
+          path: ${{ runner.temp }}/aria-page-proof/usability.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-page-proof"

@@ -183,13 +183,18 @@ class AppleMusicWebNativeProviderTest {
     }
 
     @Test fun artistOverviewPreservesAppleShelvesAndStorefront() = runBlocking {
-        val fake = FakeTransport { _, _, _ ->
-            """{"data":[{"id":"55","type":"artists","attributes":{"name":"Real Artist"},
+        val fake = FakeTransport { _, path, _ ->
+            when {
+                path.endsWith("/view/full-albums") -> """{"data":[{"id":"100","type":"albums","attributes":{"name":"Album"}}]}"""
+                path.endsWith("/view/singles") -> """{"data":[{"id":"101","type":"albums","attributes":{"name":"Single"}}]}"""
+                path.endsWith("/view/similar-artists") -> """{"data":[{"id":"56","type":"artists","attributes":{"name":"Similar"}}]}"""
+                else -> """{"data":[{"id":"55","type":"artists","attributes":{"name":"Real Artist"},
                 "views":{"top-songs":{"data":[{"id":"1","type":"songs","attributes":{"name":"Hit"}}]},
                 "full-albums":{"data":[{"id":"100","type":"albums","attributes":{"name":"Album"}}]},
                 "singles":{"data":[{"id":"101","type":"albums","attributes":{"name":"Single"}}]},
                 "similar-artists":{"data":[{"id":"56","type":"artists","attributes":{"name":"Similar"}}]}
             }}]}"""
+            }
         }
         val artist = AppleMusicWebCatalog(fake).artist("55", "br")
         assertEquals("apple_music_web:br:artist:55", artist.identity.scopedId)
@@ -197,7 +202,8 @@ class AppleMusicWebNativeProviderTest {
         assertEquals(listOf("100"), artist.albums.map { it.id })
         assertEquals(listOf("101"), artist.singlesAndEps.map { it.id })
         assertEquals(listOf("56"), artist.similarArtists.map { it.id })
-        assertEquals(ProviderCapability.EDITORIAL_DISCOGRAPHY, fake.calls.single().first)
+        assertTrue(fake.calls.all{it.first==ProviderCapability.EDITORIAL_DISCOGRAPHY})
+        assertEquals(4,fake.calls.size)
     }
 
     @Test fun albumAndTrackAttributesPreserveSourceEvidenceWithoutInventingPositions() = runBlocking {
@@ -261,7 +267,9 @@ class AppleMusicWebNativeProviderTest {
         val registered = inventory.filter { it.key == BuiltInProviderKeys.APPLE_MUSIC_WEB }
         assertEquals(
             setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY,
-                ProviderCapability.CHART_MOST_PLAYED, ProviderCapability.AUDIO_PLAYBACK),
+                ProviderCapability.CHART_MOST_PLAYED,
+                ProviderCapability.ARTIST_ARTWORK, ProviderCapability.RELEASE_ARTWORK,
+                ProviderCapability.AUDIO_PLAYBACK),
             registered.map { it.capability }.toSet(),
         )
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory)

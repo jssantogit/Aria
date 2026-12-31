@@ -1,0 +1,90 @@
+name: Aria Index — consolidate existing source evidence and signed baseline
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-index-unified.yml'
+      - 'scripts/aria_index_unified.py'
+      - 'scripts/test_aria_index_unified.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-index-unified
+  cancel-in-progress: false
+jobs:
+  consolidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify offline consolidation contracts
+        run: python3 -m unittest discover -s scripts -p test_aria_index_unified.py -v
+      - name: Authenticate all prior source inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/unified-index"
+          mkdir -p "$root/output"
+          jq -s '.[0] + .[1]' .github/aria-source-index/stage-request.json .github/aria-source-index/projection-request.json > "$root/request.json"
+          for name in database editorial queue hints verified; do
+            run="$(jq -r ".${name}.run" "$root/request.json")"
+            head="$(jq -r ".${name}.head" "$root/request.json")"
+            artifact="$(jq -r ".${name}.id" "$root/request.json")"
+            sha="$(jq -r ".${name}.sha256" "$root/request.json")"
+            [[ "$sha" =~ ^[0-9a-f]{64}$ && "$head" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+$ && "$artifact" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false and .size_in_bytes<2000000000' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+            rm "$root/$name.zip"
+          done
+          test "$(git hash-object app/src/main/assets/aria-source-artwork-v1.json)" = 34190f91f42caca8a8c2558fed6662d4c5e315de
+      - name: Authenticate pinned baseline release, read only
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/unified-index"
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name=="jssantogit/Aria-Index" and .private==true' >/dev/null
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$root/key.der"
+          PYTHONPATH=scripts python3 - "$root" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from aria_index_release import gh,download,FIELDS
+          root=Path(sys.argv[1])
+          info=json.loads(gh("release","view","musicbrainz-1797380890","--json",FIELDS))
+          assert info["tagName"]=="musicbrainz-1797380890" and not info["isDraft"]
+          download(info,root/"baseline",root/"key.der")
+          PY
+          echo "af4717e5d8a325f5a4eb28cc078bf66f2ee0c518a05ba1240e28135a83863c67  $root/baseline/manifest.bin" | sha256sum --strict -c -
+      - name: Read RYM taxonomy crosslinks from public Wikidata CC0
+        run: python3 scripts/aria_index_unified.py fetch-taxonomy "$RUNNER_TEMP/unified-index/taxonomy.json"
+      - name: Create verified unified candidate database
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/unified-index"
+          python3 scripts/aria_index_unified.py build \
+            --database "$root/database/source-index.sqlite" --manifest "$root/editorial/manifest.json" \
+            --editorial "$root/editorial/editorial-seed-v1.json" --queue "$root/queue/source-recording-plan.json" \
+            --hints "$root/hints/provider-hints.json" --verified "$root/verified/ams-verified.json" \
+            --artwork app/src/main/assets/aria-source-artwork-v1.json --taxonomy "$root/taxonomy.json" \
+            --bundle "$root/baseline" --output "$root/output/aria-index.sqlite" --summary "$root/output/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="unified_offline_candidate_not_production" and .counts.registered_sources==92 and .counts.signed_recordings==50880 and .counts.review_recordings==15821 and .counts.recording_metadata==15759 and .counts.verified_recordings==3981 and .counts.verified_artists==4587 and .counts.artwork_hints==40448 and .counts.rym_qids>0 and .counts.rym_signed_genre_matches>0' "$root/output/manifest.json" >/dev/null
+          echo "$(jq -r .database_sha256 "$root/output/manifest.json")  $root/output/aria-index.sqlite" | sha256sum --strict -c -
+          cp "$root/request.json" "$root/output/input-provenance.json"
+          (cd "$root/output"; sha256sum aria-index.sqlite manifest.json input-provenance.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-index-unified-candidate
+          path: ${{ runner.temp }}/unified-index/output/
+          retention-days: 30
+      - name: Clean private working files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/unified-index"

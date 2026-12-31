@@ -331,6 +331,7 @@ internal fun canonicalGenreBrowseId(genre: CanonicalExploreGenre): String =
 internal fun canonicalExploreGenreRelationsShelf(
     genre: CanonicalExploreGenre,
     discovered: List<CanonicalExploreGenre> = emptyList(),
+    covers: Map<String, String> = emptyMap(),
 ): HomeShelf? {
     val categories = (canonicalAllExploreGenres + discovered).distinctBy { it.tag }
     // Resolve again against the current snapshot, not an obsolete navigation object.
@@ -348,7 +349,7 @@ internal fun canonicalExploreGenreRelationsShelf(
         ShelfItem(
             title = related.title,
             subtitle = "",
-            thumbnailUrl = null,
+            thumbnailUrl = covers[related.tag],
             videoId = null,
             browseId = canonicalGenreBrowseId(related),
         )
@@ -357,17 +358,31 @@ internal fun canonicalExploreGenreRelationsShelf(
 
 private val genreQueryAccents = Regex("\\p{M}+")
 private val genreQueryWhitespace = Regex("\\s+")
+private val genreQueryDashes = Regex("[-‐‑‒–—−]")
+private val genreSearchAliases = mapOf(
+    "k-pop" to setOf("kpop"),
+    "j-pop" to setOf("jpop"),
+    "c-pop" to setOf("cpop"),
+    "t-pop" to setOf("tpop"),
+    "v-pop" to setOf("vpop"),
+    "p-pop" to setOf("ppop"),
+    "hip-hop" to setOf("hiphop"),
+    "rnb" to setOf("r&b", "r and b", "rhythm and blues"),
+)
 private fun normalizedGenreQuery(value: String): String =
     Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
         .replace(genreQueryAccents, "")
         .lowercase(Locale.ROOT)
+        .replace(genreQueryDashes, " ")
         .replace(genreQueryWhitespace, " ")
+        .trim()
 
 /** Search result categories are local navigation metadata, never music matches. */
 internal fun canonicalExploreGenreSearchHits(
     query: String,
     limit: Int = 6,
     discovered: List<CanonicalExploreGenre> = emptyList(),
+    covers: Map<String, String> = emptyMap(),
 ): List<ShelfItem> {
     val term = normalizedGenreQuery(query)
     if (term.length < 2) return emptyList()
@@ -383,11 +398,17 @@ internal fun canonicalExploreGenreSearchHits(
         .mapNotNull { genre ->
             val title = normalizedGenreQuery(genre.title)
             val tag = normalizedGenreQuery(genre.tag)
-            if (!matches(title) && !matches(tag)) null
-            else genre to when {
-                title == term || tag == term -> 0
-                title.startsWith(term) || tag.startsWith(term) -> 1
-                else -> 2
+            val aliases = (genreSearchAliases[genre.tag].orEmpty() +
+                listOfNotNull(canonicalMusicBrainzGenreLabels[genre.tag]))
+                .map(::normalizedGenreQuery)
+            // Exact route first; an alternate spelling is never another route.
+            when {
+                tag == term -> genre to 0
+                title == term -> genre to 1
+                term in aliases -> genre to 2
+                title.startsWith(term) || tag.startsWith(term) -> genre to 3
+                matches(title) || matches(tag) -> genre to 4
+                else -> null
             }
         }
         .sortedWith(compareBy<Pair<CanonicalExploreGenre, Int>> { it.second }
@@ -400,7 +421,7 @@ internal fun canonicalExploreGenreSearchHits(
                 // Their taxonomy relationship lives on the genre page,
                 // not in a second gray label in Apple-style Search.
                 subtitle = "Categoria",
-                thumbnailUrl = null,
+                thumbnailUrl = covers[genre.tag],
                 videoId = null,
                 browseId = canonicalGenreBrowseId(genre),
             )

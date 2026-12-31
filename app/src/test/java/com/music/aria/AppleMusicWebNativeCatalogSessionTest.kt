@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
@@ -28,6 +29,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                     val optional=if(full) ""","similar-artists":{"data":[{"id":"22","type":"artists"}]}""" else ""
                     """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"albums","attributes":{"name":"Album"}}]}$optional}}]}"""
                 }
+                "/v1/catalog/br/artists/11/view/full-albums" -> """{"data":[{"id":"33","type":"albums","attributes":{"name":"Album"}}]}"""
                 "/v1/catalog/br/artists/11/view/similar-artists" -> """{"data":[]}"""
                 else -> error("Unexpected path $path")
             }
@@ -234,6 +236,58 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertEquals(0,factories)
     }
 
+    @Test fun rootGenreIndependentRoomsSurviveWithoutAnyNativeReleaseRoom(): Unit = runBlocking {
+        val g = gate(editorial)
+        val calls=mutableListOf<String>()
+        val session = AppleMusicWebNativeCatalogSession({ g }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+                calls += path
+                when {
+                    path.endsWith("/988658197") -> """{"data":[{"id":"988658197","type":"apple-curators","attributes":{"name":"Apple Music K-pop"},
+                      "relationships":{"grouping":{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[
+                      {"attributes":{"name":"Playlists"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}},
+                      {"attributes":{"name":"Álbuns essenciais"},"relationships":{"room":{"data":[{"id":"457","type":"rooms"}]}}}
+                      ]}}}]}}}]}}}]}"""
+                    path.endsWith("/456/contents") -> """{"data":[{"id":"pl.1234567","type":"playlists","attributes":{"name":"K-pop: essenciais","curatorName":"Apple Music: K-pop","playlistType":"editorial","artwork":{"url":"https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/abc/{w}x{h}bb.jpg","width":600,"height":600}}}]}"""
+                    path.endsWith("/457/contents") -> """{"data":[{"id":"123","type":"albums","attributes":{"name":"Reference album","artistName":"Artist"}}]}"""
+                    else -> error("Unexpected path $path")
+                }
+            }),policy)
+        }
+        val outcome=(session.genre("k-pop","br") as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        val shelves=outcome.value.shelves
+        assertTrue(shelves.any{it.title=="Playlists"&&it.items.any{card->card.browseId=="apple_music_web:br:playlist:pl.1234567"}})
+        assertTrue(shelves.any{it.title=="Álbuns essenciais"&&it.items.any{card->card.browseId=="apple_music_web:br:album:123"}})
+        assertFalse(shelves.any{it.title=="Lançamentos"})
+        assertTrue(calls.any{it.endsWith("/456/contents")})
+        assertTrue(calls.any{it.endsWith("/457/contents")})
+    }
+    @Test fun stationsHaveTypedRoomAndVerifiedExternalPageButNoTrackRoute() {
+        val curator=AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e funk")
+        val room=AppleMusicWebRoomRef("br",null,"456","Estações",curator.id)
+        val id="ra.123456"
+        val url="https://music.apple.com/br/station/soul/$id"
+        val item=AppleMusicWebItem(id,AppleMusicWebKind.STATION,"br","Estação",storeUrl=url)
+        assertEquals(AppleMusicWebKind.STATION,amsCuratorExtraShelf(room)?.kind)
+        assertEquals(url,com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url,item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace("/br/","/us/"),item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace(id,"ra.999"),item.scopedId))
+        assertNull(com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(url.replace("music.apple.com","other.example"),item.scopedId))
+        assertNull(AppleMusicWebNativeRoute.parse(item.scopedId))
+        assertFalse(item.playable)
+        assertEquals(CatalogShelfRole.GENRE_STATIONS,amsGenreModuleRole("Estações"))
+    }
+    @Test fun rootRecentFallbackRequiresExactLabelCompleteDateAndStorefront() {
+        val today=java.time.LocalDate.of(2026,12,27)
+        fun row(id:String,label:String,date:String,market:String="br")=AppleMusicWebItem(id,AppleMusicWebKind.ALBUM,market,
+            "Album "+id,artistName="Artist",genreNames=listOf(label),releaseDate=date)
+        val shelf=amsRootRecentAlbumShelf(listOf(
+            row("1","K-Pop","2026-12-24"),row("2","Pop","2026-12-26"),row("3","K-Pop","2026-12"),
+            row("4","K-Pop","2026-12-28"),row("5","K-Pop","2026-12-25","us"),row("6","K-Pop","2026-12-26")),
+            "br","k-pop",today)!!
+        assertEquals(listOf("apple_music_web:br:album:6","apple_music_web:br:album:1"),shelf.items.map{it.browseId})
+    }
+
     @Test fun genreUsesCanonicalShelfAndNativeAlbumRouteWithoutPlayback(): Unit = runBlocking {
         val g = gate(editorial)
         var calls = 0
@@ -245,7 +299,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                   {"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}}
                   ]}}}]}}}]}}}]}"""
                 else """{"data":[
-                    {"id":"123","type":"albums","attributes":{"name":"Accepted","artistName":"Artist","genreNames":["R&B/Soul"]}},
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","artistName":"Artist","genreNames":["R&B/Soul"],"releaseDate":"${java.time.LocalDate.now().minusDays(1)}"}},
                     {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
                     ]}"""
             }),policy)
@@ -293,7 +347,7 @@ class AppleMusicWebNativeCatalogSessionTest {
                 assertEquals("/v1/editorial/br/rooms/456/contents",path)
                 assertEquals("25",args["offset"])
                 """{"data":[
-                    {"id":"123","type":"albums","attributes":{"name":"Accepted","genreNames":["R&B/Soul"]}},
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","genreNames":["R&B/Soul"],"releaseDate":"${java.time.LocalDate.now().minusDays(1)}"}},
                     {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
                     ],"next":"$next"}"""
             }),policy)
@@ -338,4 +392,214 @@ class AppleMusicWebNativeCatalogSessionTest {
             emptyList(),alternate,covers).isEmpty())
     }
 
+    @Test fun categoryArtworkPrioritizesArtistOverAlbumAndTrack() {
+        val artistArt = "https://is1-ssl.mzstatic.com/image/thumb/portrait/600x600bb.jpg"
+        val albumArt = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val album = com.music.aria.data.model.ShelfItem("Album","Artist",albumArt,null,"apple_music_web:br:album:123")
+        val artist = album.copy(title="Artist", thumbnailUrl=artistArt, browseId="apple_music_web:br:artist:456")
+        val shelves = com.music.aria.data.model.UiState.Success(listOf(
+            com.music.aria.data.model.HomeShelf("Albums",listOf(album,artist))))
+        assertEquals(artistArt,com.music.aria.ui.amsExploreGenreCoverMap(mapOf("metal" to shelves))["metal"])
+        assertEquals(artistArt,com.music.aria.ui.amsExploreGenreCoverMap(mapOf("metal" to shelves), artistsOnly=true)["metal"])
+    }
+
+    @Test fun recordingMbidEvidenceAcceptsEquivalentIsrcAcrossEditions() {
+        val mbid = "b2df2a25-7994-4b77-a5f4-bbeb4cb89788"
+        val json = """{"id":"$mbid","title":"Orion","length":508000,"isrcs":["USEE18600033"],
+            "artist-credit":[{"name":"Metallica"}],"releases":[{"title":"Master of Puppets","status":"Official"}]}"""
+        val evidence = requireNotNull(com.music.aria.ui.parseAmsMbArtworkEvidence(json,mbid))
+        val row = AppleMusicWebItem("123",AppleMusicWebKind.SONG,"br","Orion",
+            artistName="Metallica",isrc="USEE18600033",durationMillis=508100,albumName="Master of Puppets")
+        val compilation = row.copy(id="456",albumName="Compilation")
+        val wrong = row.copy(id="789",isrc="USEE18600034")
+        val found = com.music.aria.ui.amsIdentityArtworkRows(evidence,listOf(compilation,wrong,row),AppleMusicWebKind.SONG)
+        assertEquals(listOf("123","456"),found.map { it.id })
+        assertTrue(com.music.aria.ui.amsIdentityArtworkRows(evidence,listOf(wrong),AppleMusicWebKind.SONG).isEmpty())
+        assertNull(com.music.aria.ui.parseAmsMbArtworkEvidence(json,"wrong"))
+    }
+
+    @Test fun supplementRequiresExactCreditAndUnambiguousArt() {
+        val card = com.music.aria.data.model.ShelfItem("Release","Artist",null,null,"catalog:RELEASE_GROUP:abc")
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val item = AppleMusicWebItem("123",AppleMusicWebKind.ALBUM,"br","Release",artistName="Artist",artworkUrl=art)
+        fun cover(vararg rows: AppleMusicWebItem) = com.music.aria.ui.amsSupplementalArtwork(card,rows.toList(),AppleMusicWebKind.ALBUM)
+        assertNotNull(cover(item))
+        assertNull(cover(item.copy(artistName="Other")))
+        assertNull(cover(item.copy(storefront="us")))
+        assertNull(cover(item,item.copy(id="456",artworkUrl=art.replace("album","other"))))
+        assertNull(com.music.aria.ui.amsSupplementalArtworkKind(card.copy(thumbnailUrl=art)))
+    }
+
+    @Test fun genreArtworkSearchRequiresExactSourceStyleAndMarket() {
+        val category = com.music.aria.ui.CanonicalExploreGenre("death metal", "Death Metal", "metal")
+        val url = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val item = AppleMusicWebItem("123",AppleMusicWebKind.ALBUM,"br","Album",
+            artworkUrl=url,genreNames=listOf("Death Metal"))
+        fun cover(vararg rows: AppleMusicWebItem) =
+            com.music.aria.ui.amsGenreSearchArtwork(category,rows.toList(),"br",AppleMusicWebKind.ALBUM)
+        assertNotNull(cover(item))
+        assertNull(cover(item.copy(genreNames=listOf("Metal"))))
+        assertNull(cover(item.copy(storefront="us")))
+        assertNull(cover(item.copy(artworkUrl="https://evil.example/cover.jpg")))
+        assertNull(cover(item,item.copy(genreNames=listOf("Metal"))))
+        val uncovered = com.music.aria.ui.CanonicalExploreGenre("brega calypso","Brega Calypso","brega")
+        assertNotNull(com.music.aria.ui.amsGenreSearchArtwork(uncovered,
+            listOf(item.copy(genreNames=listOf("Brega Calypso"))),"br",AppleMusicWebKind.ALBUM))
+    }
+
+    @Test fun artworkFastPathAcceptsAppleSingleSuffixAndPreservesCredit() {
+        val card = com.music.aria.data.model.ShelfItem("Supernatural", "NewJeans",
+            "https://coverartarchive.org/release/example/front", null, "catalog:RELEASE_GROUP:abc")
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val row = AppleMusicWebItem("123", AppleMusicWebKind.ALBUM, "br", "Supernatural - Single",
+            artistName = "NewJeans", artworkUrl = art)
+        assertEquals(art, com.music.aria.ui.amsSupplementalArtwork(card, listOf(row), AppleMusicWebKind.ALBUM))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card, listOf(row.copy(artistName="Other")), AppleMusicWebKind.ALBUM))
+    }
+
+    @Test fun artworkFastPathUsesRecordingIsrcAcrossMultipleEditions() {
+        val card = com.music.aria.data.model.ShelfItem("Orion", "Metallica", null, null,
+            "catalog:RECORDING:abc", recordingIsrc = "USEE18600033", recordingDurationMs = 508000)
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val row = AppleMusicWebItem("123", AppleMusicWebKind.SONG, "br", "Orion", artistName="Metallica",
+            isrc="USEE18600033", durationMillis=508100, artworkUrl=art, releaseDate="1986-03-03")
+        val later = row.copy(id="456", artworkUrl=art.replace("album","compilation"), releaseDate="2020-01-01")
+        assertEquals(art, com.music.aria.ui.amsSupplementalArtwork(card,listOf(later,row),AppleMusicWebKind.SONG))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card,listOf(row.copy(isrc="USEE18600034")),AppleMusicWebKind.SONG))
+        assertNull(com.music.aria.ui.amsSupplementalArtwork(card,listOf(row.copy(durationMillis=300000)),AppleMusicWebKind.SONG))
+    }
+
+    @Test fun indexArtistNameMustBelongToExactArtistMbid() {
+        val id = "b2df2a25-7994-4b77-a5f4-bbeb4cb89788"
+        val json = """{"id":"$id","name":"Dream Theater"}"""
+        assertEquals("Dream Theater", com.music.aria.ui.parseAmsIndexArtistName(json,id))
+        assertNull(com.music.aria.ui.parseAmsIndexArtistName(json,"wrong"))
+        assertTrue(com.music.aria.ui.amsGenrePortraitNominations("thrash metal").contains("Metallica"))
+    }
+    @Test fun auditedRoomLabelsAndFutureDatesAreTyped(){
+        val curator=AppleMusicWebCuratorRef("988658197","br","Apple Music K-pop")
+        fun room(title:String)=AppleMusicWebRoomRef("br",null,"456",title,curator.id)
+        assertEquals(AppleMusicWebKind.SONG,amsCuratorExtraShelf(room("Faixas em destaque"))?.kind)
+        assertEquals(AppleMusicWebKind.SONG,amsCuratorExtraShelf(room("Melhores músicas novas"))?.kind)
+        assertEquals(AppleMusicWebKind.PLAYLIST,amsCuratorExtraShelf(room("Set Lists "))?.kind)
+        assertEquals(AppleMusicWebKind.ALBUM,amsCuratorExtraShelf(room("Os 100 melhores álbuns: destaques"))?.kind)
+        assertNull(amsCuratorExtraShelf(room("Vídeos")))
+    }
+    @Test fun typedStationContinuationIsNotLost(){
+        val card=com.music.aria.data.model.ShelfItem("Estação","",null,null,"apple_music_web:br:station:ra.123",
+            appleStoreUrl="https://music.apple.com/br/station/rock/ra.123")
+        val rejected=card.copy(browseId="apple_music_web:us:station:ra.123")
+        val paging=AmsEditorialPaging(additionalByHeading=mapOf("Estações" to listOf(card,rejected)))
+        val shelf=amsGenreWithPlaylistContinuation(emptyList(),paging).single()
+        assertEquals(CatalogShelfRole.GENRE_STATIONS,shelf.catalogRole)
+        assertEquals(listOf(card),shelf.items)
+    }
+
+    @Test fun datedNativeLaunchesExcludeOldFutureAndPartialDates(){
+        val today=java.time.LocalDate.of(2026,12,27)
+        assertEquals(today,amsRecentCompleteDate("2026-12-27",today))
+        assertEquals(today.minusDays(180),amsRecentCompleteDate(today.minusDays(180).toString(),today))
+        assertNull(amsRecentCompleteDate(today.minusDays(181).toString(),today))
+        assertNull(amsRecentCompleteDate("2026-12-28",today))
+        assertNull(amsRecentCompleteDate("2026-12",today))
+    }
+    @Test fun nativeSearchContinuationKeepsExactLabelKindAndCursor():Unit=runBlocking{
+        val g=gate(editorial,search)
+        val calls=mutableListOf<String>()
+        val session=AppleMusicWebNativeCatalogSession({g}){owner->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,args->
+                calls+=path
+                when(path){
+                    "/v1/catalog/br/genres"->"""{"data":[{"id":"123","type":"genres","attributes":{"name":"Native Test"}}]}"""
+                    "/v1/catalog/br/search"->{
+                        assertEquals("Native Test",args["term"]);assertEquals("albums",args["types"])
+                        assertEquals("25",args["offset"])
+                        """{"results":{"albums":{"data":[{"id":"456","type":"albums","attributes":{"name":"Verified album","artistName":"Artist","genreNames":["Native Test"]}},{"id":"457","type":"albums","attributes":{"name":"Other","genreNames":["Unrelated"]}}],"next":"/v1/catalog/br/search?term=Native%20Test&types=albums&offset=50"}}}"""
+                    }
+                    else->error("unexpected path "+path)
+                }
+            }),owner)
+        }
+        val cursor="/v1/catalog/br/search?term=Native%20Test&types=albums&offset=25"
+        val request=AmsEditorialRequest.SearchGenre("ams-native:123","123","Native Test","br",AppleMusicWebKind.ALBUM,cursor)
+        assertTrue(session.nextEditorial(request.copy(tag="ams-native:999")) is ProviderCallResult.Failed)
+        assertTrue(session.nextEditorial(request.copy(visited=setOf(cursor))) is ProviderCallResult.Failed)
+        val out=(session.nextEditorial(request) as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("Verified album"),out.value.shelves.single().items.map{it.title})
+        val next=out.value.pending.single() as AmsEditorialRequest.SearchGenre
+        assertTrue(cursor in next.visited);assertTrue(next.cursor.endsWith("offset=50"))
+        assertEquals(listOf("/v1/catalog/br/genres","/v1/catalog/br/search"),calls)
+    }
+
+    @Test fun spatialRoomUsesSingleCursorForTypedAlbumsAndPlaylists():Unit=runBlocking{
+        val g=gate(editorial)
+        val curator=AppleMusicWebCuratorRef("976439545","br","Apple Music Rock")
+        val room=AppleMusicWebRoomRef("br",null,"456","Rock in Spatial Audio",curator.id)
+        val cursor="/v1/editorial/br/rooms/456/contents?offset=20"
+        var calls=0
+        val session=AppleMusicWebNativeCatalogSession({g}){owner->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,args->
+                calls++
+                assertEquals("/v1/editorial/br/rooms/456/contents",path)
+                assertEquals("20",args["offset"])
+                """{"data":[
+                {"id":"123","type":"albums","attributes":{"name":"Album","artistName":"Artist"}},
+                {"id":"pl.123456","type":"playlists","attributes":{"name":"Playlist","artwork":{"url":"https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/example/{w}x{h}bb.jpg","width":600,"height":600}}},
+                {"id":"456","type":"music-videos","attributes":{"name":"Not audio"}}],
+                "next":"/v1/editorial/br/rooms/456/contents?offset=40"}"""
+            }),owner)
+        }
+        // Use the actual Rock curator identity known by the source directory.
+        val exactCurator=curator.copy(id=appleMusicWebPublicCuratorReference("br","rock")?:curator.id)
+        val exactRoom=room.copy(curatorId=exactCurator.id)
+        val request=AmsEditorialRequest.MixedRoom(AppleMusicWebRoomContinuation(exactRoom,cursor),exactCurator,"rock")
+        assertTrue(session.nextEditorial(request.copy(position=request.position.copy(visited=setOf(cursor)))) is ProviderCallResult.Failed)
+        val result=session.nextEditorial(request)
+        assertTrue(result is ProviderCallResult.Success)
+        val page=((result as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete).value
+        assertEquals(1,calls)
+        assertEquals(listOf("Album","Playlist"),page.shelves.single().items.map{it.title})
+        assertEquals(CatalogShelfRole.GENRE_SPATIAL_COLLECTIONS,page.shelves.single().catalogRole)
+        assertTrue((page.pending.single() as AmsEditorialRequest.MixedRoom).position.cursor!!.endsWith("offset=40"))
+        assertFalse(page.shelves.single().items.any{it.videoId!=null})
+    }
+
+    @Test fun artworkUpcRetainsOnlyIndependentlyVerifiedPositiveLinks():Unit=runBlocking{
+        val g=gate(editorial)
+        val first="00036000291452";val second="00012345678905"
+        val gateway=AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport{_,path,_->
+            assertEquals("/v1/catalog/br/albums",path)
+            """{"data":[
+                {"id":"123","type":"albums","attributes":{"name":"Verified","artistName":"Artist","upc":"036000291452"}},
+                {"id":"456","type":"albums","attributes":{"name":"Conflicting","artistName":"Artist","upc":"036000291452"}}],
+                "meta":{"filters":{"upc":{"$first":[{"id":"123","type":"albums","href":"/v1/catalog/br/albums/123"}],
+                "$second":[{"id":"456","type":"albums","href":"/v1/catalog/br/albums/456"}]}}}}"""
+        }),g)
+        val strict=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(first,second),"br")
+        assertTrue(strict is ProviderCallResult.Failed)
+        val positive=gateway.filteredIdentityMetadata(AppleMusicWebKind.ALBUM,"upc",listOf(first,second),"br",positiveArtworkOnly=true)
+        val batch=((positive as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("123"),batch.rows.map{it.item.id})
+        assertEquals(listOf("123"),batch.requestedLinks[first])
+        assertEquals(emptyList<String>(),batch.requestedLinks[second])
+        assertTrue(batch.truncated)
+    }
+    @Test fun editorialTextNeverRendersHtmlOrScripts(){
+        assertEquals("Plain & readable\nNext",appleMusicWebPlainEditorialText("<p>Plain &amp; <b>readable</b></p><p>Next</p>"))
+        assertNull(appleMusicWebPlainEditorialText("<script>unsafe</script>"))
+        assertNull(appleMusicWebPlainEditorialText(" "))
+        assertEquals("Name",appleMusicWebPlainEditorialText("Name"))
+    }
+
+    @Test fun similarArtistsContinueAcrossOverlapsWithoutForeignOrSelfLinks() {
+        val root = AppleMusicWebItem("10",AppleMusicWebKind.ARTIST,"br","Artist")
+        val first = (11..35).map { root.copy(id=it.toString(),title="Artist $it") }
+        val next = root.copy(id="36",title=first.first().title)
+        val merged = mergeAmsSimilarArtists(root,first,listOf(
+            first.last().copy(title="Changed"),root,root.copy(id="37",storefront="us"),
+            root.copy(id="38",kind=AppleMusicWebKind.ALBUM),next,
+        ))
+        assertEquals(first + next,merged)
+        assertEquals(merged,mergeAmsSimilarArtists(root,merged,listOf(next)))
+    }
 }

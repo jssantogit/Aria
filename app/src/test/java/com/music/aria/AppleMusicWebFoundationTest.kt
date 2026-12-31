@@ -31,7 +31,9 @@ class AppleMusicWebFoundationTest {
         val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
         val rows = inventory.filter { it.key == key }
         val caps = setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY,
-            ProviderCapability.CHART_MOST_PLAYED, ProviderCapability.AUDIO_PLAYBACK)
+            ProviderCapability.CHART_MOST_PLAYED,
+            ProviderCapability.ARTIST_ARTWORK, ProviderCapability.RELEASE_ARTWORK,
+            ProviderCapability.AUDIO_PLAYBACK)
         assertEquals(caps, rows.map { it.capability }.toSet())
         assertTrue(rows.all { it.readiness == ProviderReadiness.READY })
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory)

@@ -15,6 +15,8 @@ internal object BuiltInProviderKeys {
     val MUSICBRAINZ = ProviderKey("musicbrainz")
     val ITUNES = ProviderKey("itunes")
     val APPLE_MUSIC_WEB = ProviderKey("apple_music_web")
+    val YOUTUBE_MUSIC = ProviderKey("youtube_music")
+    val SPOTIFY = ProviderKey("spotify")
     val APPLE_ARTIST_ART = ProviderKey("apple_artist_art")
     val COVER_ART_ARCHIVE = ProviderKey("coverartarchive")
     val DISCOGS = ProviderKey("discogs")
@@ -54,6 +56,20 @@ internal object BuiltInProviderDescriptors {
             ProviderCapability.EDITORIAL_DISCOGRAPHY,
             ProviderCapability.RELEASE_ARTWORK,
             ProviderCapability.CHART_MOST_PLAYED,
+        ),
+        readiness = readiness,
+    )
+
+    fun youtubeMusic(
+        readiness: ProviderReadiness = ProviderReadiness.READY,
+    ): ProviderDescriptor = ProviderDescriptor(
+        key = BuiltInProviderKeys.YOUTUBE_MUSIC,
+        capabilities = setOf(
+            ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.CHART_MOST_PLAYED,
+            ProviderCapability.RELEASE_ARTWORK,
+            ProviderCapability.ARTIST_ARTWORK,
         ),
         readiness = readiness,
     )

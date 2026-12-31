@@ -1,18 +1,12 @@
 package com.music.aria.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberOverscrollEffect
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
@@ -22,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.music.aria.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 
 /**
  * One source-neutral playlist viewport, regardless of legacy online,
@@ -42,21 +35,15 @@ internal fun NativePlaylistDetailFrame(
     allowOverscroll: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    val hazeState = remember { HazeState() }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            overscrollEffect = if (allowOverscroll) rememberOverscrollEffect() else null,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.background)
-                .hazeSource(hazeState)
-                .testTag("native-playlist-detail-frame"),
-            contentPadding = PaddingValues(bottom = bottomPadding),
-            content = content,
-        )
-        heldActions(hazeState)
-    }
+    NativeCollectionDetailFrame(
+        palette = palette,
+        listState = listState,
+        contentPadding = PaddingValues(bottom = bottomPadding),
+        allowOverscroll = allowOverscroll,
+        testTag = "native-playlist-detail-frame",
+        heldActions = heldActions,
+        content = content,
+    )
 }
 
 /**

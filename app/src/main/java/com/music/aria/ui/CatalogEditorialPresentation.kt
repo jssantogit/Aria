@@ -12,11 +12,89 @@ import com.music.aria.ui.screens.CanonicalSearchKind
 internal data class CatalogEditorialSelection(
     val provider: ProviderKey?,
     val state: UiState<List<HomeShelf>>,
+    val homeComplements: List<HomeEditorialContribution> = emptyList(),
 ) {
     /** Loading is dispatch priority, not permission to expose old page data. */
     val admittedProvider: ProviderKey? get() = provider.takeIf {
         (state as? UiState.Success)?.data.orEmpty().any { shelf -> shelf.items.isNotEmpty() }
     }
+
+    /** Exact role ownership is separate from the legacy primary pager. */
+    fun homeRoleOwner(role: CatalogShelfRole): ProviderKey? =
+        if ((state as? UiState.Success)?.data.orEmpty().any { it.catalogRole == role && it.items.isNotEmpty() })
+            admittedProvider
+        else homeComplements.singleOrNull { it.shelf.catalogRole == role }?.provider
+
+    fun hasHomeContributor(key: ProviderKey): Boolean =
+        admittedProvider == key || homeComplements.any { it.provider == key }
+
+    fun ownsHomeModule(key: ProviderKey, role: CatalogShelfRole): Boolean =
+        homeRoleOwner(role) == key
+
+    fun homeModulePagingRoles(key: ProviderKey, available: Set<CatalogShelfRole>): Set<CatalogShelfRole> =
+        available.filterTo(mutableSetOf()) { ownsHomeModule(key,it) }
+}
+
+/** Every supplemental shelf keeps its verified native owner and original
+ * route. No title matching, no borrowing the primary source's cursor. */
+internal data class HomeEditorialContribution(val provider: ProviderKey, val shelf: HomeShelf)
+
+/** The catalog owns these roles and names, regardless of who contributes.
+ * Shared release/discovery roles will migrate when their per-source cursor
+ * contract replaces the legacy primary pager. */
+private val independentHomeTitles = mapOf(
+    CatalogShelfRole.HOME_STATIONS to "Estações",
+    CatalogShelfRole.HOME_DJ_MIXES to "DJ mixes",
+    CatalogShelfRole.HOME_ESSENTIAL_ALBUMS to "Álbuns essenciais",
+    CatalogShelfRole.HOME_SEASONAL_PLAYLISTS to "Playlists da estação",
+    CatalogShelfRole.HOME_YEAR_REVIEW to "Retrospectiva",
+    CatalogShelfRole.HOME_UPDATED_PLAYLISTS to "Playlists atualizadas",
+    CatalogShelfRole.HOME_CITY_CHARTS to "Paradas por cidade",
+    CatalogShelfRole.HOME_COUNTRY_CHARTS to "Paradas por país",
+    CatalogShelfRole.HOME_NEW_THIS_WEEK to "Novidades da semana",
+    CatalogShelfRole.HOME_BEST_NEW_SONGS to "Novas músicas em destaque",
+    CatalogShelfRole.HOME_ON_TOUR to "Artistas em turnê",
+    CatalogShelfRole.HOME_COMING_SOON to "Em breve",
+    CatalogShelfRole.HOME_TRENDING_SONGS to "Em alta",
+)
+
+/** The adapter supplies its own exact action and type verification. A source
+ * cannot manufacture a catalog role by matching its own heading. */
+internal data class HomeEditorialSource(
+    val provider: ProviderKey,
+    val state: UiState<List<HomeShelf>>,
+    val verifies: (CatalogShelfRole,ShelfItem) -> Boolean,
+)
+
+/** Independently typed contributions may be rendered while another release
+ * source loads. Only currently admitted sources can contribute. The composer
+ * defines the presentation; adapters keep their own identity and action. */
+internal fun withIndependentHomeContributions(
+    primary: CatalogEditorialSelection,
+    ordered: List<ProviderKey>,
+    sources: List<HomeEditorialSource>,
+): CatalogEditorialSelection {
+    require(sources.map { it.provider }.distinct().size == sources.size)
+    val byProvider=sources.associateBy { it.provider }
+    val occupied=(primary.state as? UiState.Success)?.data.orEmpty()
+        .mapNotNullTo(hashSetOf()) { it.catalogRole }
+    val committed=mutableListOf<HomeEditorialContribution>()
+    for (provider in ordered.distinct()) {
+        if (provider==primary.admittedProvider) continue
+        val source=byProvider[provider] ?: continue
+        val state=source.state as? UiState.Success ?: continue
+        val candidates=composeCatalogEditorialModules(provider,CatalogEditorialSurface.HOME,state.data)
+        for (shelf in candidates) {
+            val role=shelf.catalogRole ?: continue
+            val title=independentHomeTitles[role] ?: continue
+            if (role in occupied) continue
+            val valid=shelf.items.filter { source.verifies(role,it) }
+            if (valid.isEmpty()) continue
+            occupied.add(role)
+            committed.add(HomeEditorialContribution(provider,shelf.copy(title=title,subtitle="",items=valid)))
+        }
+    }
+    return primary.copy(homeComplements=committed)
 }
 
 /** Selection and dispatch must agree on the same projected content.

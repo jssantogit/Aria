@@ -31,13 +31,19 @@ internal fun appleMusicWebVerifiedStoreUrl(item: AppleMusicWebItem): String? =
 
 internal fun appleMusicWebVerifiedRouteUrl(url: String?, browseId: String?): String? {
     val songRoute = browseId?.let { Regex("^apple_music_web:([a-z]{2}):song:([1-9][0-9]{0,11})$").matchEntire(it) }
+    val stationRoute = browseId?.let { Regex("^apple_music_web:([a-z]{2}):station:(ra\\.[A-Za-z0-9.-]{3,100})$").matchEntire(it) }
     val route = AppleMusicWebNativeRoute.parse(browseId)
-    if (route == null && songRoute == null) return null
+    if (route == null && songRoute == null && stationRoute == null) return null
     val link = url?.takeIf { it.length <= 2048 } ?: return null
     val uri = runCatching { URI(link) }.getOrNull() ?: return null
     if (uri.scheme != "https" || uri.host != "music.apple.com" || uri.userInfo != null ||
         uri.port != -1 || uri.fragment != null) return null
     val fields = uri.path.orEmpty().trim('/').split('/')
+    if (stationRoute != null) {
+        return link.takeIf { uri.rawQuery == null && fields.size in 3..4 &&
+            fields.first() == stationRoute.groupValues[1] && fields[1] == "station" &&
+            fields.last() == stationRoute.groupValues[2] }
+    }
     if (songRoute != null) {
         val market = songRoute.groupValues[1]
         val id = songRoute.groupValues[2]
@@ -65,6 +71,14 @@ internal fun amsDetailCanOpenTrackAlbum(parent: String?,track: NativeMetadataTra
     val route = AppleMusicWebNativeRoute.parse(parent) ?: return false
     return route.kind in setOf(AppleMusicWebKind.ARTIST,AppleMusicWebKind.PLAYLIST) &&
         com.music.aria.ui.amsSongStorefront(track.key) == route.storefront
+}
+
+// Only album membership has a physical sequence. Keep provider order when
+// any position is missing or ambiguous, including across partial responses.
+private fun albumTrackOrder(rows: List<NativeMetadataTrack>): List<NativeMetadataTrack> {
+    if (rows.size < 2 || rows.any { it.discNumber == null || it.trackNumber == null }) return rows
+    if (rows.distinctBy { it.discNumber to it.trackNumber }.size != rows.size) return rows
+    return rows.sortedWith(compareBy<NativeMetadataTrack> { it.discNumber }.thenBy { it.trackNumber })
 }
 
 private fun tracks(
@@ -150,7 +164,7 @@ internal data class AmsArtistPaging(
     val incomplete: Boolean = false,
     val pages: Int = 0,
 ) {
-    val hasMore get() = pending.isNotEmpty() && pages < 40
+    val hasMore get() = pending.isNotEmpty()
 }
 
 private fun amsShelfCards(
@@ -204,7 +218,8 @@ internal fun appleMusicWebAsSharedDetail(
             // required before offering album → artist navigation.
             val credit = identity.artistName.orEmpty()
             val artist = artists.singleOrNull()?.takeIf {
-                credit.isNotBlank() && it.title.equals(credit,ignoreCase=true)
+                credit.isNotBlank() && it.title.trim().equals(credit.trim(),ignoreCase=true) &&
+                (identity.artistId==null || identity.artistId==it.id)
             }
             val evidence = supplemental?.takeIf { artist != null && it.artistBrowseId == artist.scopedId }
             val related = evidence?.byView.orEmpty().filterKeys {
@@ -222,14 +237,15 @@ internal fun appleMusicWebAsSharedDetail(
                 "Alguns lançamentos relacionados podem estar incompletos."
                     .takeIf { evidence?.incomplete == true },
             )
-            val metadataTracks = tracks(record.tracks,market).map { it.copy(albumTitle = identity.title) }
+            val metadataTracks = albumTrackOrder(tracks(record.tracks,market)).map { it.copy(albumTitle = identity.title) }
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             AppleSharedDetail(
                 page=DetailPage(route.browseId,identity.title,
                     listOf(credit,identity.year()).filter(String::isNotBlank).joinToString(" • "),
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.ALBUM,
-                    sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards))),
+                    sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards)),
+                    description=listOfNotNull(identity.releaseEditorialNotes,identity.recordLabel?.let{"Gravadora: "+it}).joinToString("\n\n").takeIf{it.isNotBlank()}),
                 metadataTracks=metadataTracks,
                 sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 sourceAlbumMetadata=amsAlbumMetadata(identity,metadataTracks,completeTracks),
@@ -240,8 +256,10 @@ internal fun appleMusicWebAsSharedDetail(
                         artist=identity.artistName,album=identity.title,
                         surface=com.music.aria.data.canvas.CanvasSurface.ALBUM)
                 },
-                albumArtistBrowseId=artist?.scopedId,
-                albumArtistDisplayName=artist?.title,
+                albumArtistBrowseId=artist?.scopedId ?: identity.artistId
+                    ?.takeIf { record.artists.isEmpty() && credit.isNotBlank() }
+                    ?.let { AppleMusicWebNativeRoute.parse("apple_music_web:$market:artist:$it")?.browseId },
+                albumArtistDisplayName=artist?.title ?: credit.takeIf { record.artists.isEmpty() && identity.artistId!=null },
                 notice=notices.joinToString(" ").takeIf { it.isNotBlank() },
                 sourceStoreUrl=appleMusicWebVerifiedStoreUrl(identity),
             )
@@ -287,9 +305,9 @@ internal fun appleMusicWebAsSharedDetail(
             }
             AppleSharedDetail(
                 page=DetailPage(route.browseId,identity.title,"Artista",identity.cover(1024),
-                    UiState.Success(emptyList()),BrowseType.ARTIST,sections=shelves),
+                    UiState.Success(emptyList()),BrowseType.ARTIST,sections=shelves,description=identity.artistBiography),
                 metadataTracks=tracks(record.topSongs,market,record.albums + record.singlesAndEps +
-                    record.featuredAlbums + listOfNotNull(record.latestRelease)).take(20),
+                    record.featuredAlbums + listOfNotNull(record.latestRelease)),
                 sourceArtistTracksRanked=true,
                 amsArtistPaging=AmsArtistPaging(record,evidence,
                     (record.nextCursors + evidence?.nextCursors.orEmpty()).map { (view,cursor) ->

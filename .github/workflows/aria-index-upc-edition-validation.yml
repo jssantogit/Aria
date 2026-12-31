@@ -1,0 +1,88 @@
+name: Aria Index — bounded UPC edition tracklist validation
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-upc-edition-validation.yml','scripts/aria_index_upc_edition_sample.py','app/src/test/java/com/music/aria/AriaAmsEditionUpcLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-ams-discography-depth
+  cancel-in-progress: false
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Authenticate pinned source plan and global MusicBrainz
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/upc-editions";mkdir -p "$root"
+          for spec in 'mb 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a' 'plan 51888819533 c42c931558814be58f6f54ceddbd66ef8bf04a5a 17890042133 89da0b40df7219e9afadab1a59d25255c7e65b37d2362478aacae8f98e302752'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+          python3 scripts/aria_index_upc_edition_sample.py --plan "$root/plan/ams-source-plan.sqlite" --plan-manifest "$root/plan/manifest.json" --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --output "$root/sample.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf "$root/plan" "$root/mb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-upc-open-edition-sample
+          path: ${{ runner.temp }}/upc-editions/sample.json
+          retention-days: 7
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/upc-editions"
+  validate:
+    needs: sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-upc-open-edition-sample
+          path: ${{ runner.temp }}/upc-editions
+      - name: Test strict edition evidence
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaAmsEditionUpcLiveTest' --tests '*AppleMusicWebEditorialGatewayTest'
+      - name: Verify bounded UPC candidates through existing AMS metadata gateway
+        env:
+          ARIA_UPC_EDITION_LIVE: '1'
+          ARIA_UPC_EDITION_SAMPLE: ${{ runner.temp }}/upc-editions/sample.json
+          ARIA_UPC_EDITION_OUTPUT: ${{ runner.temp }}/upc-editions/report.json
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaAmsEditionUpcLiveTest'
+          jq -e '.scope=="bounded_open_upc_edition_candidate_evidence_only" and .calls<=90 and .attempted_editions<=18' "$ARIA_UPC_EDITION_OUTPUT" >/dev/null
+          echo "ARIA_UPC_EDITION_VALIDATION $(jq -c 'del(.receipts,.track_receipts)' "$ARIA_UPC_EDITION_OUTPUT")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-upc-edition-candidate-evidence
+          path: ${{ runner.temp }}/upc-editions/report.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/upc-editions"

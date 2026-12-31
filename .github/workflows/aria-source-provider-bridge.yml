@@ -1,0 +1,76 @@
+name: Aria source index — resolve entire review queue identifiers
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-provider-bridge.yml'
+      - 'scripts/aria_source_provider_bridge.py'
+      - 'scripts/test_aria_source_provider_bridge.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    env:
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      SNAPSHOT: 20261216-002810
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline identity and conflict contracts
+        run: |
+          python3 -m unittest discover -s scripts -p test_aria_source_provider_bridge.py -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lbzip2
+      - name: Authenticate immutable full review-queue artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-bridge"
+          mkdir -p "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51785432085" | jq -e '.conclusion=="success" and .head_sha=="f9cec2e18f85d99ac155a1303fed115f10e8a1f3"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17851221122/zip" > "$root/queue.zip"
+          echo "e95f3a12d72f76bd588e2b8796dc4bb16727d1df528687fb974b17501e4e3936  $root/queue.zip" | sha256sum --strict -c -
+          unzip -q "$root/queue.zip" -d "$root"
+          jq -e '.summary.queue_distinct_recordings==15821 and .scope=="precomputed_review_candidates_not_production"' "$root/source-recording-plan.json" >/dev/null
+      - name: Verify same official core snapshot
+        run: |
+          set -euo pipefail
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          root="$RUNNER_TEMP/source-bridge"
+          cd "$root"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          base="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "$base/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o key.asc
+          gpg --batch --import key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2=="mbdump.tar.bz2" || $2=="*mbdump.tar.bz2"' SHA256SUMS > core.sha256
+          test "$(wc -l < core.sha256)" -eq 1
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 -fsSL --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$base/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c core.sha256
+      - name: Materialize all candidate recording identities and bounded metadata hints
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source-bridge"
+          python3 scripts/aria_source_provider_bridge.py --core "$root/mbdump.tar.bz2" --checksums "$root/core.sha256" --queue "$root/source-recording-plan.json" --output "$root/provider-hints.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.scope=="typed_offline_provider_identity_hints_not_availability" and .summary.queue_distinct==15821 and .summary.with_any_identifier>0 and .summary.resolved_recording_metadata==(.recordings|length)' "$root/provider-hints.json" >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-source-provider-identity-hints
+          path: ${{ runner.temp }}/source-bridge/provider-hints.json
+          retention-days: 14
+      - name: Clean trusted private scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/source-bridge"

@@ -1,0 +1,104 @@
+name: Aria Index — anchored UPC edition alias validation
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-anchored-upc.yml','scripts/aria_index_anchored_upc.py','scripts/test_aria_index_anchored_upc.py','app/src/test/java/com/music/aria/AriaAmsAnchoredUpcLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-ams-discography-depth
+  cancel-in-progress: false
+jobs:
+  anchors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Authenticate exact album-artist ownership and source artist IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/anchored-upc";mkdir -p "$root"
+          for spec in 'ownership 51867918636 c7d0bf4c95bd4bbdfcf2fc28b5b7abcdcbdded6e 17881640471 e7f7d91ffed0543af18845b6c4dc2f40fa6caea974f0d71c8cf4c3fc35769048' 'verified 51798228041 da2b81fda24b4723270d9f917d7bebba066d6e19 17854692813 09c868e662aa695c6c48bd3a6054f4956f725b856cac65bc367338bfba561c1e'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+          done
+      - name: Capture bounded complete tracklists through existing AMS metadata gateway
+        env:
+          ARIA_ANCHORED_UPC_LIVE: '1'
+          ARIA_ANCHORED_OWNERSHIP: ${{ runner.temp }}/anchored-upc/ownership/album-ownership.json
+          ARIA_ANCHORED_VERIFIED: ${{ runner.temp }}/anchored-upc/verified/ams-verified.json
+          ARIA_ANCHORED_OUTPUT: ${{ runner.temp }}/anchored-upc/anchors.json
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaAmsAnchoredUpcLiveTest' --tests '*AppleMusicWebEditorialGatewayTest'
+          jq -e '.scope=="bounded_ams_anchored_upc_metadata_only" and .calls<=90 and .planned_albums<=24' "$ARIA_ANCHORED_OUTPUT" >/dev/null
+          echo "ARIA_ANCHORED_UPC_CAPTURE $(jq -c 'del(.rows)' "$ARIA_ANCHORED_OUTPUT")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-anchored-upc-metadata
+          path: ${{ runner.temp }}/anchored-upc/anchors.json
+          retention-days: 7
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/anchored-upc"
+  audit:
+    needs: anchors
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test strict alias and identity boundaries
+        run: python3 -m unittest discover -s scripts -p test_aria_index_anchored_upc.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-anchored-upc-metadata
+          path: ${{ runner.temp }}/anchored-upc
+      - name: Authenticate global MB, UPC plan and alias sidecar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/anchored-upc";mkdir -p "$root"
+          for spec in 'mb 51876653390 8d211637a034f65b454c27b3f4f2ce43368ee970 17885439966 061d1c5f99850cd66939faaf6c985ad791cffcc02b268b98d10f64d3ab5cae5a' 'plan 51888819533 c42c931558814be58f6f54ceddbd66ef8bf04a5a 17890042133 89da0b40df7219e9afadab1a59d25255c7e65b37d2362478aacae8f98e302752' 'alias 51890121861 8a98f5ddfc54fc5ff8fab1785f853307922ebd96 17890849814 12e7777511735252b32b1ed878fb43625bda9b200f05e4505a8a5a22e971cb65'; do
+            read -r name run head id sha <<< "$spec"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name";rm "$root/$name.zip"
+            (cd "$root/$name";sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Compare editions and identity-scoped aliases offline
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/anchored-upc"
+          python3 scripts/aria_index_anchored_upc.py --plan "$root/plan/ams-source-plan.sqlite" --plan-manifest "$root/plan/manifest.json" --mb "$root/mb/aria-index.sqlite" --mb-manifest "$root/mb/manifest.json" --alias "$root/alias/recording-aliases.sqlite" --alias-manifest "$root/alias/manifest.json" --anchors "$root/anchors.json" --output "$root/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-anchored-upc-alias-evidence
+          path: ${{ runner.temp }}/anchored-upc/report.json
+          retention-days: 30
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/anchored-upc"

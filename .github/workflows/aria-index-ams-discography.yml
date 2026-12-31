@@ -1,0 +1,68 @@
+name: Aria Index — measure AMS discography depth
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths: ['.github/workflows/aria-index-ams-discography.yml','app/src/test/java/com/music/aria/AriaAmsDiscographyCoverageLiveTest.kt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-ams-discography-depth
+  cancel-in-progress: false
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Authenticate verified artist IDs and original source evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/aria-ams-discography"
+          mkdir -p "$root"
+          req=.github/aria-source-index/projection-request.json
+          for name in hints verified; do
+            run="$(jq -r ".${name}.run" "$req")"
+            head="$(jq -r ".${name}.head" "$req")"
+            artifact="$(jq -r ".${name}.id" "$req")"
+            sha="$(jq -r ".${name}.sha256" "$req")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg head "$head" '.conclusion=="success" and .head_sha==$head' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run" --arg digest "sha256:$sha" '.workflow_run.id==$run and .digest==$digest and .expired==false' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$root/$name.zip"
+            echo "$sha  $root/$name.zip" | sha256sum --strict -c -
+            unzip -q "$root/$name.zip" -d "$root/$name"
+          done
+          jq -e '(.artists|length)==4587 and .scope=="br_metadata_identity_only_no_playback"' "$root/verified/ams-verified.json" >/dev/null
+      - name: Measure catalog depth using existing revocable metadata gateway
+        env:
+          ARIA_AMS_DISCOGRAPHY_LIVE: '1'
+          ARIA_AMS_DISCOGRAPHY_BUDGET: '1000'
+          ARIA_AMS_DISCOGRAPHY_HINTS: ${{ runner.temp }}/aria-ams-discography/hints/provider-hints.json
+          ARIA_AMS_DISCOGRAPHY_VERIFIED: ${{ runner.temp }}/aria-ams-discography/verified/ams-verified.json
+          ARIA_AMS_DISCOGRAPHY_OUTPUT: ${{ runner.temp }}/aria-ams-discography/discography-coverage.json
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AriaAmsDiscographyCoverageLiveTest'
+          jq -e '.scope=="ams_br_discography_metadata_coverage_only" and .summary.artist_plan==4587 and .summary.calls_this_run<=1000 and .summary.album_ids==(.albums|length)' "$ARIA_AMS_DISCOGRAPHY_OUTPUT" >/dev/null
+          jq -c '.summary' "$ARIA_AMS_DISCOGRAPHY_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aria-ams-discography-coverage-br
+          path: ${{ runner.temp }}/aria-ams-discography/discography-coverage.json
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Clean scratch
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aria-ams-discography"

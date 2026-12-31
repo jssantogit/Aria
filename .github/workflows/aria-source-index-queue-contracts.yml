@@ -1,0 +1,20 @@
+name: Aria source-aware recording queue contracts
+on:
+  push:
+    branches: [catalog/aria-source-index-implementation-20261225]
+    paths:
+      - '.github/workflows/aria-source-index-queue-contracts.yml'
+      - 'scripts/aria_source_recording_plan.py'
+      - 'scripts/test_aria_source_recording_plan.py'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s scripts -p test_aria_source_recording_plan.py -v
+          python3 -m unittest discover -s scripts -p test_aria_source_index.py -v

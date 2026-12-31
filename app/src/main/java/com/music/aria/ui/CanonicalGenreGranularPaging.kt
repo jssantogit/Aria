@@ -11,7 +11,6 @@ import com.music.aria.data.catalog.metadata.MusicBrainzReleaseGroupHit
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.CatalogShelfRole
-import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -101,22 +100,9 @@ internal fun canonicalGenreContinuationShelf(
     paging: CanonicalGenrePageSnapshot,
 ): HomeShelf? {
     if (!selectedProviderIsMusicBrainz || paging.tag != tag) return null
-    val shownIds = original.flatMap { it.items }
-        .mapNotNull { it.browseId }.toHashSet()
-    val rows = paging.rows.asSequence()
-        .map { row ->
-            ShelfItem(
-                title = row.title,
-                subtitle = row.subtitle.orEmpty(),
-                thumbnailUrl = row.artworkUri,
-                videoId = null,
-                browseId = canonicalNativeBrowseId(row),
-            )
-        }
-        .filter { card ->
-            card.browseId?.let { sourceId -> shownIds.add(sourceId) } == true
-        }
-        .toList()
+    val rows = catalogContinuationCards(
+        original, paging.rows.asSequence().map(::canonicalContinuationCard),
+    )
     return rows.takeIf { it.isNotEmpty() }?.let {
         HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }

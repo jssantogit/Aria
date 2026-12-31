@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "snapshot": "20261216-002810",
+  "database": {
+    "run": 51781827952,
+    "head": "2cb002393aeaca6b3dc987f099055c4c1b42baed",
+    "id": 17846837092,
+    "sha256": "cdd5cabd873524a70e7f30e51593161bf49f25d131005faa13709ea873a8a4b9"
+  },
+  "editorial": {
+    "run": 51781827952,
+    "head": "2cb002393aeaca6b3dc987f099055c4c1b42baed",
+    "id": 17846443177,
+    "sha256": "81bd29bffa3a9d061c34e8b940a2b11bcface5d8cdd4e5a07d3b59d5bf45c1be"
+  },
+  "queue": {
+    "run": 51785432085,
+    "head": "f9cec2e18f85d99ac155a1303fed115f10e8a1f3",
+    "id": 17851221122,
+    "sha256": "e95f3a12d72f76bd588e2b8796dc4bb16727d1df528687fb974b17501e4e3936"
+  }
+}

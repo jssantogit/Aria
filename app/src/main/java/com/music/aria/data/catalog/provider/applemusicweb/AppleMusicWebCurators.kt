@@ -226,17 +226,28 @@ internal data class AmsCuratorExtraShelf(val heading: String, val kind: AppleMus
 internal fun amsCuratorExtraShelf(room: AppleMusicWebRoomRef): AmsCuratorExtraShelf? {
     if (room.curatorId == null || room.genreId != null) return null
     return when (curatorFold(room.title)) {
+        "faixas em destaque", "featured songs" -> AmsCuratorExtraShelf("Faixas em destaque", AppleMusicWebKind.SONG)
+        "melhores musicas novas", "best new songs" -> AmsCuratorExtraShelf("Melhores músicas novas", AppleMusicWebKind.SONG)
+        "os 100 melhores albuns destaques", "100 best albums highlights" -> AmsCuratorExtraShelf("Álbuns em destaque", AppleMusicWebKind.ALBUM)
+        "se aprofunde mais", "deep cuts" -> AmsCuratorExtraShelf("Se aprofunde mais", AppleMusicWebKind.PLAYLIST)
+        "set lists", "setlists" -> AmsCuratorExtraShelf("Setlists", AppleMusicWebKind.PLAYLIST)
+        "rock do mundo", "rock around the world" -> AmsCuratorExtraShelf("Rock do mundo", AppleMusicWebKind.PLAYLIST)
         "albuns essenciais", "essential albums" -> AmsCuratorExtraShelf("Álbuns essenciais", AppleMusicWebKind.ALBUM)
         "artistas que amamos", "artists we love" -> AmsCuratorExtraShelf("Artistas que amamos", AppleMusicWebKind.ARTIST)
         "playlists de artistas", "essenciais de artistas", "artist playlists", "artist essentials" -> AmsCuratorExtraShelf("Playlists de artistas", AppleMusicWebKind.PLAYLIST)
         "sucessos por decada", "hits by decade" -> AmsCuratorExtraShelf("Sucessos por década", AppleMusicWebKind.PLAYLIST)
         "sucessos por ano", "hits by year" -> AmsCuratorExtraShelf("Sucessos por ano", AppleMusicWebKind.PLAYLIST)
+        "estacoes", "stations", "radio stations" -> AmsCuratorExtraShelf("Estações", AppleMusicWebKind.STATION)
         "musica ao vivo", "live music" -> AmsCuratorExtraShelf("Música ao vivo", AppleMusicWebKind.ALBUM)
         "em breve", "coming soon" -> AmsCuratorExtraShelf("Em breve", AppleMusicWebKind.ALBUM)
         "artistas emergentes de r b e soul" -> AmsCuratorExtraShelf("Artistas emergentes de R&B e soul", AppleMusicWebKind.ARTIST)
         else -> null
     }
 }
+
+/** Explicit curator spatial-audio room, not a local playback capability. */
+internal fun amsCuratorSpatialRoom(room:AppleMusicWebRoomRef):Boolean = room.curatorId!=null&&room.genreId==null&&
+    curatorFold(room.title).let{it.endsWith(" in spatial audio")||it.endsWith(" em audio espacial")||it in setOf("spatial audio","audio espacial")}
 
 /** Search terms nominate candidates only. They never authorize a style label. */
 internal fun amsStyleDiscoveryQueries(tag: String): List<String> {

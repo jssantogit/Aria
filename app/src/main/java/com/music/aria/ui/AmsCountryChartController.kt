@@ -165,6 +165,16 @@ internal fun projectAmsAlbumChartCollection(chart: AppleCountryAlbumChart): AmsA
         rows.associate { it.albumBrowseId to it.position })
 }
 
+/** Home previews the very same authorized national ranking. Retain source
+ * order and positions, even if an album also appears in another module. */
+internal fun projectAmsBrazilHomeAlbumChart(chart:AppleCountryAlbumChart?,visibleLimit:Int=20):HomeShelf?{
+    if(chart?.territory?.code!="br"||visibleLimit<=0)return null
+    val collection=projectAmsAlbumChartCollection(chart)?:return null
+    return collection.shelf.copy(title="Álbuns mais ouvidos no Brasil",
+        catalogRole=com.music.aria.data.model.CatalogShelfRole.HOME_BR_ALBUM_CHART,
+        items=collection.shelf.items.take(visibleLimit))
+}
+
 /** Real daily chart playlist identity, sourced from the official chart directory. */
 internal data class AmsDailyChartTile(
     val country: String, val ref: AppleMusicWebDailyChartRef, val card: ShelfItem,
@@ -176,7 +186,7 @@ internal fun projectAmsDailyChartDirectory(directory: List<AppleMusicWebDailyCha
         val route = AppleMusicWebNativeRoute(territory.code,AppleMusicWebKind.PLAYLIST,ref.id)
         if (AppleMusicWebNativeRoute.parse(route.browseId) != route) return@mapNotNull null
         AmsDailyChartTile(territory.code,ref,ShelfItem(
-            title = "Top 100 · ${territory.displayName}",subtitle = "Apple Music",
+            title = "Top 100 · ${territory.displayName}",subtitle = "Músicas mais tocadas",
             thumbnailUrl = appleMusicWebArtworkUrl(ref.artworkUrl),
             videoId = null,browseId = route.browseId,
         ))
@@ -254,6 +264,27 @@ internal fun rememberCanonicalAppleChartRuntime(viewModel: MainViewModel): Canon
     val itunesAlbums by viewModel.appleCountryAlbumCharts.collectAsStateWithLifecycle()
     val ams by viewModel.amsCountryCharts.snapshots.collectAsStateWithLifecycle()
     val directory by viewModel.amsDailyCharts.tiles.collectAsStateWithLifecycle()
+    val observed = when(provider) {
+        BuiltInProviderKeys.APPLE_MUSIC_WEB -> ams.any { (key, state) ->
+            state is UiState.Success && viewModel.amsCountryCharts.isCurrent(key)
+        }
+        BuiltInProviderKeys.ITUNES -> itunesSongs.values.any { it is UiState.Success } ||
+            itunesAlbums.values.any { it is UiState.Success }
+        else -> false
+    }
+    val ready = rememberCountryRankingsReady(observed)
+    // Keep authorized collection independent of navigation, which is hidden
+    // until the first day is complete. Retry transient failures at a low rate.
+    val needsSample = needsFirstCountrySample()
+    LaunchedEffect(provider, ready, observed, needsSample) {
+        if (provider != null && !ready && !observed && needsSample) {
+            while (true) {
+                viewModel.loadAppleCountryChart("br", provider = provider)
+                kotlinx.coroutines.delay(15L * 60_000L)
+            }
+        }
+    }
+    if (!ready) return CanonicalAppleChartRuntime(null,null,emptyMap(),emptyMap())
     LaunchedEffect(provider,directory) {
         if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) viewModel.amsDailyCharts.load()
     }

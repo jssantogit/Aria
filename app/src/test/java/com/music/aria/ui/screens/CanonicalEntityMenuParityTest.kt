@@ -69,7 +69,7 @@ class CanonicalEntityMenuParityTest {
         }
         compose.onNodeWithText(context.getString(R.string.play_next)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.add_to_queue)).assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à playlist").assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.add_to_playlist)).assertDoesNotExist()
         compose.onNodeWithText("Editar avaliação").assertExists().performClick()
         compose.onNodeWithText("Ver no MusicBrainz").assertExists()
         compose.runOnIdle { assertEquals(1, ratingTaps) }
@@ -93,7 +93,7 @@ class CanonicalEntityMenuParityTest {
         }
         compose.onNodeWithText(context.getString(R.string.play_next)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.add_to_queue)).assertDoesNotExist()
-        compose.onNodeWithText("Adicionar à playlist").assertExists().performClick()
+        compose.onNodeWithText(context.getString(R.string.add_to_playlist)).assertExists().performClick()
         compose.runOnIdle { assertEquals(CanonicalSearchKind.RELEASE_GROUP, imported) }
     }
 }

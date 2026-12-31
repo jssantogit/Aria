@@ -33,6 +33,8 @@ internal fun musicBrainzShardGenreDiscoveryRows(
             title = verified.title,
             subtitle = verified.artistDisplay,
             artworkUri = null,
+            durationMs = verified.recordingDurationMs,
+            recordingIsrc = verified.recordingIsrc,
             // Exact Official audio edition already proved by the live shard
             // adapter. Retain the target, not a URL or an artwork grant.
             coverReleaseMbid = verified.officialAudioRelease
@@ -40,6 +42,18 @@ internal fun musicBrainzShardGenreDiscoveryRows(
         )
     }
     return admittedMusicBrainzGenreDiscoveryProofs(rows)
+}
+
+/** Route-specific candidate admission shared by display and action-time revalidation. */
+internal fun musicBrainzShardGenreDiscoveryRowsForRoute(
+    resolution: MusicBrainzShardResolution,
+    route: String,
+    record: AriaIndexV2PromotionRecord = currentAriaIndexV2Promotion(),
+): List<CanonicalCatalogSearchRow> {
+    val rows = musicBrainzShardGenreDiscoveryRows(resolution)
+    val extras = resolution.supplementalRecordingMbids.map(java.util.UUID::toString).toSet()
+    return rows.filterNot { it.musicBrainzId in extras } +
+        ariaIndexV2SupplementRows(route, rows.filter { it.musicBrainzId in extras }, record)
 }
 
 /**
@@ -51,22 +65,32 @@ internal fun musicBrainzShardCommunityShelf(
     resolution: MusicBrainzShardResolution,
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
+    route: String = "",
 ): HomeShelf? {
     val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
         CatalogEditorialSurface.GENRE, "index_community_projection")
     val existingRoutes = genreVisibleSongRoutes(existing)
-    val projected = musicBrainzShardGenreDiscoveryRows(resolution).mapNotNull { row ->
+    val rows = musicBrainzShardGenreDiscoveryRowsForRoute(resolution, route)
+    val supplementalIds = resolution.supplementalRecordingMbids.map(java.util.UUID::toString).toSet()
+    val legacy = rows.filterNot { it.musicBrainzId in supplementalIds }
+    val supplemental = rows.filter { it.musicBrainzId in supplementalIds }
+    fun project(source: List<CanonicalCatalogSearchRow>) = source.mapNotNull { row ->
         musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
     }
-    val novel = projected.filter { candidate ->
+    fun novel(source: List<GenreDiscoveryCard>) = source.filter { candidate ->
         candidate.recordingMbid !in visibleRecordingMbids &&
             candidate.card.browseId !in existingRoutes
-    }
-    val distinct = novel.distinctBy { it.recordingMbid }
-    val cards = distinct.take(12).map { it.card }
+    }.distinctBy { it.recordingMbid }
+    val projected = project(legacy) + project(supplemental)
+    val legacyCards = novel(project(legacy)).take(12)
+    val legacyIds = legacyCards.map { it.recordingMbid }.toSet()
+    val extras = novel(project(supplemental)).filterNot { it.recordingMbid in legacyIds }.take(8)
+    val cards = (legacyCards + extras).map { it.card }
     trace?.event("supplement", "index_community_cards", resolution.candidates.size, cards.size,
-        counts = mapOf("count_projected" to projected.size, "count_alreadyVisible" to (projected.size - novel.size),
-            "count_distinct" to distinct.size))
+        counts = mapOf("count_projected" to projected.size,
+            "count_legacy" to legacyCards.size, "count_supplemental" to extras.size,
+            "count_alreadyVisible" to (projected.size - novel(projected).size),
+            "count_distinct" to novel(projected).size))
     if (cards.isEmpty()) return null
     return HomeShelf(
         GENRE_COMMUNITY_DISCOVERY_HEADING,
@@ -137,9 +161,10 @@ internal fun musicBrainzShardCommunityShelf(
     authorized: Boolean,
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
+    route: String = "",
 ): HomeShelf? = currentMusicBrainzShardResolution(
     session, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
-)?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids) }
+)?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids, route) }
 
 /** Distinct research-only request identity for a signed index, not a Last.fm snapshot. */
 internal data class MusicBrainzIndexGenreDiscoveryRequest(
