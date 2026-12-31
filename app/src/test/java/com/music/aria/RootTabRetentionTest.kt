@@ -18,10 +18,19 @@ class RootTabRetentionTest {
         val roots = activity.indexOf("rootTabStates.SaveableStateProvider(key)")
         assertTrue(holder >= 0 && holder < animated && animated < roots)
         val rootBranch = activity.substring(roots).substringBefore("// A detail route can be selected")
-        assertTrue(rootBranch.contains("TAB_HOME ->"))
-        assertTrue(rootBranch.contains("TAB_EXPLORE ->"))
-        assertTrue(rootBranch.contains("TAB_SEARCH ->"))
-        assertTrue(rootBranch.contains("else -> LibraryScreen("))
+        fun assertTab(route: String, content: String, screen: String) {
+            assertTrue("Missing route for $content", rootBranch.contains("$route -> $content()"))
+            val declaration = "val $content:"
+            val start = activity.indexOf(declaration)
+            assertTrue("Missing content for $route", start in 0 until animated)
+            val indent = activity.substring(0, start).substringAfterLast('\n')
+            val body = activity.substring(start, animated).substringBefore("\n$indent}")
+            assertTrue("$content must render $screen", body.contains("$screen("))
+        }
+        assertTab("TAB_HOME", "homeTabContent", "HomeScreen")
+        assertTab("TAB_EXPLORE", "exploreTabContent", "ExploreScreen")
+        assertTab("TAB_SEARCH", "searchTabContent", "SearchScreen")
+        assertTab("else", "libraryTabContent", "LibraryScreen")
     }
 
     @Test fun searchResetIsConsumedAndExistingQueryIsNotClearedOnReturn() {
