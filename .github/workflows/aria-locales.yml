@@ -1,8 +1,6 @@
 name: Aria localized chart metadata
 on:
-  push:
-    branches: [feat/aria-genre-collections-20261229]
-    paths: ['scripts/AriaLocaleTest.kt','.github/workflows/aria-locales.yml']
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -31,6 +29,15 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18295997923/zip" > report.zip
           echo "639909f6e3dc20857734036af3f766a899992d3471c5b00e94971db573d14ef2  report.zip" | sha256sum -c -
           unzip -p report.zip enrichment.json > previous.json
+          python3 - <<'PY'
+          import json
+          rows=json.load(open("previous.json"))["rows"]
+          chart={(x["market"],x["id"]) for x in json.load(open("charts.json"))}
+          pending=[(r["market"],r["providers"]["ams"]) for r in rows if r["status"]=="unconfirmed"]
+          if len(pending)!=75 or len(set(pending))!=75 or not set(pending)<=chart:
+              raise ValueError("Expected 75 distinct chart positions with providers.ams")
+          print("LOCALE_INPUT",len(pending))
+          PY
       - name: Search pending AMS positions in audio catalogs
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties

@@ -29,9 +29,10 @@ class AriaLocaleTest {
         val report=read("previous.json").jsonObject
         val pending=report.getValue("rows").jsonArray.map{it.jsonObject}
             .filter{it.field("status")=="unconfirmed"}
-            .map{it.field("market") to it.field("ams")}.toSet()
+            .map{it.field("market") to it.getValue("providers").jsonObject.field("ams")}.toSet()
         val input=read("charts.json").jsonArray.map{it.jsonObject}
             .filter{it.field("market") to it.field("id") in pending}
+        assertEquals(75,pending.size)
         assertEquals(pending.size,input.size)
         val ytGate=gate(BuiltInProviderKeys.YOUTUBE_MUSIC)
         val yt=YouTubeMusicCatalogGateway(YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{ytGate}),ytGate)
