@@ -1,32 +1,26 @@
-name: Aria chart reconciliation against full catalog
+name: Aria live chart and catalog reconciliation
 on:
   push:
     branches: [feat/aria-genre-collections-20261229]
-    paths: ['scripts/aria_recording_identity.py','scripts/aria_chart_queue.py','scripts/test_aria_recording_identity.py','scripts/aria_period_crosswalk.py','scripts/AriaLocaleTest.kt','.github/workflows/aria-locales.yml','scripts/aria_chart_enrichment.py','scripts/test_aria_chart_enrichment.py','scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
+    paths:
+      - 'scripts/aria_chart_*.py'
+      - 'scripts/test_aria_chart_*.py'
+      - 'scripts/*aria_recording_identity.py'
+      - 'scripts/*aria_index_catalog_reconciliation.py'
+      - 'scripts/*aria_period_crosswalk.py'
+      - 'scripts/*aria_reverse_audit.py'
+      - 'scripts/Aria*Chart*Test.kt'
+      - 'scripts/AriaEditionTest.kt'
+      - 'scripts/AriaLocaleTest.kt'
+      - '.github/workflows/aria-reverse-audit.yml'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
-  contracts:
+  reconcile:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Check recording identity across markets and periods
-        run: |
-          python3 scripts/test_aria_recording_identity.py
-          python3 scripts/test_aria_chart_enrichment.py
-          python3 scripts/test_aria_period_crosswalk.py
-  locales:
-    needs: contracts
-    uses: ./.github/workflows/aria-locales.yml
-  reverse:
-    needs: locales
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      PYTHONPATH: index-ref/scripts:scripts
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,57 +31,47 @@ jobs:
           path: index-ref
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Test conflicts before full download
+      - name: Test catalog, chart and period identity contracts
+        env:
+          PYTHONPATH: index-ref/scripts:scripts
         run: |
-          python3 -u scripts/test_aria_reverse_audit.py
-      - name: Verify Spotify edition metadata and original search
+          set -eu
+          for suite in recording_identity chart_pipeline chart_enrichment period_crosswalk reverse_audit index_catalog_matching index_catalog_reconciliation; do
+            python3 "scripts/test_aria_$suite.py"
+          done
+      - name: Resolve trusted link inventory and verify archive and database
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18293028996/zip" > search.zip
-          echo "220e156dc2793d35075a011ca645d32c5a7e2280a50c4d65c31e0861b832eddb  search.zip" | sha256sum -c -
-          unzip -p search.zip gap-search.json > gap-search.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18295298422/zip" > editions.zip
-          echo "8d201999190625c8021e81db751d8bb32a601b43a22607b096ea6fd059167b56  editions.zip" | sha256sum -c -
-          unzip -p editions.zip editions.json > editions.json
-      - uses: actions/download-artifact@v4
+          PYTHONPATH: scripts
+        run: python3 -c 'from aria_chart_pipeline import inventory, Path, os; inventory(Path(os.environ["RUNNER_TEMP"]))'
+      - uses: actions/setup-java@v4
         with:
-          name: aria-locales
-          path: ${{ runner.temp }}
-      - name: Check localized inputs
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Collect current AMS song charts
         run: |
-          cd "$RUNNER_TEMP"
-          PYTHONPATH="$GITHUB_WORKSPACE/scripts" python3 - <<'PY'
-          from aria_chart_queue import validate
-          import json
-          validate(json.load(open("pending.json")),json.load(open("local-search.json")))
-          PY
-          jq -e '.rows | type == "array"' locales.json
-      - name: Verify independent inputs
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          cp scripts/{AriaReverseChartTest,AriaChartGapTest,AriaEditionTest,AriaLocaleTest}.kt app/src/test/java/com/music/aria/
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaReverseChartTest
+      - name: Restore index once and reconcile gaps, editions and locales from this run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18278604508/zip" > charts.zip
-          echo "42a865e9c8384afa5553d84d3aa6ea92df9a2837dc48d800dc7833f029612dbc  charts.zip" | sha256sum -c -
-          unzip -p charts.zip charts.json > charts.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18088048767/zip" > links.zip
-          echo "c4c1d1700fa30df1909d03d3b79fbe2772643d118e23018a56de9e40c28a5924  links.zip" | sha256sum -c -
-          unzip -p links.zip reference-links-candidate.sqlite > reference-links-candidate.sqlite
-          rm links.zip
-          df -h .
-      - name: Restore verified recording database and compare all four markets
-        env:
-          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
         run: python3 -u scripts/aria_reverse_audit.py
       - uses: actions/upload-artifact@v4
         with:
           name: aria-reverse-report
           path: |
+            ${{ runner.temp }}/charts.json
+            ${{ runner.temp }}/reference.json
             ${{ runner.temp }}/reverse-report.json
+            ${{ runner.temp }}/gap-search.json
+            ${{ runner.temp }}/editions.json
+            ${{ runner.temp }}/pending.json
+            ${{ runner.temp }}/locales.json
+            ${{ runner.temp }}/local-search.json
             ${{ runner.temp }}/enrichment.json
           retention-days: 14
           if-no-files-found: error

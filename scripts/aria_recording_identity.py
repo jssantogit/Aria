@@ -55,3 +55,49 @@ def agrees(x, item):
     right = signature(item["title"] or "", item["credit"])
     return bool(all(left) and credit(x["credit"]) and credit(item["credit"])
                 and left == right and duration_matches(x["duration_ms"], item["duration_ms"]))
+
+
+def decide(owners,native,linked,verified,similar,videos):
+    if linked and native is None:return "native_outside_snapshot"
+    if native is not None and owners and native not in owners:return "id_conflict"
+    if len(owners)>1:return "shared_isrc"
+    target=next(iter(owners),native)
+    if target is not None:
+        if target in videos:return "video_only_id"
+        if target in verified:return "verified_isrc" if owners else "verified_native"
+        return "id_metadata_disagreement"
+    if len(verified)>1:return "multiple_metadata_candidates"
+    if verified:return "unique_metadata_candidate"
+    return "partial_metadata" if similar else "no_match"
+
+def catalog_identity(evidence, candidates):
+    """Separate the study's identifier evidence from a recording decision."""
+    codes = {isrc(v) for v in evidence.get("isrcs", [])} - {None}
+    explicit = {str(v) for v in evidence.get("linked_song_ids", []) if v}
+    owners, verified, videos, seen = set(), set(), set(), {}
+    if evidence.get("is_video"):
+        return "video_only_id"
+    if len(explicit) > 1:
+        return "ambiguous_native"
+    for row in candidates:
+        ident = str(row.get("id") or "")
+        if not ident:
+            continue
+        code = isrc(row.get("isrc"))
+        if row.get("isrc") and not code:
+            return "invalid_isrc"
+        item = dict(title=row.get("title"),credit=row.get("artist"),duration_ms=row.get("duration_ms"))
+        fingerprint = (code, item, bool(row.get("is_video")))
+        if ident in seen and seen[ident] != fingerprint:
+            return "id_conflict"
+        seen[ident] = fingerprint
+        if code in codes:
+            owners.add(ident)
+        elif code and codes and ident in explicit:
+            return "id_conflict"
+        if row.get("is_video"):
+            videos.add(ident)
+        elif agrees(evidence, item):
+            verified.add(ident)
+    native = next(iter(explicit & seen.keys()), None)
+    return decide(owners, native, bool(explicit), verified, set(), videos)

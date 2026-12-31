@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from aria_recording_identity import catalog_identity
 from aria_index_catalog_matching import (
     INCONCLUSIVE,
     STRONG,
@@ -52,7 +53,9 @@ def improved_row(sample: dict) -> dict:
         sample.get("linked_rows") or [],
         search_complete=bool(sample.get("search_complete")),
     )
-    return {**_keys(sample), **matched}
+    identity = catalog_identity(dict(evidence, is_video=sample.get("is_video")),
+                                list(sample.get("candidates") or []) + list(sample.get("linked_rows") or []))
+    return {**_keys(sample), **matched, "recording_identity": identity}
 
 
 def _keys(sample: dict) -> dict:
@@ -109,6 +112,7 @@ def reconcile(live: dict) -> dict:
         "n": len(samples),
         "baseline": summarize(baseline_rows),
         "improved": summarize(improved),
+        "recording_identity": dict(Counter(row.get("recording_identity", "unavailable") for row in improved)),
         "baseline_priority": priority_coverage(baseline_rows, "identity_status"),
         "improved_priority": priority_coverage(improved, "identity_status"),
         "remaining_inconclusive_causes": remaining_causes(improved),
@@ -120,7 +124,8 @@ def reconcile(live: dict) -> dict:
         "samples": [
             {"sample_id": row["sample_id"], "route": row["route"], "tier": row["tier"],
              "baseline_status": row.get("baseline_status"), "identity_status": row["identity_status"],
-             "cause": row.get("cause"), "strong": row.get("strong")}
+             "cause": row.get("cause"), "strong": row.get("strong"),
+             "recording_identity": row.get("recording_identity", "unavailable")}
             for row in improved
         ],
     }

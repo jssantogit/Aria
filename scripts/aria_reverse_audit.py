@@ -7,20 +7,9 @@ from aria_index_recording_aliases import title_key as norm
 from aria_source_index import read,require,digest
 
 from aria_recording_identity import isrc, owners_by_isrc, duration_matches, credit as credit_key, signature
-from aria_chart_queue import chart_index, validate
-
-def decide(owners,native,linked,verified,similar,videos):
-    if linked and native is None:return "native_outside_snapshot"
-    if native is not None and owners and native not in owners:return "id_conflict"
-    if len(owners)>1:return "shared_isrc"
-    target=next(iter(owners),native)
-    if target is not None:
-        if target in videos:return "video_only_id"
-        if target in verified:return "verified_isrc" if owners else "verified_native"
-        return "id_metadata_disagreement"
-    if len(verified)>1:return "multiple_metadata_candidates"
-    if verified:return "unique_metadata_candidate"
-    return "partial_metadata" if similar else "no_match"
+from aria_chart_queue import chart_index
+from aria_recording_identity import decide
+from aria_chart_pipeline import run
 
 def audit(db,links,chart,enrichment=None):
     codes={x["isrc"] for x in chart}
@@ -108,28 +97,12 @@ def main():
         links=sqlite3.connect((root/"reference-links-candidate.sqlite").as_uri()+"?mode=ro&immutable=1",uri=True)
         counts={k:glob["checks"][k]["source_rows"] for k in ("recordings","videos")}
         print("INDEX_COUNTS",counts,flush=True)
-        from aria_chart_enrichment import Enrichment, Localized
-        search=root/"gap-search.json"
-        editions=root/"editions.json"
-        labels=root/"locales.json"; local_search=root/"local-search.json"
-        localized=None
-        if labels.exists() or local_search.exists():
-            localized=Localized(chart,read(labels)["rows"],read(local_search))
-            validate(read(root/"pending.json"),read(local_search))
-            variants=[v for group in localized.variants.values() for v in group]
-            if variants:audit(db,links,variants,localized)
-        enrichment=Enrichment(read(search),links,read(editions) if editions.exists() else [],localized) if search.exists() else None
-        rows=audit(db,links,chart,enrichment)
-        if enrichment:
-            (root/"enrichment.json").write_text(json.dumps(dict(generation=GEN,chart_digest=digest(root/"charts.json"),
-                locale_digests=[digest(labels),digest(local_search)] if localized else [],
-                edition_digest=digest(editions) if editions.exists() else None,search_digest=digest(search),publish=False,rows=enrichment.report()),sort_keys=True))
+        rows=run(root,chart,db,links,audit,GEN,counts)
         for market in (*markets,"all"):
             group=[r for r in rows if market=="all" or r["market"]==market]
             print("REVERSE",market,dict(Counter(r["status"] for r in group)),
                 "isrc",sum(r["isrc_owners"]>0 for r in group),"native",sum(r["native_link"] for r in group),
                 "album",sum(r["album_supported"] for r in group),"disagreement",dict(Counter(s for r in group for s in r["reasons"])),flush=True)
         print("UNIQUE_AMS",len({r["ams"] for r in rows}))
-        (root/"reverse-report.json").write_text(json.dumps(dict(generation=GEN,counts=counts,chart_digest=digest(root/"charts.json"),rows=rows),sort_keys=True))
         db.close();links.close()
 if __name__=="__main__":main()
