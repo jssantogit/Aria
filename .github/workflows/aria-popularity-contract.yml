@@ -1,10 +1,11 @@
 name: Aria popularity contracts and real coverage
 on:
   push:
-    branches: [feat/aria-genre-collections-20261229]
+    branches: [audit/aria-popularity-growth-20261231]
     paths: ['scripts/aria_popularity_history.py','scripts/aria_authorial_bank_projection.py','scripts/test_aria_authorial_bank_projection.py','scripts/aria_popularity_sample.py','.github/workflows/aria-popularity-contract.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   ranking:
     runs-on: ubuntu-latest
@@ -39,3 +40,26 @@ jobs:
           path: ${{ runner.temp }}/genre-sample.json.popularity.json
           retention-days: 14
           if-no-files-found: error
+      - name: Compare verified prior sample over a real collection interval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: scripts
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18275215855/zip" > "$RUNNER_TEMP/prior.zip"
+          echo "fb1d84e7ba03167d5ca9a4c8448d8bb0c6fc88b8f8bb0d3fd44a6ebbc43fb57d  $RUNNER_TEMP/prior.zip" | sha256sum --check
+          python3 - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          from aria_popularity_history import growth
+          root = Path(os.environ["RUNNER_TEMP"])
+          name = "genre-sample.json.popularity.json"
+          with zipfile.ZipFile(root/"prior.zip") as z:
+              before = json.loads(z.read(name))
+          after = json.loads((root/name).read_bytes())
+          scores, coverage = growth(before, after)
+          print("GROWTH", coverage, "scored", len(scores), "positive", sum(s > 0 for s in scores.values()))
+          if not any(c["comparable"] for c in coverage.values()):
+              raise ValueError("No comparable observations within 1–14 days")
+          PY
