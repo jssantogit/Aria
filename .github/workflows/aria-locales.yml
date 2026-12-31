@@ -1,0 +1,58 @@
+name: Aria localized chart metadata
+on:
+  push:
+    branches: [feat/aria-genre-collections-20261229]
+    paths: ['scripts/AriaLocaleTest.kt','.github/workflows/aria-locales.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify chart and baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18278604508/zip" > charts.zip
+          echo "42a865e9c8384afa5553d84d3aa6ea92df9a2837dc48d800dc7833f029612dbc  charts.zip" | sha256sum -c -
+          unzip -p charts.zip charts.json > charts.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18295997923/zip" > report.zip
+          echo "639909f6e3dc20857734036af3f766a899992d3471c5b00e94971db573d14ef2  report.zip" | sha256sum -c -
+          unzip -p report.zip enrichment.json > previous.json
+      - name: Search pending AMS positions in audio catalogs
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          cp scripts/AriaLocaleTest.kt app/src/test/java/com/music/aria/
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaLocaleTest
+      - name: Count search outcomes
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import json,collections
+          data=json.load(open("locales.json"))
+          print("LOCALIZED",len(data["rows"]),"failed_batches",data["failed_batches"])
+          rows=json.load(open("local-search.json"))
+          for p in ("spotify","youtube_music"):
+              print("SEARCH",p,collections.Counter(r["state"] for r in rows if r["provider"]==p))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-locales
+          path: |
+            ${{ runner.temp }}/local-search.json
+            ${{ runner.temp }}/locales.json
+          retention-days: 14
+          if-no-files-found: error
