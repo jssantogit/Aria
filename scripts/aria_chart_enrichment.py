@@ -1,36 +1,9 @@
 """Reconcile chart metadata only. Never publish or mutate the catalog."""
-import re
-import unicodedata
+from aria_recording_identity import agrees, credit, key, signature, isrc, duration_matches
 from collections import Counter, defaultdict
 from uuid import UUID
 
 SOURCES = ("spotify", "youtube_music")
-
-
-def key(value):
-    value = unicodedata.normalize("NFKC", value or "").casefold()
-    return " ".join("".join(c if unicodedata.category(c)[0] in "LMNS" else " " for c in value).split())
-
-
-def credit(value):
-    # Keep the principal artist, every guest, and their order.
-    return key(re.sub(r"\s+(?:&|feat\.?|ft\.?|featuring)\s+", ", ", value or "", flags=re.I))
-
-
-def signature(title, artist):
-    # Handle a featured credit moved between the title and the artist field.
-    # Never discard a guest or a version qualifier.
-    m = re.fullmatch(r"(.+?)\s*[\[(](?:feat\.?|ft\.?|featuring)\s+([^()\[\]]+)[\])]", title, re.I)
-    if m and credit(m[2]):
-        return key(m[1]), credit(artist) + " " + credit(m[2])
-    return key(title), credit(artist)
-
-
-def agrees(x, item):
-    return (key(x["title"]) and credit(x["credit"]) and credit(item["credit"])
-            and signature(x["title"], x["credit"]) == signature(item["title"], item["credit"])
-            and min(x["duration_ms"], item["duration_ms"]) > 0
-            and abs(x["duration_ms"] - item["duration_ms"]) <= 2000)
 
 
 def evidence(x, searches):
@@ -44,8 +17,8 @@ def evidence(x, searches):
         for item in search["hits"]:
             if not item["id"] or not agrees(x, item):
                 continue
-            code = item["isrc"].upper().replace("-", "")
-            if code and code != x["isrc"]:
+            code = isrc(item["isrc"])
+            if item["isrc"] and code != x["isrc"]:
                 problems.add("isrc_conflict")
                 continue
             matches[item["id"]] = item
@@ -168,8 +141,7 @@ class Localized:
                 label = key(v["title"]), credit(v["credit"]), key(v["album"])
                 if (v["id"] != x["id"] or not x["isrc"] or v["isrc"] != x["isrc"]
                         or not all(label[:2]) or label in seen
-                        or min(v["duration_ms"], x["duration_ms"]) <= 0
-                        or abs(v["duration_ms"] - x["duration_ms"]) > 1000):
+                        or not duration_matches(v["duration_ms"], x["duration_ms"], 1000)):
                     continue
                 seen.add(label)
                 self.variants[k].append(dict(x, title=v["title"], credit=v["credit"],
@@ -262,7 +234,7 @@ class Enrichment:
             if any(len(reverse[s, i]) > 1 for s, i in row["providers"].items()):
                 row.update(status="review", recording=None)
                 row["issues"].append("inconsistent_cross_market_link")
-        for market in ("br", "us", "jp", "kr", "all"):
+        for market in [*sorted({r["market"] for r in self.results}), "all"]:
             rows = [r for r in self.results if market == "all" or r["market"] == market]
             local = [r for r in rows if "localization" in r]
             if local:

@@ -26,14 +26,8 @@ class AriaLocaleTest {
 
         fun read(name:String)=Json.parseToJsonElement(File(dir,name).readText())
         fun JsonObject.field(name:String)=getValue(name).jsonPrimitive.content
-        val report=read("previous.json").jsonObject
-        val pending=report.getValue("rows").jsonArray.map{it.jsonObject}
-            .filter{it.field("status")=="unconfirmed"}
-            .map{it.field("market") to it.getValue("providers").jsonObject.field("ams")}.toSet()
-        val input=read("charts.json").jsonArray.map{it.jsonObject}
-            .filter{it.field("market") to it.field("id") in pending}
-        assertEquals(75,pending.size)
-        assertEquals(pending.size,input.size)
+        val input=read("pending.json").jsonArray.map{it.jsonObject}
+        val markets=input.map{it.field("market")}.distinct().sorted()
         val ytGate=gate(BuiltInProviderKeys.YOUTUBE_MUSIC)
         val yt=YouTubeMusicCatalogGateway(YouTubeMusicTransport(guardedTransport=RateLimitedProviderTransport{ytGate}),ytGate)
         val spGate=gate(BuiltInProviderKeys.SPOTIFY)
@@ -49,7 +43,7 @@ class AriaLocaleTest {
         val catalog=AppleMusicWebCatalog(AppleMusicWebPolicyTransport(admission=RateLimitedProviderTransport{appleGate}))
         val versions=mutableListOf<JsonObject>()
         var failedBatches=0
-        for(sf in listOf("us","jp","kr","br")){
+        for(sf in (listOf("us")+markets).distinct()){
             for(batch in input.map{it.field("id")}.distinct().chunked(25)){
                 val rows=try{withTimeoutOrNull(35000){catalog.linkedSongMetadata(batch,emptyList(),sf).rows}}
                     catch(e:kotlinx.coroutines.CancellationException){throw e}
@@ -102,6 +96,6 @@ class AriaLocaleTest {
             }
         }
         File(dir,"local-search.json").writeText(JsonArray(output).toString())
-        assertEquals(pending.size*2,output.size)
+        assertEquals(input.size*2,output.size)
     }
 }

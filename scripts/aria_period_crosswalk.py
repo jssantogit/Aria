@@ -4,28 +4,21 @@ import argparse,collections,json,os,re,sqlite3,subprocess,tempfile,unicodedata,z
 from pathlib import Path
 from uuid import UUID
 from aria_period_ranking import rank_period
+from aria_recording_identity import isrc as code, owners_by_isrc, agrees
 
 PIN=(52201512426,"11b677ac2f9e564f941ab21f91a14317b2377c75",18011638810,"bf3d2b1e8ce073c855173fe6f05a1768fca6220ebf878c338bb4f46d29e0c356")
 DATE_POLICY="earliest_known_ordinary_group_year"
 def norm(s):
     return " ".join(unicodedata.normalize("NFKC",s or "").casefold().split())
-def code(s):
-    s=(s or "").upper().replace("-","")
-    return s if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}",s) else None
 def supported(o):
     return o.get("verified_source") is True and o.get("kind")=="retrospective_editorial" and o.get("provider") in {"ams","spotify","ytm"} and bool(o.get("native_id") and o.get("source_id") and norm(o.get("title")) and norm(o.get("credit"))) and type(o.get("duration_ms")) is int and o["duration_ms"]>0 and (o.get("period_start"),o.get("period_end")) in {(1990,1999),(2010,2019)}
 def corroborates(o,r):
-    return not r["is_video"] and norm(o["title"])==norm(r["title"]) and norm(o["credit"])==norm(r["credit"]) and type(r["duration_ms"]) is int and abs(o["duration_ms"]-r["duration_ms"])<=2000
+    return not r["is_video"] and norm(o["title"])==norm(r["title"]) and norm(o["credit"])==norm(r["credit"]) and agrees(o,r)
 FIELDS="r.id,r.mbid,r.title,c.name credit,r.duration_ms,r.is_video"
 def reconcile(db,observations):
     valid=[o for o in observations if supported(o)]
     codes={code(o.get("isrc")) for o in valid}-{None}
-    isrc=collections.defaultdict(set)
-    # One scan of the native ISRC table, including video and old editions:
-    # an ambiguous ISRC cannot become unique by a period or title filter.
-    if codes:
-        for r in db.execute("SELECT recording,isrc FROM base.disc_isrc WHERE isrc IN ("+",".join("?" for _ in codes)+")",list(sorted(codes))):
-            isrc[r["isrc"]].add(r["recording"])
+    isrc=owners_by_isrc(db,codes)
     credit_keys={norm(o["credit"]) for o in valid}
     credit_ids=collections.defaultdict(list)
     for r in db.execute("SELECT id,name FROM base.disc_credit"):

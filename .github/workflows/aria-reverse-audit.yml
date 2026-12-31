@@ -2,12 +2,24 @@ name: Aria chart reconciliation against full catalog
 on:
   push:
     branches: [feat/aria-genre-collections-20261229]
-    paths: ['scripts/AriaLocaleTest.kt','.github/workflows/aria-locales.yml','scripts/aria_chart_enrichment.py','scripts/test_aria_chart_enrichment.py','scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
+    paths: ['scripts/aria_recording_identity.py','scripts/aria_chart_queue.py','scripts/test_aria_recording_identity.py','scripts/aria_period_crosswalk.py','scripts/AriaLocaleTest.kt','.github/workflows/aria-locales.yml','scripts/aria_chart_enrichment.py','scripts/test_aria_chart_enrichment.py','scripts/aria_reverse_audit.py','scripts/test_aria_reverse_audit.py','.github/workflows/aria-reverse-audit.yml']
 permissions:
   contents: read
   actions: read
 jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check recording identity across markets and periods
+        run: |
+          python3 scripts/test_aria_recording_identity.py
+          python3 scripts/test_aria_chart_enrichment.py
+          python3 scripts/test_aria_period_crosswalk.py
   locales:
+    needs: contracts
     uses: ./.github/workflows/aria-locales.yml
   reverse:
     needs: locales
@@ -28,7 +40,6 @@ jobs:
       - name: Test conflicts before full download
         run: |
           python3 -u scripts/test_aria_reverse_audit.py
-          python3 -u scripts/test_aria_chart_enrichment.py
       - name: Verify Spotify edition metadata and original search
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +59,11 @@ jobs:
       - name: Check localized inputs
         run: |
           cd "$RUNNER_TEMP"
-          jq -e 'length == 150' local-search.json
+          PYTHONPATH="$GITHUB_WORKSPACE/scripts" python3 - <<'PY'
+          from aria_chart_queue import validate
+          import json
+          validate(json.load(open("pending.json")),json.load(open("local-search.json")))
+          PY
           jq -e '.rows | type == "array"' locales.json
       - name: Verify independent inputs
         env:

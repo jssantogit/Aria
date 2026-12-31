@@ -1,12 +1,14 @@
 """Metadata-only reverse audit. No admission, merge or publication."""
-import json,sqlite3,tempfile,os,re
-from collections import Counter,defaultdict
+import json,sqlite3,tempfile,os
+from collections import Counter
 from pathlib import Path
 from uuid import UUID
 from aria_index_recording_aliases import title_key as norm
 from aria_source_index import read,require,digest
 
-MARKETS=("br","us","jp","kr")
+from aria_recording_identity import isrc, owners_by_isrc, duration_matches, credit as credit_key, signature
+from aria_chart_queue import chart_index, validate
+
 def decide(owners,native,linked,verified,similar,videos):
     if linked and native is None:return "native_outside_snapshot"
     if native is not None and owners and native not in owners:return "id_conflict"
@@ -21,11 +23,8 @@ def decide(owners,native,linked,verified,similar,videos):
     return "partial_metadata" if similar else "no_match"
 
 def audit(db,links,chart,enrichment=None):
-    from aria_chart_enrichment import credit as credit_key, signature
     codes={x["isrc"] for x in chart}
-    owners=defaultdict(set)
-    for rid,k in db.execute("SELECT recording,isrc FROM base.disc_isrc WHERE isrc IN ("+",".join("?" for _ in codes)+")",sorted(codes)):
-        owners[k].add(rid)
+    owners=owners_by_isrc(db,codes)
     print("GLOBAL_ISRC",len(codes),len(owners),flush=True)
     results=[]
     for x in chart:
@@ -53,7 +52,7 @@ def audit(db,links,chart,enrichment=None):
                     videos.add(rid);continue
                 same_title=bool(key and (rid in ids or norm(title)==key))
                 same_artist=bool(artist and artist==norm(credit))
-                near=bool(duration and ms and duration>0 and ms>0 and abs(ms-duration)<=2000)
+                near=duration_matches(duration,ms)
                 if not same_artist and artist and (near or rid in strong):
                     names=list(db.execute("""SELECT a.id,a.name,ca.printed_name FROM base.disc_credit_artist ca
                         JOIN base.disc_artist a ON ca.artist=a.id WHERE ca.credit=?""",(cid,)))
@@ -92,10 +91,10 @@ def main():
     from aria_authorial_composition import GEN,PROOF
     root=Path(os.environ["RUNNER_TEMP"])
     chart=read(root/"charts.json")
-    require(len(chart)==400 and all(len({r["id"] for r in chart if r["market"]==m})==100 for m in MARKETS),"incomplete charts")
+    markets=sorted({market for market,_ in chart_index(chart)})
     for r in chart:
-        r["isrc"]=r["isrc"].upper().replace("-","")
-        require(re.fullmatch("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}",r["isrc"]),"invalid ISRC")
+        r["isrc"]=isrc(r["isrc"])
+        require(r["isrc"] is not None,"invalid ISRC")
     ref=Path("index-ref/scripts")
     with tempfile.TemporaryDirectory(dir=root) as td:
         stage=Path(td);pp=read(ref/"aria_index_restore_proof_pins.json")
@@ -116,7 +115,7 @@ def main():
         localized=None
         if labels.exists() or local_search.exists():
             localized=Localized(chart,read(labels)["rows"],read(local_search))
-            require(len(localized.groups)==75,"wrong retry cohort")
+            validate(read(root/"pending.json"),read(local_search))
             variants=[v for group in localized.variants.values() for v in group]
             if variants:audit(db,links,variants,localized)
         enrichment=Enrichment(read(search),links,read(editions) if editions.exists() else [],localized) if search.exists() else None
@@ -125,7 +124,7 @@ def main():
             (root/"enrichment.json").write_text(json.dumps(dict(generation=GEN,chart_digest=digest(root/"charts.json"),
                 locale_digests=[digest(labels),digest(local_search)] if localized else [],
                 edition_digest=digest(editions) if editions.exists() else None,search_digest=digest(search),publish=False,rows=enrichment.report()),sort_keys=True))
-        for market in (*MARKETS,"all"):
+        for market in (*markets,"all"):
             group=[r for r in rows if market=="all" or r["market"]==market]
             print("REVERSE",market,dict(Counter(r["status"] for r in group)),
                 "isrc",sum(r["isrc_owners"]>0 for r in group),"native",sum(r["native_link"] for r in group),
