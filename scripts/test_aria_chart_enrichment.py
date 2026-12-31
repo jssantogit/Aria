@@ -1,5 +1,5 @@
 import unittest
-from aria_chart_enrichment import classify, agrees, Enrichment
+from aria_chart_enrichment import classify, agrees, Enrichment, resolve_editions
 
 X=dict(market="br",id="apple",isrc="BRABC2600001",title="Canção",credit="A & B",album="Disco",duration_ms=160000)
 Y=dict(X,id="yt",credit="A, B",duration_ms=162000,isrc="")
@@ -38,6 +38,34 @@ class EnrichmentTest(unittest.TestCase):
                     check([Y],["a"],{},"video_only_id")]:
             self.assertEqual(row["status"],"review")
             self.assertIsNone(row["recording"])
+
+    def test_editions(self):
+        a = dict(X, id="a", album_id="1", explicit=False, isrc="")
+        b = dict(a, id="b", album_id="2", album="Single")
+        original = dict(spotify=dict(state="ok", hits=[b,a]), youtube_music=EMPTY)
+        def run(second, linked=lambda *_: set()):
+            return resolve_editions(X, original, {"a": a, "b": second}, linked)
+        adjusted, note = run(b)
+        self.assertEqual(note["decision"], "unique_album")
+        self.assertEqual(adjusted["spotify"]["hits"], [a])
+        self.assertEqual(len(original["spotify"]["hits"]), 2)
+        for diff, reason in [
+            (dict(isrc="BRABC2600002"), "different_isrc"),
+            (dict(explicit=True), "explicit_variant"),
+            (dict(title="Canção (Live)"), "metadata_changed"),
+            (dict(album=""), "missing_album"),
+            (dict(duration_ms=161200), "metadata_changed")]:
+            adjusted, note = run(dict(b, **diff))
+            self.assertIs(adjusted, original)
+            self.assertEqual(note["decision"], reason)
+        self.assertEqual(run(b, lambda s,i:{i})[1]["decision"], "different_recordings")
+        self.assertEqual(run(b, lambda s,i:{i} if i=="b" else set())[1]["decision"], "unresolved_link")
+        adjusted, note = run(dict(b, album="Disco"))
+        self.assertEqual(note["decision"], "withhold_spotify")
+        self.assertEqual(adjusted["spotify"]["hits"], [])
+        self.assertEqual(classify(X, dict(status="no_match"), adjusted, {}, set(), None,
+                                  lambda *_:set())["status"], "unconfirmed")
+        self.assertEqual(resolve_editions(X, original, {}, lambda *_:set())[1]["decision"], "missing_details")
 
     def test_market_collision(self):
         e=Enrichment([],None)

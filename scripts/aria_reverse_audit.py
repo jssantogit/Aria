@@ -111,11 +111,12 @@ def main():
         print("INDEX_COUNTS",counts,flush=True)
         from aria_chart_enrichment import Enrichment
         search=root/"gap-search.json"
-        enrichment=Enrichment(read(search),links) if search.exists() else None
+        editions=root/"editions.json"
+        enrichment=Enrichment(read(search),links,read(editions) if editions.exists() else []) if search.exists() else None
         rows=audit(db,links,chart,enrichment)
         if enrichment:
             (root/"enrichment.json").write_text(json.dumps(dict(generation=GEN,chart_digest=digest(root/"charts.json"),
-                search_digest=digest(search),publish=False,rows=enrichment.report()),sort_keys=True))
+                edition_digest=digest(editions) if editions.exists() else None,search_digest=digest(search),publish=False,rows=enrichment.report()),sort_keys=True))
         for market in (*MARKETS,"all"):
             group=[r for r in rows if market=="all" or r["market"]==market]
             print("REVERSE",market,dict(Counter(r["status"] for r in group)),

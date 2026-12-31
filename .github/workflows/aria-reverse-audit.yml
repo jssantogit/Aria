@@ -26,36 +26,30 @@ jobs:
         run: |
           python3 -u scripts/test_aria_reverse_audit.py
           python3 -u scripts/test_aria_chart_enrichment.py
-      - name: Validate provider search provenance
+      - name: Verify Spotify edition metadata and original search
         env:
           GH_TOKEN: ${{ github.token }}
-          SEARCH_RUN: '52875262798'
-          SEARCH_COMMIT: '619a49dead411a595d83df04c4d1ccc812d4a006'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          api="repos/$GITHUB_REPOSITORY/actions/runs/$SEARCH_RUN"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18293028996/zip" > search.zip
+          echo "220e156dc2793d35075a011ca645d32c5a7e2280a50c4d65c31e0861b832eddb  search.zip" | sha256sum -c -
+          unzip -p search.zip gap-search.json > gap-search.json
+          api="repos/$GITHUB_REPOSITORY/actions/runs/52880854630"
           for attempt in {1..65}; do
-            gh api "$api" > search-run.json
-            jq -e --arg sha "$SEARCH_COMMIT" '.head_sha==$sha and .path==".github/workflows/aria-chart-gap.yml" and .run_attempt==1' search-run.json >/dev/null
-            if jq -e '.status=="completed"' search-run.json >/dev/null; then break; fi
+            gh api "$api" > run.json
+            jq -e '.head_sha=="53b6818b014058e936741b49847e58038c3ef3e9" and .path==".github/workflows/aria-editions.yml" and .run_attempt==1' run.json >/dev/null
+            if jq -e '.status=="completed"' run.json >/dev/null; then break; fi
             sleep 30
           done
-          jq -e '.conclusion=="success"' search-run.json
-          gh api "$api/artifacts" > search-artifacts.json
-          jq -e '[.artifacts[] | select(.name=="aria-chart-gap-search" and .expired==false)] | length==1' search-artifacts.json
-          artifact=$(jq -r '.artifacts[] | select(.name=="aria-chart-gap-search") | .id' search-artifacts.json)
-          digest=$(jq -r '.artifacts[] | select(.name=="aria-chart-gap-search") | .digest' search-artifacts.json)
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > search.zip
-          echo "${digest#sha256:}  search.zip" | sha256sum -c -
-          unzip -p search.zip gap-search.json > gap-search.json
-          python3 - <<'PY'
-          import json,collections
-          rows=json.load(open("gap-search.json"))
-          for p in ("spotify","youtube_music"):
-              print("SEARCH",p,collections.Counter(r["state"] for r in rows if r["provider"]==p))
-          if not any(r["hits"] for r in rows):raise ValueError("No usable search data")
-          PY
+          jq -e '.conclusion=="success"' run.json
+          gh api "$api/artifacts" | jq -e '[.artifacts[] | select(.name=="aria-editions" and .expired==false)] | if length==1 then .[0] else error("edition artifact") end' > artifact.json
+          artifact=$(jq -r .id artifact.json)
+          digest=$(jq -r .digest artifact.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > editions.zip
+          echo "${digest#sha256:}  editions.zip" | sha256sum -c -
+          unzip -p editions.zip editions.json > editions.json
+          jq -e 'length > 0' editions.json
       - name: Verify independent inputs
         env:
           GH_TOKEN: ${{ github.token }}

@@ -95,8 +95,62 @@ def classify(x, baseline, searches, pool, owners, native, linked):
     return result
 
 
+def resolve_editions(x, searches, details, linked):
+    """Return evidence for one release only, or withhold indistinguishable IDs."""
+    search = searches["spotify"]
+    hits = {h["id"]: h for h in search["hits"] if h["id"] and agrees(x, h)}
+    if search["state"] != "ok" or len(hits) < 2:
+        return searches, None
+    note = dict(ids=sorted(hits), decision="missing_details")
+    rows = []
+    for ident, hit in hits.items():
+        item = details.get(ident)
+        if item is None:
+            return searches, note
+        if not agrees(x, item) or abs(item["duration_ms"] - hit["duration_ms"]) > 500:
+            note["decision"] = "metadata_changed"
+            return searches, note
+        codes = {r["isrc"].upper().replace("-", "") for r in (item, hit) if r["isrc"]}
+        if codes and codes != {x["isrc"]}:
+            note["decision"] = "different_isrc"
+            return searches, note
+        rows.append(dict(item, isrc=next(iter(codes), "")))
+    times = [r["duration_ms"] for r in rows]
+    mapped = {mbid for ident in hits for mbid in linked("spotify", ident)}
+    album = key(x["album"])
+    same_album = [r for r in rows if album and key(r["album"]) == album]
+    note.update(albums=len({r["album_id"] for r in rows if r["album_id"]}),
+                album_matches=len(same_album), spread_ms=max(times)-min(times),
+                isrc_matches=sum(bool(r["isrc"]) for r in rows))
+    if len(mapped) > 1:
+        note["decision"] = "different_recordings"
+    elif len({r["explicit"] for r in rows}) > 1:
+        note["decision"] = "explicit_variant"
+    elif note["spread_ms"] > 500:
+        note["decision"] = "duration_variant"
+    elif not all(r["album_id"] and key(r["album"]) for r in rows):
+        note["decision"] = "missing_album"
+    elif len(same_album) == 1 and abs(same_album[0]["duration_ms"] - x["duration_ms"]) <= 1000:
+        selected = same_album[0]
+        if mapped and linked("spotify", selected["id"]) != mapped:
+            note["decision"] = "unresolved_link"
+            return searches, note
+        note["decision"] = "unique_album"
+        return dict(searches, spotify=dict(search, hits=[selected])), note
+    elif not mapped and note["albums"] > 1 and (all(r["isrc"] for r in rows) or note["spread_ms"] == 0):
+        # A tied release must not supply an invented Spotify ID or a vote.
+        note["decision"] = "withhold_spotify"
+        return dict(searches, spotify=dict(search, state="withheld", hits=[])), note
+    else:
+        note["decision"] = "unresolved_album"
+    return searches, note
+
+
 class Enrichment:
-    def __init__(self, rows, links):
+    def __init__(self, rows, links, editions=()):
+        self.details = {r["id"]: r for r in editions}
+        if len(self.details) != len(editions):
+            raise ValueError("Duplicate Spotify track details")
         self.searches = defaultdict(dict)
         for row in rows:
             group = self.searches[row["market"], row["ams"]]
@@ -115,7 +169,10 @@ class Enrichment:
         if baseline["status"].startswith("verified_"):
             return
         group = self.searches.pop((x["market"], x["id"]))
-        result = classify(x, baseline, group, pool, owners, native, self.linked)
+        adjusted, note = resolve_editions(x, group, self.details, self.linked)
+        result = classify(x, baseline, adjusted, pool, owners, native, self.linked)
+        if note:
+            result["edition"] = note
         self.results.append(dict(market=x["market"], baseline=baseline["status"],
                                  metadata=x, **result))
 
@@ -132,6 +189,10 @@ class Enrichment:
                 row["issues"].append("inconsistent_cross_market_link")
         for market in ("br", "us", "jp", "kr", "all"):
             rows = [r for r in self.results if market == "all" or r["market"] == market]
+            editions = [r for r in rows if r.get("edition")]
+            if editions:
+                print("EDITIONS", market, dict(Counter(r["edition"]["decision"] for r in editions)),
+                      "outcomes", dict(Counter(r["status"] for r in editions)))
             print("ENRICH", market, dict(Counter(r["status"] for r in rows)),
                   "sources", dict(Counter(s for r in rows for s in r["providers"])),
                   "issues", dict(Counter(i for r in rows for i in r["issues"])))
