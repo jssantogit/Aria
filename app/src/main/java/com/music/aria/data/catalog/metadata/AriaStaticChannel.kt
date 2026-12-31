@@ -15,6 +15,7 @@ internal data class AriaStaticFamilyPin(
 internal data class AriaStaticChannel(
     val sequence: Long, val generation: String, val payloadSha: String,
     val families: Map<String, AriaStaticFamilyPin>, val genreRoutes: Map<String,String>,
+    val trackHints:AriaTrackHints?=null,
 ) {
     companion object {
         const val MAX_ENVELOPE=4*1024*1024
@@ -69,7 +70,12 @@ internal data class AriaStaticChannel(
                     if(k.isBlank()||k.length>256)return null
                     (v as? JsonPrimitive)?.takeIf{it.isString}?.content?.takeIf(route::matches)?:return null
                 }
-                AriaStaticChannel(seq,gen,digest(data),families,routes)
+                val hints=p["track_hints"]?.let{
+                    val batch=it as? JsonObject?:return null
+                    if(batch.str("generation")!=gen)return null
+                    AriaTrackHints.parse(batch.toString()).also{h->if(h.observed<=0)return null}
+                }
+                AriaStaticChannel(seq,gen,digest(data),families,routes,hints)
             }catch(_:Exception){null}
         }
     }
@@ -112,6 +118,11 @@ internal class AriaStaticChannelUpdater(
                 return keep(if(candidate.payloadSha==prior.payloadSha)"channel_unchanged" else "channel_equivocation_rejected")
             }
         }
+        if(candidate.trackHints!=null && candidate.trackHints.observed>System.currentTimeMillis()/1000L+300L)
+            return keep("future_track_observation")
+        if(prior?.trackHints!=null && candidate.generation==prior.generation &&
+            (candidate.trackHints?.observed?:0L)<prior.trackHints.observed)
+            return keep("track_observation_rollback")
         val ready=if(authorized())try{preflight(candidate)}catch(_:Exception){false}else false
         if(!authorized()){nextAt=0;observe("channel_admission_cancelled");return null}
         if(!ready)return keep("channel_preflight_failed")

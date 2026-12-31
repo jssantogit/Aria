@@ -205,7 +205,11 @@ internal class DirectAriaReferenceSearchEvidence(
         }
         // Recover only missing native rows. The ordinary direct reader below
         // still verifies official editions, artist credits and live policy.
-        val hint=AriaTrackHints.lookup(query)
+        val cfg=MusicBrainzIndexAndroidRuntime.current()
+        val lease=if(cfg!=null)acquireMusicBrainzIndexGenreDiscoveryLease(gate) else null
+        fun currentHint()=if(cfg==null)AriaTrackHints.lookup(query)
+            else if(lease?.isCurrent()==true)cfg.trackHint(query) else null
+        val hint=currentHint()
         if(hint!=null && currentGate()===gate){
             val enabled=native.eligible(CatalogSearchKind.TRACK).toSet().intersect(hint.refs.keys)
             val present=(rows+extra.map{it.second}).filter(hint::accepts).map{it.identity.provider}.toSet()
@@ -214,7 +218,7 @@ internal class DirectAriaReferenceSearchEvidence(
                 val recovered=withTimeoutOrNull(3000L){
                     read(CatalogSearchKind.TRACK,hint.query,missing)
                 }.orEmpty()
-                extra+=recovered.filter{(lease,item)->lease.isCurrent() && currentGate()===gate && hint.accepts(item)}
+                extra+=recovered.filter{(lease,item)->lease.isCurrent() && currentGate()===gate && currentHint()==hint && hint.accepts(item)}
             }
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}

@@ -5,7 +5,7 @@ import com.music.aria.data.providers.*
 import com.music.aria.ui.ariaSearchFold
 import kotlinx.serialization.json.*
 
-/** Private build hints can narrow a live lookup. They never become graph claims. */
+/** Signed channel or bundled hints can narrow a live lookup. They never become graph claims. */
 internal data class AriaTrackHint(
     val code:String, val title:String, val credit:String, val ms:Long,
     val refs:Map<ProviderKey,Set<String>>,
@@ -23,7 +23,7 @@ internal data class AriaTrackHint(
     }
 }
 
-internal class AriaTrackHints private constructor(private val observed:Long, hints:List<AriaTrackHint>) {
+internal class AriaTrackHints private constructor(val observed:Long, hints:List<AriaTrackHint>) {
     private val byQuery=hints.flatMap{hint->
         listOf(hint.title,hint.query,hint.credit+" "+hint.title)
             .map{ariaSearchFold(it)}.distinct().map{it to hint}
@@ -50,16 +50,17 @@ internal class AriaTrackHints private constructor(private val observed:Long, hin
             val seen=mutableSetOf<Pair<ProviderKey,String>>()
             val codes=mutableSetOf<String>()
             val pattern=Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
-            val hints=root.getValue("rows").jsonArray.mapNotNull{element->
+            val hints=root.getValue("rows").jsonArray.also{require(it.size<=4096)}.mapNotNull{element->
                 val row=element.jsonObject
-                fun field(key:String)=row.getValue(key).jsonPrimitive.content
+                fun field(key:String)=row.getValue(key).jsonPrimitive.also{require(it.isString)}.content
                 val refs=row.getValue("refs").jsonObject.entries.associate{(name,list)->
                     val provider=sources.getValue(name)
-                    val ids=list.jsonArray.map{it.jsonPrimitive.content}.toSet()
+                    val ids=list.jsonArray.map{require(it.jsonPrimitive.isString);it.jsonPrimitive.content}.toSet()
+                    require(ids.size==list.jsonArray.size && ids.size<=128)
                     require(ids.isNotEmpty() && ids.all{it.isNotBlank() && seen.add(provider to it)})
                     provider to ids
                 }
-                val hint=AriaTrackHint(field("code"),field("title"),field("credit"),field("ms").toLong(),refs)
+                val hint=AriaTrackHint(field("code"),field("title"),field("credit"),row.getValue("ms").jsonPrimitive.long,refs)
                 require(refs.size>=2 && BuiltInProviderKeys.APPLE_MUSIC_WEB in refs)
                 require(pattern.matches(hint.code) && codes.add(hint.code) && hint.ms>0)
                 hint.takeIf{it.query.length<=200 && ariaSearchFold(it.title).isNotBlank() && ariaSearchFold(it.credit).isNotBlank()}

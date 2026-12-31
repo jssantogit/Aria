@@ -52,6 +52,20 @@ internal object MusicBrainzIndexAndroidRuntime {
         private val credentials by lazy { AriaIndexCredentialVault(app) }
         private val updates by lazy { MusicBrainzIndexUpdateCoordinator(store, pinnedKey) }
 
+        private data class HintSnapshot(val sequence:Long,val revision:Long,val expiry:Long,val hints:AriaTrackHints?)
+        @Volatile private var signedHints:HintSnapshot?=null
+        @Synchronized private fun updateHints(channel:AriaStaticChannel,revision:Long,expiry:Long){
+            if(AriaIndexCredentialVault.changes.value!=revision || (signedHints?.sequence?:0L)>channel.sequence)return
+            signedHints=HintSnapshot(channel.sequence,revision,expiry,channel.trackHints)
+        }
+        fun trackHint(query:String):AriaTrackHint?{
+            val snapshot=signedHints?:return AriaTrackHints.lookup(query)
+            val now=System.currentTimeMillis()/1000L
+            if(snapshot.revision!=AriaIndexCredentialVault.changes.value || now>=snapshot.expiry ||
+                MusicBrainzIndexAndroidRuntime.current()!==this)return null
+            // A signed empty snapshot intentionally suppresses all bundled suggestions.
+            return if(snapshot.hints!=null)snapshot.hints.find(query,now) else AriaTrackHints.lookup(query)
+        }
         private val staticUpdates by lazy { AriaStaticChannelUpdater(pinnedKey,AriaStaticChannelAndroidStore(app)) }
         private val staticRoots=object:LinkedHashMap<String,Pair<ByteArray,ByteArray>>(8,.75f,true){
             override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Pair<ByteArray,ByteArray>>?)=size>8
@@ -84,7 +98,7 @@ internal object MusicBrainzIndexAndroidRuntime {
                 val token=credential.session.token
                 return prepareStaticTransport(credential.revision,::permitted,
                     discover={client.envelope(token)},asset={pin,cap->client.asset(token,pin,cap)},
-                    ranges={p->client.ranges(token,p.packs)},force=gatewayStale.getAndSet(false))
+                    ranges={p->client.ranges(token,p.packs)},expiry=credential.session.expiresAt,force=gatewayStale.getAndSet(false))
             }
             // Legacy development lane only; the owner gateway build never needs a GitHub PAT.
             val credential=credentials.read()?:run{MusicBrainzIndexAndroidRuntime.staticStatus("reader_credential_missing");return null}
@@ -95,7 +109,7 @@ internal object MusicBrainzIndexAndroidRuntime {
                 ranges={p->AriaPagedAssetTransport(credential.token,::permitted,p.packs.mapValues{it.value.id},maxPackBytes=AriaStaticChannel.MAX_PACK)})
         }
         private fun prepareStaticTransport(revision:Long,permitted:()->Boolean,discover:()->ByteArray?,
-            asset:(AriaPagedAssetPin,Int)->ByteArray?,ranges:(AriaStaticFamilyPin)->AriaPagedRangeSource,force:Boolean=false):StaticPrepared?{
+            asset:(AriaPagedAssetPin,Int)->ByteArray?,ranges:(AriaStaticFamilyPin)->AriaPagedRangeSource,expiry:Long=Long.MAX_VALUE,force:Boolean=false):StaticPrepared?{
             if(!permitted()){MusicBrainzIndexAndroidRuntime.staticStatus("not_authorized");return null}
             fun open(channel:AriaStaticChannel,family:String):AriaPagedCatalogReader? {
                 val p=channel.families[family]?:return null
@@ -115,6 +129,8 @@ internal object MusicBrainzIndexAndroidRuntime {
                         if(ok)"family_probe_ready" else "family_probe_failed",mapOf("family" to family))}
                 }},force=force,observe={reason->MusicBrainzIndexAndroidRuntime.staticStatus(reason)})
                 ?:run{MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_unavailable");return null}
+            if(!permitted())return null
+            updateHints(channel,revision,expiry)
             MusicBrainzIndexAndroidRuntime.staticStatus("signed_channel_ready",mapOf("sequence" to channel.sequence.toString()))
             return StaticPrepared(channel,{family->open(channel,family)},permitted)
         }

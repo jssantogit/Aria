@@ -9,12 +9,12 @@ import org.junit.Assert.*
 
 class AriaStaticChannelTest {
     private val key=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
-    private fun envelope(seq:Long,gen:String="a".repeat(64),familyNames:List<String> = listOf("catalog","genre","entities","lookup")):ByteArray {
+    private fun envelope(seq:Long,gen:String="a".repeat(64),familyNames:List<String> = listOf("catalog","genre","entities","lookup"),extra:String=""):ByteArray {
         val families=familyNames.mapIndexed{i,f->
             val n=i*3+1
             """ "$f":{"root":{"id":$n,"size":1024},"root_sha256":"${"b".repeat(64)}","signature":{"id":${n+1},"size":71},"packs":{"catalog-pack-00000.bin":{"id":${n+2},"size":1000000000}}} """
         }.joinToString(",")
-        val data="""{"schema":2,"scope":"aria_static_channel_v2","sequence":$seq,"generation":"$gen","families":{$families},"genre_routes":{"progressive metal":"progressive-metal"}}""".toByteArray()
+        val data="""{"schema":2,"scope":"aria_static_channel_v2","sequence":$seq,"generation":"$gen","families":{$families},"genre_routes":{"progressive metal":"progressive-metal"}$extra}""".toByteArray()
         val sig=Signature.getInstance("SHA256withECDSA").run{initSign(key.private);update(data);sign()}
         return """{"payload":"${Base64.getEncoder().encodeToString(data)}","signature":"${Base64.getEncoder().encodeToString(sig)}"}""".toByteArray()
     }
@@ -75,5 +75,42 @@ class AriaStaticChannelTest {
         allowed=true
         assertEquals(1L,u.prepare(2,1,{allowed},{checks++;envelope(1)},{true})?.sequence)
         assertEquals(3,checks)
+    }
+    @Test fun signedTrackUpdateSurvivesFailureAndRejectsDowngrade(){
+        val mem=Mem()
+        val updater=AriaStaticChannelUpdater(key.public,mem)
+        fun change(sequence:Long,at:Long,generation:String="a".repeat(64)):AriaStaticChannel?{
+            val extra=""","track_hints":{"schema":1,"generation":"$generation","observed":$at,"rows":[] }"""
+            return updater.prepare(1,1,{true},{envelope(sequence,extra=extra)},{true},force=true)
+        }
+        assertEquals(40L,change(1,40)?.trackHints?.observed)
+        assertEquals(1L,change(2,39)?.sequence)
+        assertEquals(1L,change(2,41,"b".repeat(64))?.sequence)
+        assertEquals(1L,change(2,Long.MAX_VALUE)?.sequence)
+        mem.fail=true
+        assertEquals(1L,change(2,41)?.sequence)
+        mem.fail=false
+        assertEquals(2L,change(2,41)?.sequence)
+        val restarted=AriaStaticChannelUpdater(key.public,mem)
+        assertEquals(41L,restarted.prepare(1,1,{true},{null},{true})?.trackHints?.observed)
+        assertNull(restarted.prepare(1,1,{false},{null},{true}))
+    }
+    @Test fun verifyRemotePreviewAgainstAndroidAsset(){
+        val project=System.getenv("ARIA_HINTS_PROJECT")?:return
+        val dir=java.io.File(System.getenv("RUNNER_TEMP"),"remote-track-channel")
+        val source=java.io.File(project,"app/src/devDebug/assets/aria-track-hints.json")
+        val local=kotlinx.serialization.json.Json.parseToJsonElement(source.readText()) as kotlinx.serialization.json.JsonObject
+        val rows=local.getValue("rows") as kotlinx.serialization.json.JsonArray
+        if(rows.isEmpty())return
+        val key=java.security.KeyFactory.getInstance("EC").generatePublic(
+            java.security.spec.X509EncodedKeySpec(java.io.File(dir,"preview.der").readBytes()))
+        val channel=checkNotNull(AriaStaticChannel.verify(java.io.File(dir,"preview.json").readBytes(),key))
+        val hints=checkNotNull(channel.trackHints)
+        assertEquals(local.getValue("observed").toString().toLong(),hints.observed)
+        assertTrue(rows.any{element->
+            val r=element as kotlinx.serialization.json.JsonObject
+            fun str(k:String)=(r.getValue(k) as kotlinx.serialization.json.JsonPrimitive).content
+            hints.find(str("title")+" "+str("credit"),hints.observed)?.code==str("code")
+        })
     }
 }
