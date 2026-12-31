@@ -65,6 +65,9 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         val applicationStarted = SystemClock.elapsedRealtimeNanos()
         Diagnostics.install(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            com.music.aria.data.catalog.metadata.AriaTrackHints.install(this@AriaApplication.assets)
+        }
         com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
             override fun enabled(): Boolean = Diagnostics.captureStatus().active
             override fun detailEnabled(): Boolean = Diagnostics.diagnosticMode() == com.music.aria.diagnostics.DiagnosticMode.VERBOSE

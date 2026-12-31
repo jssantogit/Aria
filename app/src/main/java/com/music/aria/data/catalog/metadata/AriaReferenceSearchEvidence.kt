@@ -172,8 +172,8 @@ internal class DirectAriaReferenceSearchEvidence(
         pagePreferred:Set<Pair<AriaReferenceCatalog,String>>,firstMixedPage:Boolean,
         onPartial:(AriaReferenceSearchProof)->Unit):AriaReferenceSearchProof{
         val extra=mutableListOf<Pair<ProviderReadLease,CatalogSearchItem>>()
-        suspend fun read(kind:CatalogSearchKind,q:String):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
-            native.eligible(kind).map{provider->async{
+        suspend fun read(kind:CatalogSearchKind,q:String,only:Set<ProviderKey>?=null):List<Pair<ProviderReadLease,CatalogSearchItem>> = coroutineScope{
+            native.eligible(kind).filter{only==null || it in only}.map{provider->async{
                 if(currentGate()!==gate)return@async emptyList()
                 val key=AriaReferenceCandidateMemo.Key(provider,kind,q,"br")
                 memo.get(key)?.let{cached->return@async cached.rows.map{cached.lease to it}}
@@ -201,6 +201,20 @@ internal class DirectAriaReferenceSearchEvidence(
                     (sourceTitle==workKey||workBase(row.title)==workKey||kind==CatalogSearchKind.ALBUM&&albumTitlePhrase(row.title,workKey))&&
                         (row.artistNativeId?.let{it in ids}?: (ariaSearchFold(row.subtitle.orEmpty())==artistKey))
                 }
+            }
+        }
+        // Recover only missing native rows. The ordinary direct reader below
+        // still verifies official editions, artist credits and live policy.
+        val hint=AriaTrackHints.lookup(query)
+        if(hint!=null && currentGate()===gate){
+            val enabled=native.eligible(CatalogSearchKind.TRACK).toSet().intersect(hint.refs.keys)
+            val present=(rows+extra.map{it.second}).filter(hint::accepts).map{it.identity.provider}.toSet()
+            val missing=enabled-present
+            if(enabled.size>=2 && missing.isNotEmpty() && present.isNotEmpty()){
+                val recovered=withTimeoutOrNull(3000L){
+                    read(CatalogSearchKind.TRACK,hint.query,missing)
+                }.orEmpty()
+                extra+=recovered.filter{(lease,item)->lease.isCurrent() && currentGate()===gate && hint.accepts(item)}
             }
         }
         val candidates=(rows+extra.map{it.second}).distinctBy{it.identity}
