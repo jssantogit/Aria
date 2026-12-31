@@ -1,5 +1,5 @@
 import unittest
-from aria_chart_enrichment import classify, agrees, Enrichment, resolve_editions
+from aria_chart_enrichment import Localized, classify, agrees, Enrichment, resolve_editions
 
 X=dict(market="br",id="apple",isrc="BRABC2600001",title="Canção",credit="A & B",album="Disco",duration_ms=160000)
 Y=dict(X,id="yt",credit="A, B",duration_ms=162000,isrc="")
@@ -66,6 +66,24 @@ class EnrichmentTest(unittest.TestCase):
         self.assertEqual(classify(X, dict(status="no_match"), adjusted, {}, set(), None,
                                   lambda *_:set())["status"], "unconfirmed")
         self.assertEqual(resolve_editions(X, original, {}, lambda *_:set())[1]["decision"], "missing_details")
+
+    def test_localized_labels(self):
+        v = dict(X, storefront="kr", title="노래", credit="가수", album="앨범")
+        hit = dict(v, id="yt", isrc="")
+        pages = [dict(EMPTY, provider=s, market="br", ams="apple") for s in ("spotify","youtube_music")]
+        pages[1].update(state="ok",hits=[hit])
+        original = dict(spotify=EMPTY, youtube_music=EMPTY)
+        def retry(labels):
+            local = Localized([X],labels,pages)
+            return local.retry(X,dict(status="no_match"),original,{},set(),None,lambda *_:set())
+        self.assertEqual(retry([v])["status"],"new_recording_candidate")
+        for change in (dict(id="other"),dict(isrc=""),dict(duration_ms=161001),
+                       dict(credit="B"),dict(title="노래 (Live)")):
+            self.assertEqual(retry([dict(v,**change)])["status"],"unconfirmed")
+        pages[1]["hits"]=[hit,dict(hit,id="yt2")]
+        self.assertEqual(retry([v])["status"],"review")
+        pages[1]["hits"]=[]
+        self.assertEqual(retry([v])["status"],"unconfirmed")
 
     def test_market_collision(self):
         e=Enrichment([],None)

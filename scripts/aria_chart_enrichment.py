@@ -146,8 +146,79 @@ def resolve_editions(x, searches, details, linked):
     return searches, note
 
 
+class Localized:
+    """Collect official label pairs and the union of their catalog candidates."""
+    def __init__(self, chart, labels, searches):
+        self.groups = defaultdict(dict)
+        self.variants = defaultdict(list)
+        self.pools = defaultdict(dict)
+        for row in searches:
+            group = self.groups[row["market"], row["ams"]]
+            if row["provider"] not in SOURCES or row["provider"] in group:
+                raise ValueError("Unexpected localized provider")
+            group[row["provider"]] = row
+        for x in chart:
+            k = x["market"], x["id"]
+            if k not in self.groups:
+                continue
+            if set(self.groups[k]) != set(SOURCES):
+                raise ValueError("Incomplete localized searches")
+            seen = {(key(x["title"]), credit(x["credit"]), key(x["album"]))}
+            for v in labels:
+                label = key(v["title"]), credit(v["credit"]), key(v["album"])
+                if (v["id"] != x["id"] or not x["isrc"] or v["isrc"] != x["isrc"]
+                        or not all(label[:2]) or label in seen
+                        or min(v["duration_ms"], x["duration_ms"]) <= 0
+                        or abs(v["duration_ms"] - x["duration_ms"]) > 1000):
+                    continue
+                seen.add(label)
+                self.variants[k].append(dict(x, title=v["title"], credit=v["credit"],
+                                             album=v["album"], storefront=v["storefront"]))
+
+    def add(self, x, baseline, pool, owners, native):
+        merged = self.pools[x["market"], x["id"]]
+        for ident, album in pool.items():
+            merged[ident] = merged.get(ident, False) or album
+
+    def retry(self, x, baseline, adjusted, pool, owners, native, linked):
+        k = x["market"], x["id"]
+        extra = self.groups.pop(k)
+        variants = self.variants[k]
+        merged = dict(pool)
+        for ident, album in self.pools[k].items():
+            merged[ident] = merged.get(ident, False) or album
+        searches = {}
+        labels = set()
+        for source in SOURCES:
+            if adjusted[source]["state"] == "withheld":
+                searches[source] = adjusted[source]
+                continue
+            hits = []
+            for page in (adjusted[source], extra[source]):
+                if page["state"] != "ok":
+                    continue
+                for h in page["hits"]:
+                    if agrees(x, h):
+                        hits.append(h)
+                        continue
+                    for v in variants:
+                        if agrees(v, h):
+                            # Translate only a complete pair, never mix unrelated credits.
+                            labels.add(v["storefront"])
+                            album = x["album"] if key(v["album"]) and key(v["album"]) == key(h["album"]) else h["album"]
+                            hits.append(dict(h, title=x["title"], credit=x["credit"], album=album))
+                            break
+            searches[source] = dict(state="ok" if hits else "no_match", hits=hits)
+        result = classify(x, baseline, searches, merged, owners, native, linked)
+        result["localization"] = dict(variants=len(variants), matched_labels=sorted(labels),
+                                      extra_candidates=len(merged)-len(pool),
+                                      search_states={s: extra[s]["state"] for s in SOURCES})
+        return result
+
+
 class Enrichment:
-    def __init__(self, rows, links, editions=()):
+    def __init__(self, rows, links, editions=(), localized=None):
+        self.localized = localized
         self.details = {r["id"]: r for r in editions}
         if len(self.details) != len(editions):
             raise ValueError("Duplicate Spotify track details")
@@ -171,13 +242,17 @@ class Enrichment:
         group = self.searches.pop((x["market"], x["id"]))
         adjusted, note = resolve_editions(x, group, self.details, self.linked)
         result = classify(x, baseline, adjusted, pool, owners, native, self.linked)
+        if self.localized and (x["market"], x["id"]) in self.localized.groups:
+            if result["status"] != "unconfirmed":
+                raise ValueError("Localized retry outside unconfirmed baseline")
+            result = self.localized.retry(x, baseline, adjusted, pool, owners, native, self.linked)
         if note:
             result["edition"] = note
         self.results.append(dict(market=x["market"], baseline=baseline["status"],
                                  metadata=x, **result))
 
     def report(self):
-        if self.searches:
+        if self.searches or (self.localized and self.localized.groups):
             raise ValueError("Search and audit inputs differ")
         reverse = defaultdict(set)
         for row in self.results:
@@ -189,6 +264,12 @@ class Enrichment:
                 row["issues"].append("inconsistent_cross_market_link")
         for market in ("br", "us", "jp", "kr", "all"):
             rows = [r for r in self.results if market == "all" or r["market"] == market]
+            local = [r for r in rows if "localization" in r]
+            if local:
+                print("LOCALE", market, dict(Counter(r["status"] for r in local)),
+                      "variants", sum(bool(r["localization"]["variants"]) for r in local),
+                      "label_hits", sum(bool(r["localization"]["matched_labels"]) for r in local),
+                      "new_pools", sum(bool(r["localization"]["extra_candidates"]) for r in local))
             editions = [r for r in rows if r.get("edition")]
             if editions:
                 print("EDITIONS", market, dict(Counter(r["edition"]["decision"] for r in editions)),

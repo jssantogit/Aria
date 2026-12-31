@@ -109,13 +109,21 @@ def main():
         links=sqlite3.connect((root/"reference-links-candidate.sqlite").as_uri()+"?mode=ro&immutable=1",uri=True)
         counts={k:glob["checks"][k]["source_rows"] for k in ("recordings","videos")}
         print("INDEX_COUNTS",counts,flush=True)
-        from aria_chart_enrichment import Enrichment
+        from aria_chart_enrichment import Enrichment, Localized
         search=root/"gap-search.json"
         editions=root/"editions.json"
-        enrichment=Enrichment(read(search),links,read(editions) if editions.exists() else []) if search.exists() else None
+        labels=root/"locales.json"; local_search=root/"local-search.json"
+        localized=None
+        if labels.exists() or local_search.exists():
+            localized=Localized(chart,read(labels)["rows"],read(local_search))
+            require(len(localized.groups)==75,"wrong retry cohort")
+            variants=[v for group in localized.variants.values() for v in group]
+            if variants:audit(db,links,variants,localized)
+        enrichment=Enrichment(read(search),links,read(editions) if editions.exists() else [],localized) if search.exists() else None
         rows=audit(db,links,chart,enrichment)
         if enrichment:
             (root/"enrichment.json").write_text(json.dumps(dict(generation=GEN,chart_digest=digest(root/"charts.json"),
+                locale_digests=[digest(labels),digest(local_search)] if localized else [],
                 edition_digest=digest(editions) if editions.exists() else None,search_digest=digest(search),publish=False,rows=enrichment.report()),sort_keys=True))
         for market in (*MARKETS,"all"):
             group=[r for r in rows if market=="all" or r["market"]==market]
