@@ -267,7 +267,9 @@ class AppleMusicWebNativeProviderTest {
         val registered = inventory.filter { it.key == BuiltInProviderKeys.APPLE_MUSIC_WEB }
         assertEquals(
             setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY,
-                ProviderCapability.CHART_MOST_PLAYED, ProviderCapability.AUDIO_PLAYBACK),
+                ProviderCapability.CHART_MOST_PLAYED,
+                ProviderCapability.ARTIST_ARTWORK, ProviderCapability.RELEASE_ARTWORK,
+                ProviderCapability.AUDIO_PLAYBACK),
             registered.map { it.capability }.toSet(),
         )
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory)
