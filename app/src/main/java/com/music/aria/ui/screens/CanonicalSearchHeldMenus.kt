@@ -70,6 +70,7 @@ internal fun CanonicalSearchHeldMenus(
     onCatalogTrackPlayback: ((CanonicalCollectionIntent) -> Unit)? = null,
     onCatalogAlbumPlayback: ((CanonicalCatalogSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
     onGenreStation: ((CanonicalCatalogSearchRow) -> Unit)? = null,
+    stationLabel: String? = null,
     onPublicPlaylistPlayback: ((CanonicalPublicPlaylistSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val details = stringResource(Res.string.apple_search_view_details)
@@ -149,6 +150,7 @@ internal fun CanonicalSearchHeldMenus(
         if (row.kind == CanonicalSearchKind.RECORDING) {
             CanonicalTrackContextMenu(
                 catalogTrackMenuEntries(
+                    stationLabel = stationLabel,
                     onGenreStation = onGenreStation?.let { start -> { onDismissCatalog(); start(row) } },
                     onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW),
                     onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT),

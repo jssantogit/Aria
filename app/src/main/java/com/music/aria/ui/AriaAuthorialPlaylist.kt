@@ -110,6 +110,38 @@ internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlayli
         current() && signed==null && playlist.recipe==AriaAuthorialRecipe.PANORAMA &&
             ariaGenreTrackSegment(playlist.scope)!=null && playlist.members.size>1 &&
             playlist.members.any{it===seed}
+    // A seed narrows the current collection. Never claim recording similarity
+    // from membership, a title, or a shared credit.
+    fun stationSeedLabel(seed:CanonicalCatalogSearchRow):String? {
+        if(canSeedGenreStation(seed))return "Estação pelo gênero da faixa"
+        if(!current())return null
+        val source=signed
+        if(source!=null){
+            val d=source.descriptor
+            if(d.memberCount<2 || d.id!=playlist.id || d.recipe!=playlist.recipe.id ||
+                d.scope!=playlist.scope || d.revision!=playlist.revision ||
+                source.rows.none{it===seed})return null
+            return when(playlist.recipe){
+                AriaAuthorialRecipe.DECADE,AriaAuthorialRecipe.ARTIST_DECADE,
+                AriaAuthorialRecipe.GLOBAL_DECADE->stationDecade()?.let{"Estação da década de $it"}
+                AriaAuthorialRecipe.DISCOVERY->null
+                else->"Estação desta playlist"
+            }
+        }
+        if(playlist.members.size<2 || playlist.members.none{it===seed} ||
+            playlist.id!=ariaAuthorialPlaylistId(playlist.recipe,playlist.scope))return null
+        val label=when(playlist.recipe){
+            AriaAuthorialRecipe.COUNTRY->"Estação por país dos artistas"
+            AriaAuthorialRecipe.SCENE->"Estação desta cena"
+            AriaAuthorialRecipe.MOOD->"Estação deste clima"
+            AriaAuthorialRecipe.ACTIVITY->"Estação desta atividade"
+            else->return null
+        }
+        val route=playlist.scope.substringBefore(":"+playlist.recipe.id+":")
+        if(ariaGenreTrackSegment(route)==null ||
+            playlist.scope.substringAfter(":"+playlist.recipe.id+":","").isBlank())return null
+        return label
+    }
     fun contains(row:CanonicalCatalogSearchRow)=current()&&row in (signed?.rows?:playlist.members)
     /** Whole-play and clicked-row suffix use complete current membership,
      * never the 20-card UI preview. The local playback gate resolves assets. */
@@ -353,8 +385,9 @@ internal class AriaPlaylistStation private constructor(
     }
     companion object{
         fun open(handle:AriaAuthorialPlaylistHandle,seed:CanonicalCatalogSearchRow?=null,allowed:()->Boolean):AriaPlaylistStation?{
-            if(!allowed() || seed!=null && !handle.canSeedGenreStation(seed))return null
+            if(!allowed() || seed!=null && handle.stationSeedLabel(seed)==null)return null
             val rows=handle.playback(null,false)?.rows?:return null
+            if(seed!=null && rows.none{it.musicBrainzId==seed.musicBrainzId})return null
             val years=if(handle.playlist.recipe.id.endsWith("_decade")){
                 if(handle.stationDecade()==null)return null
                 handle.signed?.decadeYears(handle.playlist)?:return null

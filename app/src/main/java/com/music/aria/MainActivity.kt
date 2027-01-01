@@ -8561,12 +8561,13 @@ private fun AriaApp(
             fun CanonicalSearchContextOverlays() {
                 val handle=authorialDetail
                 val seed=heldCatalogSearchRow
+                val stationLabel=seed?.let{handle?.stationSeedLabel(it)}
                 val startByGenre:((CanonicalCatalogSearchRow)->Unit)? =
-                    if(handle!=null && seed!=null && handle.canSeedGenreStation(seed) &&
+                    if(handle!=null && seed!=null && stationLabel!=null &&
                         com.music.aria.ui.ariaPlaylistStationEnabled()){
                         { row ->
                             fun active()=row===seed && authorialOpened?.second===handle &&
-                                authorialOpened?.first==selectedTab && handle.canSeedGenreStation(row) &&
+                                authorialOpened?.first==selectedTab && handle.stationSeedLabel(row)==stationLabel &&
                                 viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() && !showSettings &&
                                 !CastController.state.value.casting && !ListenTogether.state.value.inParty
                             if(active()){
@@ -8580,6 +8581,7 @@ private fun AriaApp(
                     }else null
                 CanonicalSearchHeldMenus(
                     onGenreStation = startByGenre,
+                    stationLabel = stationLabel,
                     catalogRow = heldCatalogSearchRow,
                     catalogOrigin = heldCatalogSearchOrigin,
                     publicPlaylist = heldPublicPlaylistSearchRow,

@@ -158,6 +158,18 @@ class AriaAuthorialPlaylistTest {
             val handle=AriaAuthorialPlaylistHandle(group){true}
             val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
             assertEquals(expected,checkNotNull(queue.next()).candidates.map{it.recordingId}.toSet())
+            val seed=group.members.first()
+            if(group.recipe in setOf(AriaAuthorialRecipe.COUNTRY,AriaAuthorialRecipe.SCENE,
+                    AriaAuthorialRecipe.MOOD,AriaAuthorialRecipe.ACTIVITY)){
+                assertNotNull(handle.stationSeedLabel(seed))
+                assertNull(handle.stationSeedLabel(seed.copy()))
+                assertNull(handle.copy(playlist=group.copy(scope="foreign")).stationSeedLabel(seed))
+                var enabled=true
+                val scoped=checkNotNull(AriaPlaylistStation.open(handle,seed){enabled})
+                assertEquals(expected-seed.musicBrainzId,checkNotNull(scoped.next()).candidates.map{it.recordingId}.toSet())
+                enabled=false
+                assertFalse(scoped.current())
+            }else assertNull(handle.stationSeedLabel(seed))
         }
         assertTrue(groups.any{it.title=="Jazz × Soul"})
         assertTrue(module("tracks",(1..7).map{tagged(it,false)}).contextPlaylists("Jazz").isEmpty())

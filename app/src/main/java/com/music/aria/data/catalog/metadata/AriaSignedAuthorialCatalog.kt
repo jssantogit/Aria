@@ -210,7 +210,7 @@ internal class AriaSignedAuthorialCatalog(
     }
     /** Related rows must be exact signed solo recordings of another
      * artist who shares a small recording credit with this seed. */
-    fun artistMixedStationQueue(profile:AriaSignedArtistProfile):AriaArtistMixedStationQueue?{
+    fun artistMixedStationQueue(profile:AriaSignedArtistProfile,requireRelated:Boolean=false):AriaArtistMixedStationQueue?{
         if(!isCurrent()||admittedArtists[profile.artistId]!=profile||!profile.stationVerifiedPool)return null
         val direct=directArtistQueue(profile)?:return null
         val related=if(profile.relatedSoloCandidates>0){
@@ -227,6 +227,7 @@ internal class AriaSignedAuthorialCatalog(
                 }.also{if(it.map{row->row.recordingId}.distinct().size!=it.size)return null}
             }
         }else emptyList()
+        if(requireRelated && (related.isEmpty() || profile.recordings==0))return null
         if(!isCurrent()||profile.recordings.toLong()+related.size<6)return null
         return AriaArtistMixedStationQueue(direct.descriptor,direct,related){isCurrent()&&admittedArtists[profile.artistId]==profile}
     }

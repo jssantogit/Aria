@@ -18,12 +18,20 @@ internal const val ARIA_STATION_PREFIX="aria_station_recipe:"
 internal sealed interface AriaStationRequest {
     data class Playlist(val handle:AriaAuthorialPlaylistHandle,val seed:com.music.aria.ui.screens.CanonicalCatalogSearchRow?=null):AriaStationRequest
     data class Genre(val segment:String,val descriptor:AriaSignedStationDescriptor):AriaStationRequest
-    data class Artist(val profile:AriaSignedArtistProfile,val revision:String):AriaStationRequest
+    data class Artist(val profile:AriaSignedArtistProfile,val revision:String,val includeRelated:Boolean = !profile.stationSelfSufficient):AriaStationRequest
 }
 internal fun ariaSignedStationCard(d:AriaSignedStationDescriptor)=
     ShelfItem(d.title,"Estação do Aria",null,null,ARIA_STATION_PREFIX+d.id)
 internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
     ShelfItem("Estação: "+p.title,"Estação do Aria",null,null,ARIA_STATION_PREFIX+p.stationId)
+
+internal fun artistStationOptions(p:AriaSignedArtistProfile,verifiedRelated:Boolean) = buildList {
+    if(p.stationSelfSufficient)add(ShelfItem("Só "+p.title,"Discografia do artista",null,null,
+        ARIA_STATION_PREFIX+p.stationId))
+    if(verifiedRelated && p.stationVerifiedPool && p.recordings>0 && p.relatedSoloCandidates>0)
+        add(ShelfItem(p.title+" e relacionados","Estação com outros artistas",null,null,
+            ARIA_STATION_PREFIX+p.stationId+":related"))
+}
 
 @Composable internal fun rememberAriaStationAction(controller:MediaController?):
         (AriaStationRequest,()->Boolean,()->Unit)->Unit {
@@ -62,9 +70,13 @@ internal fun ariaArtistStationCard(p:AriaSignedArtistProfile)=
                                 val owner=cfg.prepareStaticAuthorial(::authorized)?:return@withContext null
                                 if(owner.generation!=request.profile.generation||owner.revision!=request.revision)return@withContext null
                                 val p=owner.artistProfile(request.profile.artistId)?.takeIf{it==request.profile}?:return@withContext null
-                                val mixed=owner.artistMixedStationQueue(p)
-                                if(mixed!=null)AriaStationPlaybackSession(mixed::current,mixed::next,mixed::contains,::resolve)
-                                else owner.artistStationQueue(p)?.let{q->AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)}
+                                if(request.includeRelated){
+                                    owner.artistMixedStationQueue(p,requireRelated=true)?.let{q->
+                                        AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
+                                    }
+                                }else owner.artistStationQueue(p)?.let{q->
+                                    AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)
+                                }
                             }
                         }
                     }

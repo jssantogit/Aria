@@ -267,7 +267,12 @@ class AriaSignedAuthorialCatalogTest{
         val relatedProfile=relatedSource.artistProfile(aid)!!
         val discovery=relatedSource.artistPlaylist(relatedProfile,relatedProfile.discovery!!)!!
         assertEquals(8,relatedSource.members(discovery)!!.members.size)
-        val mixed=relatedSource.artistMixedStationQueue(relatedProfile)!!
+        val mixed=relatedSource.artistMixedStationQueue(relatedProfile,requireRelated=true)!!
+        val options=artistStationOptions(relatedProfile,true)
+        assertEquals(2,options.size)
+        assertEquals(2,options.map{it.browseId}.distinct().size)
+        assertEquals(1,artistStationOptions(relatedProfile,false).size)
+        assertTrue(artistStationOptions(relatedProfile.copy(stationSelfSufficient=false),false).isEmpty())
         val window=mixed.next()!!
         assertEquals(20,window.candidates.size)
         assertEquals(listOf("Artist","Artist","Artist","Related","Related"),window.candidates.take(5).map{it.credit})
@@ -324,6 +329,7 @@ class AriaSignedAuthorialCatalogTest{
         assertNotNull(AriaSignedPlaylistPresentation(source,y).handle{allowed})
         assertNull(source.artistPlaylist(parsed,parsed.decades.single()))
         assertNull(source.artistPlaylist(parsed,parsed.discovery!!))
+        assertNull(source.artistMixedStationQueue(parsed,requireRelated=true))
         val mixedFallback=source.artistMixedStationQueue(parsed)!!
         assertEquals(20,mixedFallback.next()!!.candidates.size)
         assertNull(source.artistPlaylist(parsed.copy(title="Foreign"),parsed.years.single()))
@@ -359,6 +365,14 @@ class AriaSignedAuthorialCatalogTest{
         val d=s.globalPlaylists()!!.rows.single();assertEquals(6,s.members(d)!!.members.size)
         val handle=checkNotNull(AriaSignedPlaylistPresentation(s,d).handle{true})
         assertEquals(2020,handle.stationDecade())
+        assertTrue(checkNotNull(handle.signed).load())
+        val seed=checkNotNull(handle.signed).rows.first()
+        assertEquals("Estação da década de 2020",handle.stationSeedLabel(seed))
+        assertNull(handle.stationSeedLabel(seed.copy()))
+        val seeded=checkNotNull(AriaPlaylistStation.open(handle,seed){true})
+        val rest=checkNotNull(seeded.next()).candidates
+        assertEquals(5,rest.size)
+        assertFalse(rest.any{it.recordingId==seed.musicBrainzId})
         val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
         val window=checkNotNull(queue.next())
         assertEquals(listOf(2024,2021,2024,2021,2024,2021),
