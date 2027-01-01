@@ -27,3 +27,9 @@ Os artefatos de CI têm retenção limitada. Para reproduzir depois da expiraç�
 [CI #53193412602](https://github.com/jssantogit/Aria/actions/runs/53193412602) · [Arquivos de revisão](https://github.com/jssantogit/Aria/actions/runs/53193412602/artifacts/18423825113)
 
 ![Referências à esquerda, novas variantes à direita](comparacao.jpg)
+
+## Aprovação e diversidade
+
+João aprovou as fórmulas. Os pares mostram a fidelidade de reprodução. Na expansão, evitar repetir o mesmo desenho em capas vizinhas. Uma nova cor, data ou legenda conserva a identidade da composição. Variar a ilustração, o enquadramento, a hierarquia tipográfica e os objetos conforme o contexto musical. Manter a linguagem comum das estações.
+
+O ensaio aria_artwork_diversity.py testa uma janela de dois vizinhos por lado em ordem simulada. Preserva mestres exatos e sinaliza lacunas quando falta uma alternativa compatível. O teste usa identificadores de composição declarados e não mede similaridade visual entre desenhos diferentes. A ordem real do Android ainda precisa ser validada.

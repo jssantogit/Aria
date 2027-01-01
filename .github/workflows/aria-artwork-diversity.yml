@@ -1,0 +1,22 @@
+name: Aria artwork diversity replay
+on:
+  push:
+    branches: [feat/aria-authorial-artwork-pack-20270101]
+    paths: ['scripts/aria_artwork_diversity.py', '.github/workflows/aria-artwork-diversity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/aria_artwork_diversity.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artwork-diversity-report
+          path: diversity-report.json
