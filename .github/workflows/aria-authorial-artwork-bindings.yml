@@ -1,0 +1,33 @@
+name: Aria authorial artwork semantic binding candidate
+on:
+  push:
+    branches: [feat/aria-authorial-artwork-pack-20270101]
+    paths:
+      - 'scripts/aria_authorial_artwork_bindings.py'
+      - 'scripts/test_aria_authorial_artwork_bindings.py'
+      - '.github/workflows/aria-authorial-artwork-bindings.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==11.3.0
+      - run: python scripts/test_aria_authorial_artwork_bindings.py
+      - name: Bind complete verified authorial bank to visual recipes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/aria_authorial_artwork_bindings.py --output authorial-artwork-bindings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-authorial-artwork-bindings
+          path: authorial-artwork-bindings/
+          retention-days: 90
+          if-no-files-found: error
