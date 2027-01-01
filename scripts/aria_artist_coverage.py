@@ -98,8 +98,9 @@ def audit(db, generation, sample, ranks):
     from aria_artist_signals import observe, overlay
     pools = [pool for _,pool in evidence_stream(db,generation,trial)]
     require(len(pools)==24, "cohort changed")
-    prior, live = observe(Path(os.environ["RUNNER_TEMP"]), pools, sample)
+    prior, baseline_live, live = observe(Path(os.environ["RUNNER_TEMP"]), pools, sample, db)
     effects = collections.defaultdict(collections.Counter)
+    calibration = collections.Counter()
     for pool in pools:
         artist=pool[0]["artist"]
         scope=f"entity/musicbrainz_artist/{artist}/artist_recordings"
@@ -118,9 +119,16 @@ def audit(db, generation, sample, ranks):
             ids = essentials(compile_artist(artist, scope, variant))
             effects[label]["eligible"] += bool(ids)
             effects[label]["changed"] += ids != old
+        direct = essentials(compile_artist(artist, scope, overlay(before,prior,baseline_live)))
         pool = overlay(before, prior, live)
         result = list(compile_artist(artist, scope, pool, diagnostics=detail))
         new = essentials(result)
+        calibration["baseline_eligible"] += bool(direct)
+        calibration["calibrated_eligible"] += bool(new)
+        calibration["gained"] += bool(new) and not direct
+        calibration["lost"] += bool(direct) and not new
+        if not new:
+            print("REMAINING_ARTIST",artist,pool[0]["credit"],detail["outcome"],detail["stages"],detail["sources"])
         impact["gained"] += bool(new) and not old
         impact["lost"] += bool(old) and not new
         impact["changed"] += old != new
@@ -147,6 +155,7 @@ def audit(db, generation, sample, ranks):
         sources.update(detail["sources"])
     require(outcomes["eligible"]==checked["artist_essentials"] and
             sum(outcomes.values())==totals["artists"], "essentials accounting mismatch")
+    print("CALIBRATION_LIFT",json.dumps(dict(calibration),sort_keys=True))
     print("ARTIST_LIFT", json.dumps(dict(combined=impact, isolated=effects), sort_keys=True))
     print("ESSENTIALS_AUDIT",json.dumps(dict(chart_rows_in_snapshot=chart_rows,recovered_by_album_count=recovered,first_below_six=outcomes,rows=stages,
                                               single_credit_observations=sources),sort_keys=True))

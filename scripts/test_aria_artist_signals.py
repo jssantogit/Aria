@@ -1,5 +1,6 @@
 import unittest
-from aria_artist_signals import match, overlay, rank, linked
+from aria_artist_signals import match, overlay, rank, linked, ams_isrc_recovery
+from uuid import UUID
 import sqlite3
 
 
@@ -33,3 +34,26 @@ class ArtistSignals(unittest.TestCase):
         db.execute("CREATE TABLE candidate_links(kind,mbid,provider,native_id)")
         db.executemany("INSERT INTO candidate_links VALUES('artist',?,'ams','x')",[("a",),("b",)])
         self.assertEqual(linked(db,"artist",["a","b"],["ams"]),{"ams":{}})
+
+    def test_global_isrc_recovery(self):
+        db=sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("ATTACH DATABASE ':memory:' AS base")
+        db.execute("CREATE TABLE base.disc_isrc(recording,isrc)")
+        db.execute("CREATE TABLE base.disc_recording(id,mbid,is_video)")
+        db.execute("CREATE TABLE candidate_links(kind,mbid,provider,native_id)")
+        rid=str(UUID(int=1))
+        db.execute("INSERT INTO base.disc_recording VALUES(1,?,0)",(UUID(rid).bytes,))
+        db.execute("INSERT INTO base.disc_isrc VALUES(1,'USABC2600001')")
+        ref={rid:dict(title="Song",credit="Artist",duration=180000,artist="a")}
+        row=dict(provider="ams",id="native",artist="x",title="Song",credit="Artist",duration=180000,isrc="USABC2600001")
+        def recover(r):
+            return ams_isrc_recovery(db,db,ref,{"ams":{"x":"a"}},{},[r])
+        self.assertEqual(recover(row),{"native":rid})
+        for bad in (dict(row,duration=183000),dict(row,credit="Other"),dict(row,title="Song (Live)"),dict(row,artist="wrong")):
+            self.assertEqual(recover(bad),{})
+        db.execute("INSERT INTO candidate_links VALUES('recording','other','ams','native')")
+        self.assertEqual(recover(row),{})
+        db.execute("DELETE FROM candidate_links")
+        db.execute("INSERT INTO base.disc_isrc VALUES(2,'USABC2600001')")
+        self.assertEqual(recover(row),{})

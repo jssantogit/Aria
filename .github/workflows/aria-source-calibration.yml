@@ -1,0 +1,54 @@
+name: Aria — source calibration (private research)
+on:
+  push:
+    branches: [research/aria-source-calibration-20270101]
+    paths:
+      - 'scripts/aria_artist_signals.py'
+      - 'scripts/aria_artist_coverage.py'
+      - 'scripts/test_aria_artist_signals.py'
+      - 'scripts/AriaPopularityCoverageLiveTest.kt'
+      - '.github/workflows/aria-source-calibration.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aria-source-calibration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  artist-coverage:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare artist metadata probes
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          python3 -m unittest discover -s scripts -p test_aria_artist_signals.py
+          cp scripts/AriaPopularityCoverageLiveTest.kt app/src/test/java/com/music/aria/
+      - name: Check artist recipes against verified Index data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18369460733/zip" > "$RUNNER_TEMP/sample.zip"
+          echo "9872d2e77361d34ecf8ec9637bdb4ef9336f5ba486a1a8f38e094a6d3fa1e445  $RUNNER_TEMP/sample.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/sample.zip" combined.json > "$RUNNER_TEMP/combined.json"
+          python3 -u scripts/aria_artist_coverage.py
