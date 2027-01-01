@@ -81,4 +81,30 @@ class AriaHomeHistoryTest{
         assertTrue(buildReplayMixes(old.map{it.copy(song=it.song.copy(isAudioPreview=true))},day,200).isEmpty())
         assertTrue(buildReplayMixes(old.map{it.copy(history=it.history!!.copy(lastEvent=250))},day,200).isEmpty())
     }
+
+    @Test fun calendarWithoutConsentIgnoresRatingsAndHistoryAndExpires(){
+        val day=LocalDate.of(2026,12,25)
+        val tracks=(1..12).map{mixTrack(it,true).copy(moods=setOf("Natal"),
+            growth=ReplayGrowth("$it",1,3))}
+        val calendar=buildReplayMixes(tracks,day,200,personalized=false)
+        assertEquals(setOf("Natal · na biblioteca","Lançamentos locais · 7 dias","Lançamentos de Jazz · 7 dias"),
+            calendar.map{it.title}.toSet())
+        assertTrue(calendar.flatMap{it.tracks}.all{it.rating==null && it.history==null && it.growth==null})
+        assertFalse(buildReplayMixes(tracks,day.plusDays(1),200,false).any{it.title.startsWith("Natal")})
+        assertFalse(buildReplayMixes(tracks.map{it.copy(moods=setOf("Festa"))},day,200,false)
+            .any{it.title.startsWith("Natal")})
+        assertTrue(buildReplayMixes(tracks.map{it.copy(original=day.plusDays(1),moods=emptySet())},
+            day,200,false).isEmpty())
+    }
+
+    @Test fun growthRequiresBothPeriodsAndRanksByIncrease(){
+        val day=LocalDate.of(2027,1,2)
+        val tracks=(1..6).map{mixTrack(it,true).copy(growth=ReplayGrowth("$it",2,it+2L))}
+        fun trend(items:List<MixTrack>)=buildReplayMixes(items,day,200).singleOrNull{it.title.startsWith("Em alta")}
+        assertEquals(tracks.reversed(),trend(tracks)?.tracks)
+        for(bad in listOf(ReplayGrowth("1",0,8),ReplayGrowth("1",4,4),ReplayGrowth("1",5,2),
+            ReplayGrowth("other",1,4),null)){
+            assertNull(trend(tracks.drop(1)+tracks.first().copy(growth=bad)))
+        }
+    }
 }

@@ -21,7 +21,21 @@ internal data class MixHistory(
     val older:Long, val lastCompletedAtMs:Long, val lastEvent:Long
 )
 
+internal data class ReplayGrowth(val recordingId:String, val earlier:Long, val recent:Long)
+
 @Dao internal interface MixHistoryDao {
+    // Two adjacent seven-day windows of listening, relative to local midnight.
+    @Query("""
+        SELECT recordingId,
+            SUM(CASE WHEN occurredAtEpochMs < :middle THEN 1 ELSE 0 END) AS earlier,
+            SUM(CASE WHEN occurredAtEpochMs >= :middle THEN 1 ELSE 0 END) AS recent
+        FROM listening_event
+        WHERE occurredAtEpochMs >= :start AND occurredAtEpochMs < :end
+          AND type='PLAYBACK_COMPLETED' AND listenedDurationMs>0
+        GROUP BY recordingId
+    """)
+    suspend fun growth(start:Long, middle:Long, end:Long):List<ReplayGrowth>
+
     @Query("""
         SELECT recordingId,
         SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs >= :month THEN 1 ELSE 0 END) AS `month`,
@@ -51,7 +65,7 @@ internal data class MixDate(val recordingId:String,val firstDate:String?)
 internal data class MixTrack(
     val id:String, val song:Song, val history:MixHistory?=null, val rating:Double?=null,
     val artist:String?=null, val genres:Set<String> = emptySet(), val moods:Set<String> = emptySet(),
-    val original:LocalDate?=null
+    val original:LocalDate?=null, val growth:ReplayGrowth?=null
 )
 internal data class ReplayMix(val title:String,val tracks:List<MixTrack>,val station:Boolean=false)
 
@@ -60,9 +74,19 @@ internal fun knownOriginalDate(values:List<String?>):LocalDate? {
     return values.map{value->runCatching{LocalDate.parse(value)}.getOrNull()?:return null}.minOrNull()
 }
 
+private fun seasonalTheme(day:LocalDate):Pair<String,Set<String>>? = when {
+    day.monthValue==12 && day.dayOfMonth<=25 ->
+        "Natal" to setOf("natal","christmas","christmas music","música natalina")
+    day.monthValue==10 && day.dayOfMonth==31 ->
+        "Halloween" to setOf("halloween","dia das bruxas")
+    day.monthValue==12 && day.dayOfMonth==31 || day.dayOfYear==1 ->
+        "Ano Novo" to setOf("ano novo","réveillon","new year","new year's eve")
+    else -> null
+}
+
 // These selections are built only on explicit request inside Replay. No remote queries.
-internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:Long):List<ReplayMix>{
-    val pool=input.filter{it.id.isNotBlank() && !it.song.isVideo && !it.song.isVideoOrigin &&
+internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:Long, personalized:Boolean=true):List<ReplayMix>{
+    val pool=(if(personalized) input else input.map{it.copy(history=null,rating=null,growth=null)}).filter{it.id.isNotBlank() && !it.song.isVideo && !it.song.isVideoOrigin &&
         !it.song.isAudioPreview && !it.song.localUri.isNullOrBlank() && it.rating?.let{v->v in 1.0..2.0}!=true}
         .distinctBy{it.id}.distinctBy{it.song.localUri}
     fun MixTrack.favorite()=rating?.let{it in 4.0..5.0}==true
@@ -96,6 +120,20 @@ internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:
     val recent=pool.filter{it.original?.let{d->d in today.minusDays(6)..today}==true}
         .sortedByDescending{it.original}
     emit("Lançamentos locais · 7 dias",recent,true)
+    recent.flatMap{track -> track.genres.map{genre -> genre to track}}
+        .groupBy({it.first},{it.second}).toSortedMap().forEach{(genre,tracks)->
+            if(genre.isNotBlank()) emit("Lançamentos de $genre · 7 dias",tracks,true)
+        }
+    seasonalTheme(today)?.let{(name,tags)->
+        val themed=pool.filter{track->(track.genres+track.moods).any{it.trim().lowercase() in tags}}
+        emit("$name · na biblioteca",themed.sortedBy{it.id},true)
+    }
+    if(!personalized)return result
+    val rising=pool.filter{track->track.growth?.let{
+        it.recordingId==track.id && it.earlier>0 && it.recent>it.earlier
+    }==true}.sortedWith(compareByDescending<MixTrack>{checkNotNull(it.growth).let{g->g.recent-g.earlier}}
+        .thenByDescending{it.growth?.recent}.thenBy{it.id})
+    emit("Em alta nas suas escutas · 7 dias completos vs. 7 anteriores",rising)
     emit("Novidades de artistas favoritos · 7 dias",recent.filter{it.artist in favoriteArtists},true)
     val week=today.toEpochDay()/7
     fun rotate(rows:List<MixTrack>)=rows.sortedWith(compareBy<MixTrack>{
@@ -152,7 +190,7 @@ private fun tags(raw:String?):Set<String>{
     }.toSet()}.getOrDefault(emptySet())
 }
 
-internal suspend fun readReplayMixes(context:Context):List<ReplayMix> = withContext(Dispatchers.IO){
+internal suspend fun readReplayMixes(context:Context, personalized:Boolean):List<ReplayMix> = withContext(Dispatchers.IO){
     if(!LocalMediaRepository.hasStoragePermission(context))return@withContext emptyList()
     val now=System.currentTimeMillis()
     val zone=ZoneId.systemDefault()
@@ -160,9 +198,11 @@ internal suspend fun readReplayMixes(context:Context):List<ReplayMix> = withCont
     fun start(date:LocalDate)=date.atStartOfDay(zone).toInstant().toEpochMilli()
     val month=start(day.minusDays(29))
     val january=day.withDayOfYear(1)
-    val listening=ListeningEventDatabase.get(context)
-    val history=listening.mixHistoryDao().read(0L,start(january.minusYears(1)),start(january),
-        month,start(day.minusDays(6)),now).associateBy{it.recordingId}
+    val listening=if(personalized) ListeningEventDatabase.get(context) else null
+    val history=listening?.mixHistoryDao()?.read(0L,start(january.minusYears(1)),start(january),
+        month,start(day.minusDays(6)),now).orEmpty().associateBy{it.recordingId}
+    val growth=listening?.mixHistoryDao()?.growth(start(day.minusDays(14)),start(day.minusDays(7)),
+        start(day)).orEmpty().associateBy{it.recordingId}
     val catalog=CanonicalCatalogDatabase.get(context)
     val provider=CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
     val dao=catalog.catalogDao()
@@ -171,7 +211,7 @@ internal suspend fun readReplayMixes(context:Context):List<ReplayMix> = withCont
     val pool=mutableListOf<MixTrack>()
     for(chunk in local.chunked(400)){
         val keys=chunk.map{it.recordingId}
-        val ratings=listening.recordingRatingDao().currentRatingsForIds(keys).associate{it.recordingId to it.ratingValue}
+        val ratings=listening?.recordingRatingDao()?.currentRatingsForIds(keys).orEmpty().associate{it.recordingId to it.ratingValue}
         val credits=artists.artistIdsByRecording(keys)
         val dates=catalog.mixDateDao().originalDates(keys).groupBy({it.recordingId},{it.firstDate})
         val labels=dao.providerScopedTagRows(provider,keys).associateBy{it.mediaAssetId}
@@ -179,8 +219,8 @@ internal suspend fun readReplayMixes(context:Context):List<ReplayMix> = withCont
             val id=row.recordingId
             val label=labels[row.mediaAssetId]
             pool+=MixTrack(id,row.toLegacySong(),history[id],ratings[id],credits[id]?.singleOrNull(),
-                tags(label?.genresJson),tags(label?.moodsJson),knownOriginalDate(dates[id].orEmpty()))
+                tags(label?.genresJson),tags(label?.moodsJson),knownOriginalDate(dates[id].orEmpty()),growth[id])
         }
     }
-    if(LocalMediaRepository.hasStoragePermission(context))buildReplayMixes(pool,day,month) else emptyList()
+    if(LocalMediaRepository.hasStoragePermission(context))buildReplayMixes(pool,day,month,personalized) else emptyList()
 }

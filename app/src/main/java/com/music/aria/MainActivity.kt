@@ -5955,6 +5955,14 @@ private fun AriaApp(
                             // knows they like, so it starts a station off itself
                             // rather than queueing the chart it was on — the
                             // same reading [playRadio] makes of a search hit.
+                            onBrowseEditorial = {
+                                showReplay = false
+                                settingsSubScreen = null
+                                showSettings = false
+                                genreNavigation.clear()
+                                catalogExpandedShelf = null
+                                selectedTab = TAB_EXPLORE
+                            },
                             onPlayMix = { title, songs ->
                                 if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
                                     playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)
@@ -6786,6 +6794,14 @@ private fun AriaApp(
                                     holder = account?.name.orEmpty(),
                                     onPeriodChange = setReplayPeriod,
                                     onOpenStory = { replayStory = it },
+                                    onBrowseEditorial = {
+                                        showReplay = false
+                                        settingsSubScreen = null
+                                        showSettings = false
+                                        genreNavigation.clear()
+                                        catalogExpandedShelf = null
+                                        selectedTab = TAB_EXPLORE
+                                    },
                                     onPlayMix = { title, songs ->
                                         if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
                                             playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)

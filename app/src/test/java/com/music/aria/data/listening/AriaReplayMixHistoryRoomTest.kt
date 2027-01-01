@@ -37,6 +37,9 @@ class AriaReplayMixHistoryRoomTest {
             event(50, ms = 0)
             event(60, "PLAYBACK_SKIPPED_EARLY")
             event(70)
+            assertEquals(listOf(ReplayGrowth("track", 2, 2)), db.mixHistoryDao().growth(10, 30, 70))
+            assertEquals(listOf(ReplayGrowth("track", 1, 1)), db.mixHistoryDao().growth(20, 30, 40))
+            assertEquals(emptyList<ReplayGrowth>(), db.mixHistoryDao().growth(50, 60, 70))
             val rows = db.mixHistoryDao().read(0, 10, 20, 30, 40, 60)
             assertEquals(listOf(MixHistory("track", 2, 1, 1, 2, 40, 60)), rows)
         } finally {

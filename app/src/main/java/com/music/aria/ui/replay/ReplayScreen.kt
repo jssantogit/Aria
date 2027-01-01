@@ -114,6 +114,7 @@ fun ReplayScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     landingPage: ReplayStoryPage = ReplayStoryPage.INTRO,
+    onBrowseEditorial: (() -> Unit)? = null,
     onPlayMix: ((String,List<Song>)->Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -254,7 +255,7 @@ fun ReplayScreen(
                 }
             }
             if(onPlayMix!=null)item("private-mixes"){
-                PrivateReplayMixes(state.period,dark,onPlayMix)
+                PrivateReplayMixes(state.period,dark,onPlayMix,onBrowseEditorial)
             }
         }
 
@@ -262,21 +263,29 @@ fun ReplayScreen(
 }
 
 @Composable
-private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,List<Song>)->Unit){
+private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,List<Song>)->Unit,browse:(()->Unit)?){
     val context=LocalContext.current.applicationContext
     val day=com.music.aria.ui.rememberAriaCalendarDay()
-    var consent by remember(period,day){mutableStateOf(false)}
+    var personalized by remember(period,day){mutableStateOf<Boolean?>(null)}
     var mixes by remember(period,day){mutableStateOf<List<ReplayMix>?>(null)}
     var request by remember(period,day){mutableStateOf<ReplayMix?>(null)}
     var requestId by remember(period,day){mutableStateOf(0)}
     var failed by remember(period,day){mutableStateOf(false)}
     val callback=androidx.compose.runtime.rememberUpdatedState(play)
-    LaunchedEffect(consent,requestId,day,period){
-        if(!consent)return@LaunchedEffect
+    fun changeMode(value:Boolean?){
+        personalized=value
+        mixes=null
+        request=null
+        failed=false
+        requestId++
+    }
+    LaunchedEffect(personalized,requestId,day,period){
+        val mode=personalized?:return@LaunchedEffect
+        val ticket=requestId
         val selected=request
         try{
-            val fresh=readReplayMixes(context)
-            if(!consent || request!==selected)return@LaunchedEffect
+            val fresh=readReplayMixes(context,mode)
+            if(personalized!=mode || ticket!=requestId || request!==selected || day!=java.time.LocalDate.now())return@LaunchedEffect
             mixes=fresh
             failed=false
             if(selected!=null && LocalMediaRepository.hasStoragePermission(context) &&
@@ -286,17 +295,27 @@ private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,Lis
                 else failed=true
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){failed=true;mixes=emptyList()}
+        catch(_:Exception){if(ticket==requestId){failed=true;mixes=emptyList()}}
     }
     Column {
-        ReplayActionRow(AriaIcons.Clock,if(consent)"Ocultar mixes e encerrar o acesso" else
-            "Usar histórico e notas locais para criar mixes nesta sessão",dark){
-            consent=!consent
-            mixes=null
-            request=null
-            failed=false
+        ReplayActionRow(AriaIcons.Clock,if(personalized==true)"Encerrar mixes personalizados" else
+            "Criar mixes com histórico e notas nesta sessão",dark){
+            changeMode(if(personalized==true)null else true)
         }
-        if(consent){
+        ReplayActionRow(AriaIcons.Clock,if(personalized==false)"Fechar calendário da biblioteca" else
+            "Calendário da biblioteca sem usar histórico ou notas",dark){
+            changeMode(if(personalized==false)null else false)
+        }
+        if(browse!=null && (personalized!=true || mixes.isNullOrEmpty())){
+            ReplayActionRow(AriaIcons.ChevronRight,"Explorar gêneros e playlists",dark){
+                changeMode(null)
+                browse()
+            }
+        }
+        if(personalized!=null){
+            if(mixes!=null)ReplayActionRow(AriaIcons.Clock,"Atualizar seleções",dark){
+                changeMode(personalized)
+            }
             val message=when{
                 failed->"A biblioteca mudou ou está indisponível. Reabra os mixes para atualizar."
                 mixes==null->"Preparando mixes locais…"
