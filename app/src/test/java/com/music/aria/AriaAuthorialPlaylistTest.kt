@@ -227,4 +227,42 @@ class AriaAuthorialPlaylistTest {
         val ranked=module.copy(popularity=module.rows.associate{it.musicBrainzId to AriaPopularity(ams=1.0)})
         assertTrue(ranked.contextPlaylists("Metal").isEmpty())
     }
+
+    @Test fun essentialsUseDirectProofFirstAndShareExclusionsAcrossRecipes(){
+        val tracks=module("tracks",(1..80).map{
+            if(it<=12)row(it) else row(it,"inferred_from_artist_genre")
+        })
+        val ranked=tracks.copy(popularity=(1..80).associate{
+            UUID(0,it.toLong()).toString() to AriaPopularity(spotify=it.toLong())
+        })
+        val related=module("related_releases",(1..100).map{row(it,"official_tagged_release_context")})
+        val lists=ariaGenreAuthorialPlaylists("Jazz",listOf(ranked,related))
+        assertEquals(3,lists.size)
+        val essentials=lists.single{it.recipe==AriaAuthorialRecipe.ESSENTIALS}
+        val ids=essentials.members.map{UUID.fromString(it.musicBrainzId).leastSignificantBits}
+        assertEquals((1L..12L).toSet(),ids.take(12).toSet())
+        assertEquals(12L,ids.first())
+        assertEquals(20,ids.size)
+        assertEquals(10,essentials.members.take(10).map{it.subtitle}.distinct().size)
+        assertTrue(essentials.members.groupingBy{it.subtitle}.eachCount().values.all{it<=3})
+        val all=lists.flatMap{it.members}.map{it.musicBrainzId}
+        assertEquals(all.size,all.distinct().size)
+        val reverse=ariaGenreAuthorialPlaylists("Jazz",listOf(ranked.copy(rows=ranked.rows.reversed())))
+        assertEquals(essentials,reverse.single{it.recipe==AriaAuthorialRecipe.ESSENTIALS})
+        var allowed=true
+        val handle=AriaAuthorialPlaylistHandle(essentials){allowed}
+        assertNotNull(handle.playback(null,false))
+        assertFalse(handle.canSeedGenreStation(essentials.members.first()))
+        allowed=false
+        assertNull(handle.playback(null,false))
+    }
+
+    @Test fun essentialsDoNotSplitSparsePoolsOrAdmitVideos(){
+        val small=module("tracks",(1..45).map{row(it)})
+        assertEquals(AriaAuthorialRecipe.PANORAMA,ariaGenreAuthorialPlaylists("Soul",listOf(small)).single().recipe)
+        val video=JsonObject(row(46)+("is_video" to JsonPrimitive(true)))
+        assertNull(ariaAuthorialEvidence("tracks",video))
+        val one=module("tracks",(1..70).map{row(it,credit="Only One")})
+        assertTrue(ariaGenreAuthorialPlaylists("Soul",listOf(one)).isEmpty())
+    }
 }

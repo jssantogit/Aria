@@ -18,6 +18,7 @@ internal enum class AriaAuthorialEvidence { DIRECT, INFERRED, CONTEXT }
 internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvidence? {
     fun text(o:JsonObject,k:String)= (o[k] as? JsonPrimitive)?.takeIf{it.isString}?.content
     fun n(k:String)= (raw[k] as? JsonPrimitive)?.intOrNull?:0
+    if(raw.containsKey("is_video") && (raw["is_video"] as? JsonPrimitive)?.booleanOrNull!=false)return null
     val identity=raw["identity"] as? JsonObject?:return null
     val id=text(identity,"id")?:return null
     if(text(identity,"namespace")!="musicbrainz_recording"||
@@ -38,7 +39,7 @@ internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvid
 
 internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence,val popularity:AriaPopularity=AriaPopularity())
 internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade"), GLOBAL_YEAR("global_year"), GLOBAL_DECADE("global_decade"), ARTIST_PANORAMA("artist_panorama"), ARTIST_COLLABORATIONS("artist_collaborations"), ARTIST_YEAR("artist_year"), ARTIST_DECADE("artist_decade"), ARTIST_DISCOVERY("artist_discovery"),
-    COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
+    ESSENTIALS("genre_essentials"), COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
     INSTRUMENTAL("instrumental"), ACOUSTIC("acoustic"), MOOD("mood"), ACTIVITY("context_activity")
 }
 internal data class AriaRecordingFacet(val recipe:AriaAuthorialRecipe,val value:String,val peerRoute:String?=null)
@@ -94,7 +95,7 @@ internal data class AriaAuthorialPlaylist(
 internal data class AriaAuthorialPlaylistHandle(val playlist:AriaAuthorialPlaylist,
     val signed:AriaSignedPlaylistPresentation?=null,val authorized:()->Boolean) {
     fun current()=authorized()&&signed?.current()!=false
-    // Only local Panorama has a pool built exclusively from the exact genre
+    // Only local Panorama can seed a station from the exact genre
     // track route. Discovery can include context-only rows and is ineligible.
     fun canSeedGenreStation(seed:CanonicalCatalogSearchRow):Boolean =
         current() && signed==null && playlist.recipe==AriaAuthorialRecipe.PANORAMA &&
@@ -246,14 +247,51 @@ private fun composeAdmittedPlaylist(recipe:AriaAuthorialRecipe,scope:String,labe
 internal fun ariaAuthorialCandidates(module:AriaPagedGenreModule):List<AriaAuthorialCandidate> =
     module.rows.mapNotNull{r->module.authorialEvidence[r.musicBrainzId]?.let{AriaAuthorialCandidate(r,it,module.popularity[r.musicBrainzId]?:AriaPopularity())}}
 
+// Pick a representative recording per credit before taking a second.
+// Direct membership always precedes inferred membership, even for a hit.
+private fun genreEssentials(scope:String,label:String,pool:List<AriaAuthorialCandidate>,
+    limit:Int):AriaAuthorialPlaylist? {
+    if(limit<6 || label.isBlank())return null
+    val scores=ariaPopularityScores(pool.associate{it.row.musicBrainzId to it.popularity})
+    val members=mutableListOf<CanonicalCatalogSearchRow>()
+    val used=mutableMapOf<String,Int>()
+    for(proof in listOf(AriaAuthorialEvidence.DIRECT,AriaAuthorialEvidence.INFERRED)){
+        val groups=pool.filter{it.evidence==proof}
+            .sortedWith(compareByDescending<AriaAuthorialCandidate>{scores[it.row.musicBrainzId]}
+                .thenBy{it.row.musicBrainzId}).groupBy{credit(it.row)}
+        for(round in 0..2)for((artist,items) in groups){
+            if(members.size>=limit)break
+            val count=used[artist]?:0
+            if(count>=3)continue
+            val candidate=items.getOrNull(round)?:continue
+            members+=candidate.row
+            used[artist]=count+1
+        }
+    }
+    if(members.size<6 || used.size<2)return null
+    val recipe=AriaAuthorialRecipe.ESSENTIALS
+    return AriaAuthorialPlaylist(ariaAuthorialPlaylistId(recipe,scope),recipe,scope,
+        hash("aria-recipe-v1|"+members.joinToString("|"){it.musicBrainzId}),"Essenciais: $label",members)
+}
+
 internal fun ariaGenreAuthorialPlaylists(label:String,modules:List<AriaPagedGenreModule>):List<AriaAuthorialPlaylist>{
     val tracks=modules.singleOrNull{it.kind=="tracks"}?:return emptyList()
     val segment=ariaGenreTrackSegment(tracks.route)?:return emptyList()
-    val panorama=composeAriaAuthorialPlaylist(AriaAuthorialRecipe.PANORAMA,tracks.route,label,ariaAuthorialCandidates(tracks))
+    val pool=ariaAuthorialCandidates(tracks).filter{it.row.kind==CanonicalSearchKind.RECORDING &&
+        it.evidence!=AriaAuthorialEvidence.CONTEXT && credit(it.row).isNotBlank()}
+        .distinctBy{it.row.musicBrainzId}
+    // Reserve the existing Panorama budget. Never split a sparse page into two thin lists.
+    val proposed=genreEssentials(tracks.route,label,pool,minOf(20,pool.size-40))
+    fun panorama(exclude:Set<String>)=composeAriaAuthorialPlaylist(
+        AriaAuthorialRecipe.PANORAMA,tracks.route,label,pool,exclude)
+    val remaining=proposed?.let{p->panorama(p.members.mapTo(hashSetOf()){it.musicBrainzId})}
+    val essentials=proposed?.takeIf{remaining!=null}
+    val overview=remaining?:panorama(emptySet())
+    val used=listOfNotNull(overview,essentials).flatMap{it.members}.mapTo(hashSetOf()){it.musicBrainzId}
     val discovery=composeAriaAuthorialPlaylist(AriaAuthorialRecipe.DISCOVERY,tracks.route,label,
         modules.filter{it.kind in setOf("related_releases","related_artists") && it.route=="genre/$segment/${it.kind}"}.flatMap(::ariaAuthorialCandidates),
-        panorama?.members.orEmpty().mapTo(hashSetOf()){it.musicBrainzId})
-    return listOfNotNull(panorama,discovery)
+        used)
+    return listOfNotNull(overview,essentials,discovery)
 }
 
 internal fun ariaGenreTrackSegment(route:String):String? =

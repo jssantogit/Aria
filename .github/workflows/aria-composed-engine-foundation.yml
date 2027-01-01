@@ -1,7 +1,7 @@
 name: Aria — combined engine foundation
 on:
   push:
-    branches: [feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
+    branches: [feat/aria-genre-essentials-20261231, feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
     paths:
       - 'app/src/**'
       - 'scripts/aria_genre_journey.py'
@@ -212,3 +212,37 @@ jobs:
           if test -f "$RUNNER_TEMP/genre-sample.json.tsv"; then
             cat "$RUNNER_TEMP/genre-sample.json.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+  genre-essentials:
+    permissions:
+      contents: read
+      actions: read
+    if: github.ref_name == 'feat/aria-genre-essentials-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Read a bounded genre sample from the verified Index
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_journey.py
+      - name: Replay signed genre and subgenre pages with disjoint local playlists
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaGenreJourneyTest.replayVerifiedRoutes
+          test -s "$ARIA_GENRE_SAMPLE.tsv"
+          cat "$ARIA_GENRE_SAMPLE.tsv"
