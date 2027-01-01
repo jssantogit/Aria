@@ -1,5 +1,12 @@
 """Read-only audit of a bounded cohort. Emit counts only, never indexes."""
 import collections
+import hashlib
+import io
+import subprocess
+from zipfile import ZipFile
+
+from aria_chart_positions import snapshot
+from aria_chart_queue import chart_index
 import json
 import os
 import tempfile
@@ -13,7 +20,42 @@ from aria_artist_collections import compile_artist, evidence_stream
 from aria_source_index import read, require
 
 
-def audit(db, generation, sample):
+# Private replay only. Keep national ranks separate from artist-relative
+# measurements and never infer YouTube Music ranks from AMS matches.
+def verified_br(raw, report, generation):
+    require(report["generation"] == generation and
+            report["chart_digest"] == hashlib.sha256(raw).hexdigest(), "chart lineage")
+    charts = json.loads(raw)
+    ranks = snapshot(charts)["br"]["songs"]
+    pending = chart_index(charts)
+    grouped = collections.defaultdict(list)
+    for row in report["rows"]:
+        key = row["market"], row["ams"]
+        require(key in pending, "unknown or repeated chart key")
+        pending.pop(key)
+        if key[0] != "br" or row["status"] != "verified_isrc":
+            continue
+        rid = row["recording"]
+        require(row["isrc_owners"] == 1 and str(UUID(rid)) == rid and UUID(rid).int,
+                "invalid recording evidence")
+        grouped[rid].append(ranks[key[1]]["rank"])
+    require(not pending, "incomplete reverse audit")
+    # Exclude multiple chart entries for the same recording.
+    return {rid: positions[0] for rid, positions in grouped.items() if len(positions) == 1}
+
+
+def replay(generation):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    archive = subprocess.check_output(
+        ["gh", "api", f"repos/{repo}/actions/artifacts/18373391514/zip"])
+    require(hashlib.sha256(archive).hexdigest() ==
+            "409bc567e29fc6a61a0e67ae0c4562b9177711cfa9d9d4e6c99973b714acb96b",
+            "wrong chart archive")
+    with ZipFile(io.BytesIO(archive)) as z:
+        return verified_br(z.read("charts.json"), json.loads(z.read("reverse-report.json")), generation)
+
+
+def audit(db, generation, sample, ranks):
     require(sample["generation"] == generation, "wrong sample generation")
     db.execute("PRAGMA query_only=OFF")
     db.execute("CREATE TEMP TABLE measured(mbid BLOB PRIMARY KEY)")
@@ -36,20 +78,43 @@ def audit(db, generation, sample):
         INSERT INTO cs SELECT credit,count(DISTINCT artist) FROM base.disc_credit_artist
             WHERE credit IN (SELECT credit FROM ca) GROUP BY credit;
     """)
+    # Freeze the cohort before adding any chart-only recordings.
+    original = {r["recording_mbid"]: r for r in sample["rows"]}
+    require(len(original) == len(sample["rows"]), "duplicate sample recording")
+    merged = dict(original)
+    for rid, pos in ranks.items():
+        row = original.get(rid, dict(recording_mbid=rid))
+        require(row.get("ams") is None, "baseline already has AMS data")
+        merged[rid] = dict(row, ams=dict(position=pos, size=100, market="BR", chart="ams_top_songs_br"))
+    trial = dict(sample, rows=list(merged.values()))
+    impact = collections.Counter(verified_unique=len(ranks), in_sample=len(ranks.keys() & original.keys()),
+                                 gained=0, lost=0, changed=0, in_pool=0, selected=0)
     totals=collections.Counter()
     checked=collections.Counter()
     recovered=collections.Counter()
     outcomes=collections.Counter()
     stages=collections.Counter()
     sources=collections.Counter()
-    for _,pool in evidence_stream(db,generation,sample):
+    for _,pool in evidence_stream(db,generation,trial):
         artist=pool[0]["artist"]
         scope=f"entity/musicbrainz_artist/{artist}/artist_recordings"
         totals["artists"]+=1
         totals["rows"]+=len(pool)
         seen=set()
         detail={}
-        for kind,pid,rows in compile_artist(artist,scope,pool,diagnostics=detail):
+        before = [dict(r, ams=None) if r["rid"] in ranks else r for r in pool]
+        def essentials(items):
+            return [r["identity"]["id"] for kind, _, rows in items
+                    if kind == "artist_essentials" for r in rows]
+        old = essentials(compile_artist(artist, scope, before))
+        result = list(compile_artist(artist, scope, pool, diagnostics=detail))
+        new = essentials(result)
+        impact["gained"] += bool(new) and not old
+        impact["lost"] += bool(old) and not new
+        impact["changed"] += old != new
+        impact["in_pool"] += sum(r["rid"] in ranks for r in pool)
+        impact["selected"] += sum(rid in ranks for rid in new)
+        for kind,pid,rows in result:
             ids={r["identity"]["id"] for r in rows}
             require(6<=len(rows)<=40 and len(ids)==len(rows),"invalid membership")
             require(all(r["artist_id"]==artist and r["recipe_id"]==pid and
@@ -70,6 +135,7 @@ def audit(db, generation, sample):
         sources.update(detail["sources"])
     require(outcomes["eligible"]==checked["artist_essentials"] and
             sum(outcomes.values())==totals["artists"], "essentials accounting mismatch")
+    print("AMS_BR_REPLAY", json.dumps(impact, sort_keys=True))
     print("ESSENTIALS_AUDIT",json.dumps(dict(chart_rows_in_snapshot=chart_rows,recovered_by_album_count=recovered,first_below_six=outcomes,rows=stages,
                                               single_credit_observations=sources),sort_keys=True))
     print("ARTIST_AUDIT",json.dumps(dict(totals=totals,recipes=checked,published=False),sort_keys=True))
@@ -85,12 +151,13 @@ if __name__=="__main__":
         db,manifest,_=selected(stage,"artist_coverage",read(ref/"aria_index_full_package_pins.json"),
                                read(ref/"aria_index_restore_proof_pins.json"))
         try:
+            ranks = replay(manifest["generation"])
             fmt=read(ref/"aria_index_editorial_format_pins.json")
             editions=manifest["components"]["editions"]
             require(fmt["snapshot"]==editions["edition_snapshot"] and fmt["core_sha256"]==editions["core_sha256"],"format lineage")
             db.execute("PRAGMA temp_store=FILE")
             attach_formats(db,stage,fmt)
             prepare_years(db,keep_formats=True)
-            audit(db,manifest["generation"],read(root/"combined.json"))
+            audit(db,manifest["generation"],read(root/"combined.json"),ranks)
         finally:
             db.close()
