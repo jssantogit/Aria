@@ -56,6 +56,34 @@ class NativeCatalogRedesignPreviewTest {
     private val palette=listOf(0xFF234C61,0xFFB66F46,0xFF503E73,0xFF285D53,0xFFAC3257,0xFF385D85)
     private val names=listOf("Mar aberto","Depois da luz","Céu de inverno","Passagem","Horizonte","Entre as folhas")
 
+    // Same native NIO/ImageDecoder preflight as AriaArtworkDrawTest: Coil
+    // must not be the first background thread to initialise Android JNI.
+    private fun primeNativeArtworkDecoder() {
+        val sample=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+        val bytes=java.nio.ByteBuffer.allocateDirect(sample.byteCount)
+        sample.copyPixelsToBuffer(bytes)
+        bytes.rewind()
+        sample.copyPixelsFromBuffer(bytes)
+        val ints=java.nio.ByteBuffer.allocateDirect(sample.byteCount)
+            .order(java.nio.ByteOrder.nativeOrder()).asIntBuffer()
+        sample.copyPixelsToBuffer(ints)
+        ints.rewind()
+        sample.copyPixelsFromBuffer(ints)
+        val encoded=java.io.ByteArrayOutputStream().also {
+            check(sample.compress(Bitmap.CompressFormat.PNG,100,it))
+        }.toByteArray()
+        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(encoded,0,encoded.size))
+        val direct=java.nio.ByteBuffer.allocateDirect(encoded.size)
+        direct.put(encoded)
+        direct.flip()
+        val decoded=android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(direct)
+        ) { decoder,_,_-> decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE }
+        check(decoded.width==8 && decoded.height==8)
+        decoded.recycle()
+        sample.recycle()
+    }
+
     private fun artwork(i:Int):String {
         val file=File(RuntimeEnvironment.getApplication().cacheDir,"m3-catalog-fixture-$i.png")
         val bitmap=Bitmap.createBitmap(480,480,Bitmap.Config.ARGB_8888)
@@ -98,6 +126,7 @@ class NativeCatalogRedesignPreviewTest {
     fun lightCatalog() = screens(false)
 
     private fun screens(dark:Boolean) {
+        primeNativeArtworkDecoder()
         val prior=AppUi.hostOrNull
         AppUi.install(object:AppUiHost {
             override val swipeToPlayNext=MutableStateFlow(false)
