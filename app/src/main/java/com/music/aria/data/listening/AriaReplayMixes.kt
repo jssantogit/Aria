@@ -85,7 +85,7 @@ private fun seasonalTheme(day:LocalDate):Pair<String,Set<String>>? = when {
 }
 
 // These selections are built only on explicit request inside Replay. No remote queries.
-internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:Long, personalized:Boolean=true):List<ReplayMix>{
+internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:Long, personalized:Boolean=false):List<ReplayMix>{
     val pool=(if(personalized) input else input.map{it.copy(history=null,rating=null,growth=null)}).filter{it.id.isNotBlank() && !it.song.isVideo && !it.song.isVideoOrigin &&
         !it.song.isAudioPreview && !it.song.localUri.isNullOrBlank() && it.rating?.let{v->v in 1.0..2.0}!=true}
         .distinctBy{it.id}.distinctBy{it.song.localUri}
@@ -191,6 +191,8 @@ private fun tags(raw:String?):Set<String>{
 }
 
 internal suspend fun readReplayMixes(context:Context, personalized:Boolean):List<ReplayMix> = withContext(Dispatchers.IO){
+    val authorized=com.music.aria.data.catalog.CatalogPersonalization.allows(personalized)
+    if(personalized && !authorized)return@withContext emptyList()
     if(!LocalMediaRepository.hasStoragePermission(context))return@withContext emptyList()
     val now=System.currentTimeMillis()
     val zone=ZoneId.systemDefault()
@@ -198,7 +200,7 @@ internal suspend fun readReplayMixes(context:Context, personalized:Boolean):List
     fun start(date:LocalDate)=date.atStartOfDay(zone).toInstant().toEpochMilli()
     val month=start(day.minusDays(29))
     val january=day.withDayOfYear(1)
-    val listening=if(personalized) ListeningEventDatabase.get(context) else null
+    val listening=if(authorized) ListeningEventDatabase.get(context) else null
     val history=listening?.mixHistoryDao()?.read(0L,start(january.minusYears(1)),start(january),
         month,start(day.minusDays(6)),now).orEmpty().associateBy{it.recordingId}
     val growth=listening?.mixHistoryDao()?.growth(start(day.minusDays(14)),start(day.minusDays(7)),
@@ -222,5 +224,5 @@ internal suspend fun readReplayMixes(context:Context, personalized:Boolean):List
                 tags(label?.genresJson),tags(label?.moodsJson),knownOriginalDate(dates[id].orEmpty()),growth[id])
         }
     }
-    if(LocalMediaRepository.hasStoragePermission(context))buildReplayMixes(pool,day,month,personalized) else emptyList()
+    if(LocalMediaRepository.hasStoragePermission(context))buildReplayMixes(pool,day,month,authorized) else emptyList()
 }

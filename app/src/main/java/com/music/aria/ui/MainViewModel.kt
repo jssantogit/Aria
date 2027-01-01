@@ -3388,6 +3388,7 @@ data class MusicBrainzGenreDiscoverySession(
      * independently verified recordings become metadata-only Explore cards.
      */
     fun loadCanonicalPersonalRecommendations() {
+        if (!com.music.aria.data.catalog.CatalogPersonalization.enabled) return
         val token = AppSettings.listenBrainzToken.value.takeIf {
             AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value &&
                 it.isNotBlank()

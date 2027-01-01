@@ -1571,7 +1571,8 @@ private fun AriaApp(
     // their MBIDs and per-user scores never contaminate public popularity.
     // Tick on expiration so the section disappears even if Explore stays open.
     val personalRecommendationNowMs = rememberCatalogPersonalFreshness(
-        active = selectedTab == TAB_HOME && listenBrainzAccountEnabled &&
+        active = com.music.aria.data.catalog.CatalogPersonalization.enabled &&
+            selectedTab == TAB_HOME && listenBrainzAccountEnabled &&
             listenBrainzAccountToken.isNotBlank(),
         selectedTab = selectedTab,
         snapshot = canonicalPersonalRecommendations,
@@ -1583,7 +1584,7 @@ private fun AriaApp(
         canonicalPersonalRecommendations, canonicalPersonalHeading,
         personalRecommendationNowMs, listenBrainzAccountEnabled, listenBrainzAccountToken,
     ) {
-        if (com.music.aria.ui.homePersonalAccessAllowed(
+        if (com.music.aria.data.catalog.CatalogPersonalization.enabled && com.music.aria.ui.homePersonalAccessAllowed(
                 listenBrainzAccountEnabled, listenBrainzAccountToken,
                 canonicalPersonalRecommendationIsFresh(
                     canonicalPersonalRecommendations, personalRecommendationNowMs,
@@ -3402,6 +3403,7 @@ private fun AriaApp(
             allowHome = true,
         )
         // Reject stale taps before even resolving private rows from the cache.
+        if (isPersonalRecommendation && !com.music.aria.data.catalog.CatalogPersonalization.enabled) return@click
         if (isPersonalRecommendation && !com.music.aria.ui.homePersonalTapAllowed(
                 listenBrainzAccountEnabled, listenBrainzAccountToken,
                 canonicalPersonalRecommendationIsFresh(

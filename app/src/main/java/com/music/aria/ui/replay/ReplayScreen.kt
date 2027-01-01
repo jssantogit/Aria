@@ -281,6 +281,7 @@ private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,Lis
     }
     LaunchedEffect(personalized,requestId,day,period){
         val mode=personalized?:return@LaunchedEffect
+        if(mode && !com.music.aria.data.catalog.CatalogPersonalization.enabled)return@LaunchedEffect
         val ticket=requestId
         val selected=request
         try{
@@ -298,7 +299,8 @@ private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,Lis
         catch(_:Exception){if(ticket==requestId){failed=true;mixes=emptyList()}}
     }
     Column {
-        ReplayActionRow(AriaIcons.Clock,if(personalized==true)"Encerrar mixes personalizados" else
+        if(com.music.aria.data.catalog.CatalogPersonalization.enabled)
+            ReplayActionRow(AriaIcons.Clock,if(personalized==true)"Encerrar mixes personalizados" else
             "Criar mixes com histórico e notas nesta sessão",dark){
             changeMode(if(personalized==true)null else true)
         }
