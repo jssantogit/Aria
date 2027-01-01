@@ -10,8 +10,68 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
+import com.music.aria.data.catalog.metadata.AriaRecordingStation
+import com.music.aria.data.catalog.metadata.RecordingDataset
+import com.music.aria.data.catalog.metadata.recordingConsensus
+import kotlinx.coroutines.test.runTest
 
 class AriaAuthorialPlaylistTest {
+    private fun mb(n:Int)=UUID(1,n.toLong()).toString()
+    private fun edge(seed:Int,id:Int,score:Int,artist:Int=id)=buildJsonObject{
+        put("reference_mbid",mb(seed));put("recording_mbid",mb(id))
+        put("recording_name","Same title");put("artist_credit_name","Credit $artist")
+        put("score",score)
+    }
+
+    @Test fun directRecordingVotesRequireExactSeedAndDistinctDatasets(){
+        val one=JsonArray(listOf(edge(1,1,500),edge(2,8,400),edge(1,3,20),edge(1,3,19),
+            edge(1,4,1),edge(1,5,0),edge(1,6,-1),buildJsonObject{put("recording_name","Same title")}))
+        val two=JsonArray(listOf(edge(1,7,90),edge(1,4,10)))
+        val rows=recordingConsensus(mb(1),mapOf(RecordingDataset.LISTENS to one.toString(),
+            RecordingDataset.MLHD to two.toString()))
+        assertEquals(listOf(mb(4),mb(3),mb(7)),rows.map{it.recordingId})
+        assertTrue(recordingConsensus(mb(1),mapOf(RecordingDataset.LISTENS to "broken")).isEmpty())
+    }
+
+    @Test fun recordingStationKeepsOneHealthyDatasetAndRevokesIssuedRows()=runTest{
+        var enabled=true
+        val body=JsonArray((1..46).map{edge(1,it,100-it,it%5)}).toString()
+        val queue=AriaRecordingStation.open(mb(1),"Credit 2",{enabled}){source,id,current->
+            assertEquals(mb(1),id)
+            assertTrue(current())
+            if(source==RecordingDataset.LISTENS)error("offline")
+            body
+        }!!
+        val first=queue.next()!!
+        assertEquals(20,first.candidates.size)
+        assertEquals(mb(3),first.candidates.first().recordingId)
+        assertTrue(first.hasMore)
+        assertTrue(queue.contains(first.candidates.first()))
+        val second=queue.next()!!
+        assertFalse(queue.contains(first.candidates.first()))
+        val last=queue.next()!!
+        val all=first.candidates+second.candidates+last.candidates
+        assertEquals(45,all.size)
+        assertEquals(45,all.distinctBy{it.recordingId}.size)
+        assertFalse(all.any{it.recordingId==mb(1)})
+        assertFalse(last.hasMore)
+        assertNull(queue.next())
+        enabled=false
+        assertFalse(queue.contains(last.candidates.first()))
+        enabled=true
+        assertFalse(queue.current())
+    }
+
+    @Test fun revokedAndInvalidRecordingRequestsNeverStart()=runTest{
+        var reads=0
+        var enabled=true
+        val body=JsonArray(listOf(edge(1,2,1))).toString()
+        assertNull(AriaRecordingStation.open("wrong","",{true}){_,_,_->reads++;body})
+        assertEquals(0,reads)
+        assertNull(AriaRecordingStation.open(mb(1),"",{enabled}){_,_,_->enabled=false;body})
+        assertNull(AriaRecordingStation.open(mb(1),"",{true}){_,_,_->"[]"})
+    }
+
     private fun row(n:Int,evidence:String="direct_recording_membership",credit:String="Artist ${n%10}",votes:Int=2)=buildJsonObject{
         putJsonObject("identity"){put("namespace","musicbrainz_recording");put("id",UUID(0,n.toLong()).toString())}
         put("title","Recording $n");put("credit",credit);put("duration_ms",120000)

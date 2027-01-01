@@ -7,16 +7,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.media3.session.MediaController
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.model.ShelfItem
-import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.*
 import com.music.aria.playback.*
 import com.music.aria.ui.screens.catalogLibraryPlaybackGate
 import com.music.aria.ui.screens.submitCanonicalBatch
 import kotlinx.coroutines.*
 
 internal fun ariaPlaylistStationEnabled()=musicAllowed(MusicFeature.STATIONS)
+private fun recordingStatisticsLease(provider:ProviderPolicyGate)=ProviderReadLease.acquire(provider,
+    listOf(ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ))
+internal fun ariaRecordingStationEnabled()=ariaPlaylistStationEnabled() &&
+    ProviderRuntime.gateOrNull()?.let{recordingStatisticsLease(it)?.isCurrent()}==true
+
 internal const val ARIA_STATION_PREFIX="aria_station_recipe:"
 internal sealed interface AriaStationRequest {
     data class Playlist(val handle:AriaAuthorialPlaylistHandle,val seed:com.music.aria.ui.screens.CanonicalCatalogSearchRow?=null):AriaStationRequest
+    data class Recording(val seed:com.music.aria.ui.screens.CanonicalCatalogSearchRow):AriaStationRequest
     data class Genre(val segment:String,val descriptor:AriaSignedStationDescriptor):AriaStationRequest
     data class Artist(val profile:AriaSignedArtistProfile,val revision:String,val includeRelated:Boolean = !profile.stationSelfSufficient):AriaStationRequest
 }
@@ -54,6 +60,27 @@ internal fun artistStationOptions(p:AriaSignedArtistProfile,verifiedRelated:Bool
                         suspend fun resolve(refs:List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,intent:CanonicalCollectionIntent)=
                             gate.planCollection(refs,intent,requireFirst=false,shuffle=false,selectedIndex=null)?.plan
                         when(request){
+                            is AriaStationRequest.Recording->{
+                                val seed=request.seed
+                                if(seed.kind!=com.music.aria.ui.screens.CanonicalSearchKind.RECORDING ||
+                                    !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(seed.musicBrainzId))return@withContext null
+                                // Only public, aggregate listening statistics. Never use a personal session.
+                                val stats=recordingStatisticsLease(provider)?:return@withContext null
+                                fun permitted()=authorized() && stats.isCurrent()
+                                val q=AriaRecordingStation.open(seed.musicBrainzId,seed.subtitle.orEmpty(),::permitted)
+                                    ?:return@withContext null
+                                if(!q.current())return@withContext null
+                                // A different external MBID can resolve to the same local recording.
+                                val seedRef=com.music.aria.ui.screens.CatalogLibraryTrackReference("musicbrainz",seed.musicBrainzId)
+                                val excluded=resolve(listOf(seedRef),CanonicalCollectionIntent.PLAY_NOW)
+                                    ?.selections?.map{it.recordingId}.orEmpty().toSet()
+                                AriaStationPlaybackSession(q::current,q::next,q::contains){refs,intent->
+                                    resolve(refs,intent)?.let{plan->
+                                        val remaining=plan.selections.filterNot{it.recordingId in excluded}
+                                        if(remaining.isEmpty())null else plan.copy(selections=remaining)
+                                    }
+                                }
+                            }
                             is AriaStationRequest.Playlist->{
                                 val q=AriaPlaylistStation.open(request.handle,request.seed,::authorized)?:return@withContext null
                                 AriaStationPlaybackSession(q::current,q::next,q::contains,::resolve)

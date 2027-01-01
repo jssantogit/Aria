@@ -8562,6 +8562,25 @@ private fun AriaApp(
                 val handle=authorialDetail
                 val seed=heldCatalogSearchRow
                 val stationLabel=seed?.let{handle?.stationSeedLabel(it)}
+                val tabAtSeed=selectedTab
+                val startByRecording:((CanonicalCatalogSearchRow)->Unit)? =
+                    if(seed!=null && seed.kind==CanonicalSearchKind.RECORDING && heldCatalogTrackAction!=null &&
+                        com.music.aria.ui.ariaRecordingStationEnabled() &&
+                        viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
+                        { row ->
+                            fun active()=row===seed && selectedTab==tabAtSeed &&
+                                (handle==null || (authorialOpened?.second===handle && handle.current() && handle.contains(row))) &&
+                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() && !showSettings &&
+                                !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                            if(active()){
+                                val generation=++playRequestGeneration
+                                executeAriaStation(com.music.aria.ui.AriaStationRequest.Recording(row),
+                                    {generation==playRequestGeneration && active()}){
+                                    if(active())Toast.makeText(context,"Não foi possível iniciar uma estação de faixas semelhantes.",Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }else null
                 val startByGenre:((CanonicalCatalogSearchRow)->Unit)? =
                     if(handle!=null && seed!=null && stationLabel!=null &&
                         com.music.aria.ui.ariaPlaylistStationEnabled()){
@@ -8580,6 +8599,7 @@ private fun AriaApp(
                         }
                     }else null
                 CanonicalSearchHeldMenus(
+                    onRecordingStation = startByRecording,
                     onGenreStation = startByGenre,
                     stationLabel = stationLabel,
                     catalogRow = heldCatalogSearchRow,
