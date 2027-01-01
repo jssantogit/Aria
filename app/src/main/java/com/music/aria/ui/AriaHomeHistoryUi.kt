@@ -129,6 +129,18 @@ internal class AriaHomeHistoryUiState(private val week:LocalDate,private val sco
     }
 }
 @Composable
+internal fun rememberAriaCalendarDay():LocalDate{
+    val day=produceState(initialValue=LocalDate.now()){
+        while(true){
+            val now=java.time.ZonedDateTime.now()
+            value=now.toLocalDate()
+            val tomorrow=value.plusDays(1).atStartOfDay(now.zone)
+            delay(java.time.Duration.between(now,tomorrow).toMillis().coerceIn(1000L,60000L))
+        }
+    }
+    return day.value
+}
+@Composable
 internal fun rememberAriaHomeHistory(visible:Boolean,day:LocalDate=LocalDate.now()):AriaHomeHistoryUiState{
     val policy=ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val credentialRevision=com.music.aria.data.catalog.metadata.AriaIndexCredentialVault.changes.collectAsStateWithLifecycle().value

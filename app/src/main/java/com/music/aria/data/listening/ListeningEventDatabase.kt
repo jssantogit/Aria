@@ -19,6 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     exportSchema = false,
 )
 internal abstract class ListeningEventDatabase : RoomDatabase() {
+    abstract fun mixHistoryDao(): MixHistoryDao
     abstract fun listeningEventDao(): ListeningEventDao
     abstract fun recordingRatingDao(): RecordingRatingDao
     abstract fun canonicalEntityRatingDao(): CanonicalEntityRatingDao

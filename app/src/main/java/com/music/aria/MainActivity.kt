@@ -1659,8 +1659,9 @@ private fun AriaApp(
             viewModel.loadAppleCountryAlbumChart("br",provider=chartProvider)
     }
     val homeBaseWithChart=ariaYtmEditorial.home(canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf))
-    val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
-    val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
+    val ariaCalendarDay=com.music.aria.ui.rememberAriaCalendarDay()
+    val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME,ariaCalendarDay)
+    val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME,ariaCalendarDay)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
     val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
     val homeAuthorialRole=com.music.aria.data.model.CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS
@@ -5954,6 +5955,11 @@ private fun AriaApp(
                             // knows they like, so it starts a station off itself
                             // rather than queueing the chart it was on — the
                             // same reading [playRadio] makes of a search hit.
+                            onPlayMix = { title, songs ->
+                                if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
+                                    playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)
+                                }
+                            },
                             onPlaySong = { song ->
                                 playRadio(song, QueueSource(replayLabel, PlaybackSourceType.REPLAY))
                             },
@@ -6780,6 +6786,11 @@ private fun AriaApp(
                                     holder = account?.name.orEmpty(),
                                     onPeriodChange = setReplayPeriod,
                                     onOpenStory = { replayStory = it },
+                                    onPlayMix = { title, songs ->
+                                        if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
+                                            playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)
+                                        }
+                                    },
                                     onPlaySong = { song ->
                                         playRadio(song, QueueSource(replayLabel, PlaybackSourceType.REPLAY))
                                     },

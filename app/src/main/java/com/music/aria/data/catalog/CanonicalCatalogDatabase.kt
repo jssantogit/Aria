@@ -38,6 +38,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     exportSchema = false,
 )
 internal abstract class CanonicalCatalogDatabase : RoomDatabase() {
+    abstract fun mixDateDao(): com.music.aria.data.listening.MixDateDao
     abstract fun catalogDao(): CanonicalCatalogDao
 
     companion object {
