@@ -65,17 +65,17 @@ def setup(bg,cam,ortho,point=(0,0,0)):
 def render(s,path):
     s.render.filepath=str(path);bpy.ops.render.render(write_still=True)
     with Image.open(path) as im:assert im.size==(N,N);return im.convert("RGB")
-def rap(out,font):
+def rap(out,font,decade="90"):
     s=setup("231824",(2.2,-2.2,15),9.9,(0,.12,0))
     face=material("Copper alloy","CB874B",.76,.36,.08);ivory=material("Bone enamel","F1D5A8",.22,.29,.035)
     # Three hierarchic lines, real bevels, substantial extrusion. Larger
     # numerals and decade labels communicate the era at thumbnail scale.
     text3d("RAP",(0,2.15,.21),7.35,2.35,face,font,.23,.016,-4)
     text3d("ANOS",(-2.13,.26,.09),3.15,.64,ivory,font,.10,.009,-4)
-    text3d("90",(.10,-2.12,.30),7.00,2.88,face,font,.30,.014,-4)
+    text3d(decade,(.10,-2.12,.30),7.00,2.88,face,font,.30,.014,-4)
     area("Long softbox",(-4,5,9),1450,5,"FFE5CC",size_y=2);area("Cool edge",(5,-3,5),1050,3,"A4B7FF",size_y=6);area("Top fill",(-2,-4,7),650,4,"FFF1C8")
     return render(s,out/"rap-render.png")
-def rock(out,font):
+def rock(out,font,headline="NOVOS SONS"):
     s=setup("1B2324",(4,-5,13),10.2,(0,0,.1))
     shell=material("Hammered olive charcoal powder coat","53605F",.27,.49,.20);plate=material("Warm contrast enamel","CA5132",.18,.37,.13);metal=material("Machined nickel","A9AAA3",.9,.23,.1);dark=material("Rubber","202025",.0,.58,.12);cream=material("Silkscreen lettering","F7E5BF",0,.6)
     cube("Pedal enclosure",(0,0,.30),(4.85,5.9,1.25),shell,.22)
@@ -86,7 +86,7 @@ def rock(out,font):
         cube("Indicator",(x,1.99,1.365),(.065,.24,.023),cream,.015)
         for k in range(18):
             a=k*math.tau/18;cube("Knurl",(x+.493*math.cos(a),1.78+.493*math.sin(a),1.14),(.038,.038,.24),metal,.006)
-    text3d("NOVOS SONS",(0,.64,1.0),3.53,.36,cream,font,.002,.002)
+    text3d(headline,(0,.64,1.0),3.53,.36,cream,font,.002,.002)
     text3d("ROCK",(0,-.12,1.0),3.86,1.00,cream,font,.002,.002)
     cyl("Switch collar",(0,-1.85,1.05),.47,.14,metal);cyl("Footswitch",(0,-1.85,1.19),.31,.22,metal)
     for x in (-1.83,1.83):
@@ -96,7 +96,7 @@ def rock(out,font):
     line("Instrument cable",[(-2.8,.25,.42),(-3.5,.2,-.48),(-4.2,-.7,-.48),(-3.25,-3.2,-.48),(-.9,-3.8,-.48),(3,-3.6,-.48),(5,-2.6,-.48)],.115,dark)
     area("Stripbox",(-5,5,10),2200,6,"FCE5B5",size_y=2);area("Hard rim",(5,3,6),1300,3,"9FCCFF",size_y=4);area("Front fill",(0,-4,7),500,4,"FFFFFF")
     return render(s,out/"rock-render.png")
-def kpop(out,font):
+def kpop(out,font,subtitle="BRILHO"):
     s=setup("452147",(2.4,-4.5,12),9.6,(0,0,.1))
     pink=material("Hot magenta anodized alloy","D94685",.72,.24,.08);sky=material("Blue pearlescent plastic","7869CF",.39,.24);silver=material("Optical disk","C9D9E7",.91,.18,.05);cream=material("Printed label","FEE8CB",.03,.4);black=material("Label ink","241C44",0,.49)
     # Recognizable collectible CD in a deliberately asymmetric presentation.
@@ -109,7 +109,7 @@ def kpop(out,font):
     cyl("Label print",(1.10,-.1,.393),1.36,.035,pink,.015,96)
     ring("Hub",(1.10,-.1,.432),.20,.045,cream);cyl("Spindle recess",(1.10,-.1,.422),.13,.018,black,.005)
     text3d("K-POP",(1.1,.52,.421),2.12,.37,cream,font,.002,.002,-10)
-    text3d("BRILHO",(1.1,-.74,.421),1.65,.24,cream,font,.002,.002,-10)
+    text3d(subtitle,(1.1,-.74,.421),1.65,.24,cream,font,.002,.002,-10)
     # Repeated printed lines, not generic floating charms.
     for i in range(4):
         cube("Printed case stripes",(-2.76,1.5-i*.33,-.08),(.78,.065,.013),cream,.004)
@@ -136,8 +136,10 @@ def dancehall(fonts):
     # Broad displaced stripes and rhythmic shapes: oversized print with
     # type as primary image, versus uniform wallpaper.
     for i in range(-4,11):
-        x=i*145;d.polygon([(x,0),(x+72,0),(x+370,N),(x+298,N)],fill="#D79A30")
-    d.polygon([(0,250),(1024,75),(1024,820),(0,995)],fill="#102D29")
+        x=i*145
+        # Terminate the ink stripes before the signature, leaving native green paper.
+        if x<680:d.polygon([(x,0),(x+72,0),(x+370,N),(x+298,N)],fill="#D79A30")
+    d.polygon([(0,250),(1024,145),(1024,820),(0,995)],fill="#102D29")
     d.polygon([(0,870),(1024,710),(1024,790),(0,950)],fill="#B74638")
     t=diversity.type_art(im,"DANCE\nHALL",fonts["display"],[(65,200,894,480)],265,142,inks=((244,222,162),),align="center")
     return inkprint(im,19),[t]
