@@ -71,6 +71,40 @@ internal class AriaDirectReferenceReader(
         is AppleMusicWebOutcome.Complete->o.value;is AppleMusicWebOutcome.Partial->o.value;else->null}
     private fun <T> ytValue(r:ProviderCallResult<YouTubeMusicCatalogResponse<T>>?):T?=when(val o=(r as? ProviderCallResult.Success)?.value?.outcome){
         is YouTubeMusicOutcome.Complete->o.value;is YouTubeMusicOutcome.Partial->o.value;else->null}
+    /** Same anonymous clients and market as the artist proof. A relation is
+     * evidence of a recommendation only; identity is checked separately. */
+    suspend fun neighbors(seed:Seed):List<com.music.aria.data.model.ShelfItem>{
+        val ticket=lease(seed.catalog)?:return emptyList()
+        if(!isCurrent(seed.catalog))return emptyList()
+        fun card(title:String,art:String?,route:String)=
+            com.music.aria.data.model.ShelfItem(title,"Artista",art,null,route)
+        val rows=bounded<List<com.music.aria.data.model.ShelfItem>>(seed.catalog,"neighbors",seed.nativeId){
+            when(seed.catalog){
+                AriaReferenceCatalog.AMS->{
+                    val page=appleValue(apple.artist(seed.nativeId,"br"))?:return@bounded emptyList()
+                    if(page.identity.id!=seed.nativeId || page.identity.storefront!="br" ||
+                        page.identity.kind!=AppleMusicWebKind.ARTIST)return@bounded emptyList()
+                    page.similarArtists.filter{it.kind==AppleMusicWebKind.ARTIST && it.storefront=="br"}
+                        .map{card(it.title,appleMusicWebArtworkUrl(it.artworkUrl,320),it.scopedId)}
+                }
+                AriaReferenceCatalog.SPOTIFY->{
+                    val key=Key(Kind.ARTIST,seed.nativeId)
+                    val page=(spotify.load(Query.forKey(key)) as? Outcome.Ready)?.page?:return@bounded emptyList()
+                    if(page.subject?.key!=key)return@bounded emptyList()
+                    page.groups[Section.RELATED].orEmpty().filter{it.key.kind==Kind.ARTIST}
+                        .map{card(it.title,it.image,it.key.uri)}
+                }
+                AriaReferenceCatalog.YOUTUBE_MUSIC->{
+                    val page=ytValue(youtube.artist(seed.nativeId))?:return@bounded emptyList()
+                    if(page.id!=seed.nativeId || page.market!="br")return@bounded emptyList()
+                    page.relatedArtists.filter{it.kind==YouTubeMusicKind.ARTIST && it.market=="br"}
+                        .map{card(it.title,YouTubeMusicArtwork.sanitizeAndResize(it.artworkUrl),it.scopedId)}
+                }
+            }
+        }.orEmpty()
+        return if(ticket.isCurrent()&&isCurrent(seed.catalog))rows else emptyList()
+    }
+
     suspend fun artist(seed:Seed):Anchor?{
         val ticket=lease(seed.catalog)?:return null
         fun current()=ticket.isCurrent()&&isCurrent(seed.catalog)

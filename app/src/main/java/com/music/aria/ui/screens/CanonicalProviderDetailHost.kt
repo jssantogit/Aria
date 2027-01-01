@@ -240,12 +240,13 @@ internal fun CanonicalProviderDetailHost(
         "Artistas semelhantes" -> AppleMusicWebArtistShelf.SIMILAR_ARTISTS
         else -> null
     }
+    val neighbors=com.music.aria.ui.rememberNeighborShelf(page,viewModel.ariaContributionUi)
     val activeAmsView=amsShelfView(activeShelf?.title)
     var amsVisibleLimits by remember(routeKey){mutableStateOf<Map<String,Int>>(emptyMap())}
     fun amsLimit(title:String)=amsVisibleLimits[title]?:com.music.aria.ui.ARIA_VISIBLE_PAGE_SIZE
     fun amsMore(shelf:HomeShelf):Boolean{
         val view=amsShelfView(shelf.title)?:return false
-        val raw=page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
+        val raw=neighbors.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
         return isAms&&!searching&&(raw>amsLimit(shelf.title)||canContinueAms&&amsPaging?.pending?.any{it.view==view}==true)
     }
     fun loadAmsShelf(shelf:HomeShelf){
@@ -253,13 +254,13 @@ internal fun CanonicalProviderDetailHost(
         if(!amsMore(shelf)||amsEntry?.pagingLoading==true)return
         val next=com.music.aria.ui.ariaAdvanceVisibleLimit(amsLimit(shelf.title))
         amsVisibleLimits=amsVisibleLimits+(shelf.title to next)
-        val raw=page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
+        val raw=neighbors.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
         if(raw<next&&canContinueAms&&amsPaging?.pending?.any{it.view==view}==true)
             viewModel.appleMusicWebDetailNavigation.loadNextArtist(routeKey,view)
     }
-    val visiblePage=if(isAms&&amsPaging!=null)page.copy(sections=page.sections.map{shelf->
+    val visiblePage=if(isAms&&amsPaging!=null)neighbors.page.copy(sections=neighbors.page.sections.map{shelf->
         if(amsShelfView(shelf.title)!=null)shelf.copy(items=shelf.items.take(amsLimit(shelf.title)))else shelf
-    })else page
+    })else neighbors.page
     com.music.aria.ui.CanonicalGenreGranularPagingEffect(
         tag=routeKey,enabled=canContinueAms && activeShelf == null,
         hasMore=amsPaging?.hasMore == true,loading=amsEntry?.pagingLoading == true,
@@ -348,7 +349,7 @@ internal fun CanonicalProviderDetailHost(
                         viewModel.discogsNativeCatalog.openRelease(releaseId)
                     }
             } else if (isAms) {
-                if (viewModel.appleMusicWebDetailNavigation.openRelated(item.browseId)) {
+                if (neighbors.openExtra(item) || viewModel.appleMusicWebDetailNavigation.openRelated(item.browseId)) {
                     onActiveShelfChange(null)
                 }
             } else {
