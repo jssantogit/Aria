@@ -59,6 +59,7 @@ fun NativeSearchResultRow(
     horizontalPadding: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
     genreCategoryArtworkTitle: String? = null,
     recordingRatingId: String? = null,
+    compactCollection: Boolean = false,
     cover: (@Composable (Modifier)->Unit)? = null,
 ) {
     val rating = recordingRatingId?.let {
@@ -70,13 +71,13 @@ fun NativeSearchResultRow(
     NativeDetailTrackRowLayout(
         onClick = onClick,
         onLongPress = onLongPress,
-        modifier = Modifier.testTag("native-search-result-row"),
+        modifier = Modifier.testTag(if (compactCollection) "native-ranked-collection-row" else "native-search-result-row"),
         horizontalInset = horizontalPadding,
         textGap = NativeMediaCardMetrics.searchTitleGap,
-        verticalInset = NativeMediaCardMetrics.searchRowVerticalInset,
+        verticalInset = if (compactCollection) 4.dp else NativeMediaCardMetrics.searchRowVerticalInset,
         showRatingSlot = rating != null,
         leading = {
-            NativeDetailTrackArtwork(artworkSize = NativeMediaCardMetrics.searchArtwork) {
+            NativeDetailTrackArtwork(artworkSize = if (compactCollection) 48.dp else NativeMediaCardMetrics.searchArtwork) {
                 val shape = if (row.artistPortrait) CircleShape else RoundedCornerShape(8.dp)
                 if (genreCategoryArtworkTitle != null) {
                     NativeGenreSearchArtwork(
@@ -119,7 +120,7 @@ fun NativeSearchResultRow(
         title = {
             Text(
                 text = row.title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = if (compactCollection) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

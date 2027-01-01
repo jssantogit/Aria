@@ -51,7 +51,7 @@ import com.music.aria.ui.theme.ArtworkPalette
  */
 internal val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
-private val SLEEVE_SHADOW = 18.dp
+private val SLEEVE_SHADOW = 10.dp
 private val RELEASE_SIDE_BUTTON = 50.dp
 internal const val ALBUM_SLEEVE_FRACTION = 0.66f
 /** Identical album/playlist artwork framing, regardless of provider or route.
@@ -415,11 +415,13 @@ internal fun NativeReleaseHeaderLayout(
             Box(
                 Modifier.size(sleeveSize)
                     .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                    .clip(SLEEVE_SHAPE)
                     .background(palette.elevated)
+                    .testTag("native-release-sleeve")
                     .thumbnailBorder(SLEEVE_SHAPE),
                 content = artwork,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(15.dp))
             labels()
         }
         actions()

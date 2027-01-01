@@ -1,6 +1,7 @@
 package com.music.aria.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -93,11 +94,14 @@ internal fun fittingToolbarActionGapPx(
 @Composable
 internal fun Modifier.appleSecondaryActionSurface(
     shape: CornerBasedShape = CircleShape,
-): Modifier = this
-    .background(Color.White.copy(alpha = AppleFloatingControlMetrics.secondaryFillAlpha), shape)
-    .liquidGlassRim(shape)
-    .border(
-        1.dp,
-        Color.White.copy(alpha = AppleFloatingControlMetrics.secondaryEdgeAlpha),
-        shape,
-    )
+): Modifier {
+    val ink = MaterialTheme.colorScheme.onSurface
+    return this
+        .background(ink.copy(alpha = AppleFloatingControlMetrics.secondaryFillAlpha), shape)
+        .liquidGlassRim(shape)
+        .border(
+            1.dp,
+            ink.copy(alpha = AppleFloatingControlMetrics.secondaryEdgeAlpha),
+            shape,
+        )
+}

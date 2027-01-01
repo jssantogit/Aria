@@ -27,6 +27,7 @@ import com.music.aria.data.catalog.metadata.AppleCountryChart
 import com.music.aria.data.catalog.metadata.AppleCountryAlbumChart
 import com.music.aria.data.model.UiState
 import com.music.aria.ui.components.ArtworkPageBackButton
+import com.music.aria.ui.components.PAGE_GUTTER
 
 /**
  * Provider-owned, ranked Apple storefront page. A tap delegates to the host's
@@ -46,7 +47,7 @@ internal fun AppleCountryChartScreen(
     val uriHandler = LocalUriHandler.current
     Column(modifier = Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ArtworkPageBackButton(onClick = onBack, hazeState = null, isCategory = true)
@@ -55,13 +56,13 @@ internal fun AppleCountryChartScreen(
             text = "Top ${((state as? UiState.Success)?.data?.sourceRowCount ?: 100)} · ${territory.displayName}",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
+            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 10.dp),
         )
         Text(
             text = "Apple Music · Músicas mais tocadas",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 18.dp),
+            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 4.dp, bottom = 18.dp),
         )
         when (state) {
             UiState.Loading -> Row(
@@ -82,6 +83,7 @@ internal fun AppleCountryChartScreen(
             ) {
                 items(state.data.songs, key = { "chart:${it.country}:${it.songId}" }) { song ->
                     NativeSearchResultRow(
+                        compactCollection = true,
                         row = NativeSearchRowUi(
                             title = "${song.position}. ${song.title}",
                             subtitle = song.artistName,
@@ -111,7 +113,7 @@ internal fun AppleCountryAlbumChartScreen(
     val uriHandler = LocalUriHandler.current
     Column(modifier = Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ArtworkPageBackButton(onClick = onBack, hazeState = null, isCategory = true)
@@ -120,13 +122,13 @@ internal fun AppleCountryAlbumChartScreen(
             text = "Top ${((state as? UiState.Success)?.data?.sourceRowCount ?: 100)} álbuns · ${territory.displayName}",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
+            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 10.dp),
         )
         Text(
             text = "Apple Music · Álbuns mais tocados",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 18.dp),
+            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 4.dp, bottom = 18.dp),
         )
         when (state) {
             UiState.Loading -> Row(
@@ -147,6 +149,7 @@ internal fun AppleCountryAlbumChartScreen(
             ) {
                 items(state.data.albums, key = { "album-chart:${it.country}:${it.albumId}" }) { album ->
                     NativeSearchResultRow(
+                        compactCollection = true,
                         row = NativeSearchRowUi(
                             title = "${album.position}. ${album.title}",
                             subtitle = "${album.artistName} · Abrir no Apple Music",

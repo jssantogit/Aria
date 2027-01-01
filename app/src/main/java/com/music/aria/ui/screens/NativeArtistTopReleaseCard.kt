@@ -57,8 +57,8 @@ internal fun NativeArtistTopReleaseCard(
             // with its contents; otherwise a white backing remains in the list.
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .clip(shape)
-            .background(Color.White.copy(alpha = NativeMediaCardMetrics.featuredFillAlpha), shape)
-            .border(1.dp, Color.White.copy(alpha = NativeMediaCardMetrics.featuredEdgeAlpha), shape)
+            .background(palette.onBackground.copy(alpha = NativeMediaCardMetrics.featuredFillAlpha), shape)
+            .border(1.dp, palette.onBackground.copy(alpha = NativeMediaCardMetrics.featuredEdgeAlpha), shape)
             .clip(shape)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -67,7 +67,7 @@ internal fun NativeArtistTopReleaseCard(
             modifier = Modifier
                 .size(NativeMediaCardMetrics.featuredArtworkSize)
                 .clip(coverShape)
-                .border(1.dp, Color.White.copy(alpha = NativeMediaCardMetrics.featuredEdgeAlpha), coverShape)
+                .border(1.dp, palette.onBackground.copy(alpha = NativeMediaCardMetrics.featuredEdgeAlpha), coverShape)
                 .background(palette.elevated),
         ) {
             artwork()

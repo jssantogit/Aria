@@ -59,7 +59,8 @@ internal fun ActionPill(
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
-    val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
+    val content = if (filled) scheme.background else scheme.onSurface
     Row(
         modifier = modifier
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
@@ -67,7 +68,7 @@ internal fun ActionPill(
             .clip(CircleShape)
             .then(
                 if (filled) {
-                    Modifier.background(Color.White)
+                    Modifier.background(scheme.onBackground)
                 } else {
                     Modifier.appleSecondaryActionSurface()
                 },

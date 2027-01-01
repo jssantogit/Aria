@@ -61,6 +61,10 @@ jobs:
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeCatalogRedesignPreviewTest
           test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
           test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 16
+      - name: Render detail screens in a fresh native graphics process
+        run: |
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeDetailRedesignPreviewTest
+          test "$(find app/build/detail-redesign-preview -name '*.png' | wc -l)" -eq 12
       - name: Identify native runtime dependencies on failure
         if: failure()
         run: |
@@ -78,6 +82,7 @@ jobs:
           path: |
             app/build/music-preview/*.png
             app/build/catalog-redesign-preview/*.png
+            app/build/detail-redesign-preview/*.png
             app/build/test-results/testDevDebugUnitTest/*.xml
           if-no-files-found: error
           retention-days: 14

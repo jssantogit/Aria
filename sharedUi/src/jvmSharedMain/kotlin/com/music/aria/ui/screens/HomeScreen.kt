@@ -1629,6 +1629,30 @@ internal fun Shelf(
                     }
                 }
             }
+        } else if (layout == CatalogShelfLayout.STATION_COLUMNS) {
+            BoxWithConstraints {
+                val cardWidth = ((maxWidth - PAGE_GUTTER * 2 - 24.dp) / 3).coerceAtLeast(72.dp)
+                ShelfRow(
+                    state = rowState,
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(shelf.items.chunked(2)) { column ->
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            column.forEach { item ->
+                                ShelfCard(
+                                    item = item,
+                                    onClick = { onItemClick(item) },
+                                    onLongPress = onItemLongPress?.let { { it(item) } },
+                                    modifier = Modifier.width(cardWidth).testTag("native-station-tile"),
+                                    isCurrent = isCurrentItem(item),
+                                    isPlaying = isCurrentItem(item) && isPlaying,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             ShelfRow(
                 state = rowState,
@@ -1762,12 +1786,13 @@ internal fun catalogFeaturedReleaseWidth(viewport: Dp): Dp =
     (viewport * 0.82f).coerceAtMost(360.dp)
 
 /** Explicit editorial roles choose layout independently of source or translated heading. */
-internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST, FEATURED_RELEASES,
+internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST, FEATURED_RELEASES, STATION_COLUMNS,
     VERTICAL_EDITORIAL,
 }
 
 internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
     size <= 0 -> CatalogShelfLayout.STANDARD
+    role in setOf(CatalogShelfRole.HOME_STATIONS, CatalogShelfRole.GENRE_STATIONS) -> CatalogShelfLayout.STATION_COLUMNS
     role in setOf(
         CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS, CatalogShelfRole.HOME_FOCUS,
         CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,

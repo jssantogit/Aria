@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
@@ -52,9 +53,9 @@ internal fun nativeArtistStarKind(
     else -> NativeArtistStarKind.UNAVAILABLE
 }
 
-private val ARTIST_PLAY_BUTTON = 70.dp
+private val ARTIST_PLAY_BUTTON = 72.dp
 private const val ARTIST_PLAY_ICON_SCALE = 0.56f
-private val ARTIST_SIDE_BUTTON = 52.dp
+private val ARTIST_SIDE_BUTTON = 48.dp
 private val ARTIST_ACTION_GAP = 24.dp
 
 /** Source-neutral native artist action row; never receives SubscriptionState. */
@@ -98,7 +99,7 @@ internal fun ActionRow(
             enabled = canPlay,
             size = ARTIST_PLAY_BUTTON,
             iconScale = ARTIST_PLAY_ICON_SCALE,
-            containerColor = playColor ?: Color.White,
+            containerColor = playColor ?: androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
         )
 
         if (starKind == NativeArtistStarKind.FOLLOW) {
@@ -167,6 +168,7 @@ private fun PlayCircle(
     Box(
         modifier = Modifier
             .size(size)
+            .testTag("native-artist-play-action")
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)
             .clickable(enabled = enabled) {

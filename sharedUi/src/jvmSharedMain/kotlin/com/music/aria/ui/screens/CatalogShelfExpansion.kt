@@ -130,7 +130,8 @@ internal fun CatalogExpandedShelfPage(
         } else {
             val state = rememberLazyGridState()
             BoxWithConstraints(modifier.fillMaxSize()) {
-                val columns = if (maxWidth >= 600.dp) 3 else 2
+                val stations = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STATION_COLUMNS
+                val columns = if (maxWidth >= 600.dp || stations) 3 else 2
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = state,
