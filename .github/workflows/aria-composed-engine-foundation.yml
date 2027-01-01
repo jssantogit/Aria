@@ -289,6 +289,17 @@ jobs:
           path: index-ref
           persist-credentials: false
           sparse-checkout: scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare artist metadata probes
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          python3 -m unittest discover -s scripts -p test_aria_artist_signals.py
+          cp scripts/AriaPopularityCoverageLiveTest.kt app/src/test/java/com/music/aria/
       - name: Check artist recipes against verified Index data
         env:
           GH_TOKEN: ${{ github.token }}

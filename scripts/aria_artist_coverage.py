@@ -95,18 +95,30 @@ def audit(db, generation, sample, ranks):
     outcomes=collections.Counter()
     stages=collections.Counter()
     sources=collections.Counter()
-    for _,pool in evidence_stream(db,generation,trial):
+    from aria_artist_signals import observe, overlay
+    pools = [pool for _,pool in evidence_stream(db,generation,trial)]
+    require(len(pools)==24, "cohort changed")
+    prior, live = observe(Path(os.environ["RUNNER_TEMP"]), pools, sample)
+    effects = collections.defaultdict(collections.Counter)
+    for pool in pools:
         artist=pool[0]["artist"]
         scope=f"entity/musicbrainz_artist/{artist}/artist_recordings"
         totals["artists"]+=1
         totals["rows"]+=len(pool)
         seen=set()
         detail={}
-        before = [dict(r, ams=None) if r["rid"] in ranks else r for r in pool]
+        before = pool
         def essentials(items):
             return [r["identity"]["id"] for kind, _, rows in items
                     if kind == "artist_essentials" for r in rows]
         old = essentials(compile_artist(artist, scope, before))
+        for label, subset in (("cached", {}), ("ams", {"ams"}), ("ytm", {"ytm"}), ("spotify", {"spotify"})):
+            updates = {rid:{k:v for k,v in data.items() if k in subset} for rid,data in live.items()}
+            variant = overlay(before, prior if label=="cached" else {}, updates)
+            ids = essentials(compile_artist(artist, scope, variant))
+            effects[label]["eligible"] += bool(ids)
+            effects[label]["changed"] += ids != old
+        pool = overlay(before, prior, live)
         result = list(compile_artist(artist, scope, pool, diagnostics=detail))
         new = essentials(result)
         impact["gained"] += bool(new) and not old
@@ -135,7 +147,7 @@ def audit(db, generation, sample, ranks):
         sources.update(detail["sources"])
     require(outcomes["eligible"]==checked["artist_essentials"] and
             sum(outcomes.values())==totals["artists"], "essentials accounting mismatch")
-    print("AMS_BR_REPLAY", json.dumps(impact, sort_keys=True))
+    print("ARTIST_LIFT", json.dumps(dict(combined=impact, isolated=effects), sort_keys=True))
     print("ESSENTIALS_AUDIT",json.dumps(dict(chart_rows_in_snapshot=chart_rows,recovered_by_album_count=recovered,first_below_six=outcomes,rows=stages,
                                               single_credit_observations=sources),sort_keys=True))
     print("ARTIST_AUDIT",json.dumps(dict(totals=totals,recipes=checked,published=False),sort_keys=True))

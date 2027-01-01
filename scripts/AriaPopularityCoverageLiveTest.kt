@@ -97,19 +97,31 @@ class AriaPopularityCoverageLiveTest {
             }
             top.forEachIndexed{i,r->observeArtist("ams",id,r.id,r.title,r.durationMillis,i+1,top.size)}
         }
+        val diagnostics=mutableMapOf<String,Int>()
+        fun count(reason:String){diagnostics[reason]=(diagnostics[reason]?:0)+1}
         for(key in input.getValue("youtube_music").jsonArray){
             val id=key.jsonPrimitive.content
-            val page=withTimeoutOrNull(15000){(yt.artist(id,YouTubeMusicMarket("BR","en-US")) as? ProviderCallResult.Success)?.value?.outcome}
+            val response=withTimeoutOrNull(15000){yt.artist(id,YouTubeMusicMarket("BR","en-US"))}
+            if(response==null){count("timeout");continue}
+            val page=(response as? ProviderCallResult.Success)?.value?.outcome
+            if(page==null){count("call_failed");continue}
             val artist=when(page){
                 is YouTubeMusicOutcome.Complete->page.value
                 is YouTubeMusicOutcome.Partial->page.value
                 else->null
-            }?:continue
-            if(artist.id!=id)continue
+            }
+            if(artist==null){count("no_page");continue}
+            if(artist.id!=id){count("id_mismatch");continue}
             val top=artist.topSongs
+            count(if(top.isEmpty()) "empty" else "has_songs")
             top.forEachIndexed{i,r->
-                if(r.kind==YouTubeMusicKind.SONG && r.musicVideoType=="MUSIC_VIDEO_TYPE_ATV")
-                    observeArtist("youtube_music",id,r.id,r.title,r.durationMs,i+1,top.size)
+                when {
+                    r.kind!=YouTubeMusicKind.SONG -> count("not_song")
+                    r.musicVideoType!="MUSIC_VIDEO_TYPE_ATV" -> count("not_atv")
+                    (r.durationMs?:0L)<=0L -> count("no_duration")
+                    top.size<2 -> count("singleton")
+                    else -> observeArtist("youtube_music",id,r.id,r.title,r.durationMs,i+1,top.size)
+                }
             }
         }
         val spGate=gate(BuiltInProviderKeys.SPOTIFY)
@@ -127,6 +139,7 @@ class AriaPopularityCoverageLiveTest {
             add("spotify",id,track.title,track.durationMs,null,null,track.plays)
         }
         File(dir,"native-output.json").writeText(buildJsonObject{
+            put("yt_diagnostics",buildJsonObject{diagnostics.forEach{(key,n)->put(key,n)}})
             put("artist_rows",JsonArray(relative));put("rows",JsonArray(output));put("spotify_attempts",attempts)
             put("yt_inventory",JsonArray(shelves.map{JsonPrimitive(it.title.take(64)+" "+it.items.groupingBy{row->row.kind.name}.eachCount().toString())}));
             put("yt_shelves",shelves.size);put("yt_song_rows",songs?.items?.size?:0)
