@@ -1,24 +1,18 @@
-# Diversidade de composição
+# Séries e composições livres
 
-Cada linha da [grade](variantes.jpg) representa a mesma identidade. As colunas mostram alternativas para seleção, e não uma sequência de reprodução.
+Correção aprovada por João em 01/01. A repetição do padrão nas séries é intencional. A regra anterior de alternância geral foi substituída.
 
-* Jazz por ano usa ilustração com saxofone, piano com título vertical, fotografia de ambiente com escrita manual ou cartaz com moldura.
-* Metal por década usa campo diagonal, amplificador, impressão angular ou braço de guitarra. A indicação “Anos” faz parte do título.
-* Panorama de Jazz alterna título em grande escala, cartaz com moldura, pintura instrumental e fotografia de ambiente.
-* Descobertas de Jazz alterna colagem, fotografia com caligrafia, pintura gestual e fotografia de piano.
+* Décadas conserva a composição da série e muda o período. A segunda linha da grade mostra quatro décadas reais de Metal, com a mesma diagonal, paleta e hierarquia.
+* Essenciais mantém o padrão por família. O artista e o gênero conservam sua identidade, foto e conteúdo próprios. O banco de referência não tem este papel. O teste de seleção usa exemplos sintéticos.
+* Estações conserva a direção de gradientes e a identidade de cada estação.
+* Panorama e Descobertas de gênero continuam com variação. Anos individuais permanecem como no piloto anterior, distintos de Décadas.
 
-## Como selecionar
+Na grade, a primeira, terceira e quarta linhas mostram alternativas para uma mesma coleção. A segunda linha mostra coleções diferentes da mesma série.
 
-Em `scripts/aria_artwork_compositions.py`, a função `options` associa gênero e papel a uma lista de desenhos permitidos. Imagens reutilizadas entre papéis mantêm o mesmo identificador de composição. A função `draw` recebe a identidade e o desenho. O ano ou década vem da identidade. Os mestres ficam reservados.
+A lista SERIES em scripts/aria_artwork_diversity.py seleciona o modelo pelo papel editorial. Um mestre existente tem prioridade. Quando falta a composição de uma série, ela fica pendente. O seletor não substitui uma capa por outra incompatível para evitar repetição.
 
-Em `scripts/aria_artwork_diversity.py`, `select_shelf` resolve a sequência visível por programação dinâmica. O custo prioriza preencher os espaços respeitando a distância entre desenhos, depois a preferência determinística por identidade. Com distância dois, cada trio consecutivo tem desenhos distintos se existirem opções compatíveis. Conflitos entre mestres são sinalizados. Uma coleção sem solução permanece pendente. Para preservar uma página já exibida, o consumidor deve manter as escolhas confirmadas ao acrescentar novas páginas.
+As opções livres conservam a regra de duas posições vizinhas e o teste de diversidade das bordas antes do texto. O fluxo de revisão valida sete décadas de Metal em ambos os sentidos. A associação ao catálogo ativo e o consumo Android permanecem fora do piloto.
 
-## Limites do ensaio
+[CI](https://github.com/jssantogit/Aria/actions/runs/53196364627) · [Arquivos](https://github.com/jssantogit/Aria/actions/runs/53196364627/artifacts/18424785517)
 
-A comparação estrutural considera a distribuição de bordas verticais e horizontais numa grade 16 × 16 antes de desenhar tipografia e marca. A distância de 0,32 é um limiar experimental. O teste inclui uma inversão de cores como controle negativo. Essa medida ajuda a detectar cópias, sem garantir originalidade estética.
-
-O ensaio de ordem cobre as sequências reais de cada família em dois sentidos. O teste de periodicidade descarta ciclos fixos de três ou quatro que cubram toda a série testada. Ele não impede toda repetição distante ou parcial. A verificação de catálogo usa ordem simulada e distingue uma opção selecionada de um WebP efetivamente renderizado. O Android não foi alterado.
-
-[CI](https://github.com/jssantogit/Aria/actions/runs/53195463867) · [Arquivos](https://github.com/jssantogit/Aria/actions/runs/53195463867/artifacts/18424091507)
-
-![Quatro composições por coleção](variantes.jpg)
+![Séries fixas e composições livres](variantes.jpg)
