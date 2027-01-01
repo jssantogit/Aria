@@ -115,6 +115,11 @@ if __name__ == "__main__":
         stats = apply(state,report,base,os.environ["GITHUB_RUN_ID"],stamp)
         out = root/"catalog-checkpoint"
         out.mkdir()
+        from aria_chart_positions import record
+        positions = record(state, os.environ["GITHUB_RUN_ID"], json.loads((root/"charts.json").read_bytes()))
+        save(out,"country-movement.json",positions)
+        for market, result in positions.items():
+            print("AMS_MOVEMENT", market, {k:v for k,v in result.items() if k != "changes"})
         save(out,"catalog-state.json",state)
         counts = materialize(state,out/"catalog.sqlite")
         save(out,"summary.json",dict(stats=stats,counts=counts,generation=state["generation"],
