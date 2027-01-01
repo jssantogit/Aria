@@ -18,22 +18,22 @@ import kotlinx.serialization.json.*
 
 internal data class MixHistory(
     val recordingId:String, val month:Long, val week:Long, val previousYear:Long,
-    val older:Long, val last:Long, val lastEvent:Long
+    val older:Long, val lastCompletedAtMs:Long, val lastEvent:Long
 )
 
 @Dao internal interface MixHistoryDao {
     @Query("""
         SELECT recordingId,
-        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs>=:month THEN 1 ELSE 0 END) AS month,
-        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs>=:week THEN 1 ELSE 0 END) AS week,
-        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs>=:previous AND occurredAtEpochMs<:january THEN 1 ELSE 0 END) AS previousYear,
-        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs<:month THEN 1 ELSE 0 END) AS older,
-        MAX(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 THEN occurredAtEpochMs ELSE 0 END) AS last,
+        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs >= :month THEN 1 ELSE 0 END) AS `month`,
+        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs >= :week THEN 1 ELSE 0 END) AS `week`,
+        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs >= :previous AND occurredAtEpochMs < :january THEN 1 ELSE 0 END) AS previousYear,
+        SUM(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 AND occurredAtEpochMs < :month THEN 1 ELSE 0 END) AS older,
+        MAX(CASE WHEN type='PLAYBACK_COMPLETED' AND listenedDurationMs>0 THEN occurredAtEpochMs ELSE 0 END) AS lastCompletedAtMs,
         MAX(occurredAtEpochMs) AS lastEvent
-        FROM listening_event WHERE occurredAtEpochMs BETWEEN :start AND :now
+        FROM listening_event WHERE occurredAtEpochMs BETWEEN :fromMs AND :untilMs
         GROUP BY recordingId
     """)
-    suspend fun read(start:Long, previous:Long, january:Long, month:Long, week:Long, now:Long):List<MixHistory>
+    suspend fun read(fromMs:Long, previous:Long, january:Long, month:Long, week:Long, untilMs:Long):List<MixHistory>
 }
 
 internal data class MixDate(val recordingId:String,val firstDate:String?)
@@ -81,10 +81,10 @@ internal fun buildReplayMixes(input:List<MixTrack>, today:LocalDate, monthStart:
     fun chart(label:String,minimum:Long,count:(MixHistory)->Long){
         emit(label,pool.filter{track->track.history?.let(count)?.let{it>=minimum}==true}
             .sortedWith(compareByDescending<MixTrack>{count(checkNotNull(it.history))}
-                .thenByDescending{it.history?.last}.thenBy{it.id}))
+                .thenByDescending{it.history?.lastCompletedAtMs}.thenBy{it.id}))
     }
     emit("Favoritas · 4 e 5 estrelas",pool.filter{it.favorite()}
-        .sortedWith(compareByDescending<MixTrack>{it.rating}.thenByDescending{it.history?.last}.thenBy{it.id}))
+        .sortedWith(compareByDescending<MixTrack>{it.rating}.thenByDescending{it.history?.lastCompletedAtMs}.thenBy{it.id}))
     chart("Mais ouvidas · 30 dias",1){it.month}
     chart("Em repetição · 7 dias",2){it.week}
     chart("Seu ano em música · ${today.year-1}",1){it.previousYear}
