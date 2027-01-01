@@ -1,0 +1,48 @@
+{
+  "version": "aria-authorial-artwork-pack-v1",
+  "state": "unsigned_candidate",
+  "sources": [
+    {
+      "family": "static-matrix",
+      "run": 52221463611,
+      "artifact": 18018924272,
+      "sha256": "0455a5acc52b36152333eec80b4290cfe0d4b387fe71b041d0aa0f2962069023",
+      "decision": "approved"
+    },
+    {
+      "family": "jazz-and-search",
+      "run": 52218129946,
+      "artifact": 18018992882,
+      "sha256": "4a26cfe05132b3a4d9d9ee0220776316f2d91c747fa09d847c3de0a79807cb08",
+      "decision": "approved"
+    },
+    {
+      "family": "explore",
+      "run": 52226211137,
+      "artifact": 18020794631,
+      "sha256": "860e43a2c75d09940a1089f0e585ee90e7bc8571d39a293a01fa4653e77e85bf",
+      "decision": "approved"
+    },
+    {
+      "family": "motion",
+      "run": 52230863612,
+      "artifact": 18022739659,
+      "sha256": "3236e40e4bdca9a665bbdc1aa87a8570dc7b3093d8804c07e8d0c8bec6fc858b",
+      "decision": "approved"
+    },
+    {
+      "family": "crafted",
+      "run": 52231402809,
+      "artifact": 18022989842,
+      "sha256": "6b93b10f40cefde3d2dcc195c596175d7ad575b89da4977f3a95fc1fdc0f1962",
+      "decision": "approved_except_dancehall_mark"
+    },
+    {
+      "family": "visual-v6",
+      "run": 52215881007,
+      "artifact": 18018880220,
+      "sha256": "5e51a6737326bd704604ed6ca56c1c4c3640358fd25324dac34a4bad29cf774d",
+      "decision": "reference"
+    }
+  ]
+}
