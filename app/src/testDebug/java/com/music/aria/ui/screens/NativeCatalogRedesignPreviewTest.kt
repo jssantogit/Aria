@@ -154,7 +154,7 @@ class NativeCatalogRedesignPreviewTest {
         }
         val homeCases=listOf(
             listOf(HomeShelf("Para descobrir",items.take(3),catalogRole=CatalogShelfRole.HOME_DISCOVERY),
-                HomeShelf("Recents",items.drop(3))),
+                HomeShelf("Recents",items.drop(3).mapIndexed { i,item -> item.copy(videoId="fixture-recent-$i",browseId=null) })),
             listOf(HomeShelf("Lançamentos",items.take(2),catalogRole=CatalogShelfRole.HOME_RELEASES),
                 HomeShelf("Em alta",items,catalogRole=CatalogShelfRole.HOME_TRENDING_SONGS)),
             listOf(HomeShelf("Álbuns",items,catalogRole=CatalogShelfRole.HOME_ALBUMS),
@@ -165,6 +165,7 @@ class NativeCatalogRedesignPreviewTest {
         )
         val opened=mutableListOf<String>()
         val page=mutableIntStateOf(0)
+        val expansion=mutableStateOf<CatalogShelfExpansionKey?>(null)
         val prefix=if(dark)"dark" else "light"
         try {
             ui.setContent {
@@ -181,6 +182,7 @@ class NativeCatalogRedesignPreviewTest {
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),
                                         contentPadding=PaddingValues(0.dp),title="Início",leadHero=true,
+                                        expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                     )
                                     5 -> ExploreScreen(
                                         state=UiState.Success(listOf(MoodGenreSection("Gêneros",cats))),
@@ -233,6 +235,23 @@ class NativeCatalogRedesignPreviewTest {
                 if(i==1) ui.onNodeWithTag("native-home-rail-TRACK_COLUMNS",useUnmergedTree=true).assertExists()
                 if(i==4) ui.onNodeWithTag("native-home-rail-ESSENTIAL_LIST",useUnmergedTree=true).assertExists()
                 save("$prefix-home-"+homeNames[i],dark)
+                if (i==0) {
+                    ui.onAllNodesWithTag("home-recent-square-card",useUnmergedTree=true).onFirst().assertExists()
+                    ui.onNodeWithText("Recentes").assertHasClickAction().performClick()
+                    ui.onNodeWithTag("native-recents-expanded").assertExists()
+                    ui.onAllNodesWithTag("home-recent-square-card",useUnmergedTree=true).assertCountEquals(0)
+                    ui.onNodeWithText("Passagem").assertExists()
+                    ui.onNodeWithText("Horizonte").assertExists()
+                    ui.onNodeWithText("Entre as folhas").assertExists()
+                    save("$prefix-home-recents-expanded",dark)
+                    ui.onNodeWithText("Passagem").performClick()
+                    ui.runOnIdle {
+                        check(opened.last()=="Passagem")
+                        check(expansion.value?.recentListening==true)
+                        expansion.value=null
+                    }
+                    ui.onAllNodesWithTag("home-recent-square-card",useUnmergedTree=true).onFirst().assertExists()
+                }
             }
             ui.runOnIdle { page.intValue=5 }
             ui.onNodeWithText("Jazz").assertExists()

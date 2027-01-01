@@ -60,7 +60,7 @@ jobs:
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeCatalogRedesignPreviewTest
           test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
-          test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 14
+          test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 16
       - name: Identify native runtime dependencies on failure
         if: failure()
         run: |

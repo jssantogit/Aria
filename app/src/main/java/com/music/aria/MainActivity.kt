@@ -6969,7 +6969,7 @@ private fun AriaApp(
                         discogsRoute != null ->
                             discogsNativeVisual?.page?.title ?: "Discogs"
 
-                        catalogExpandedChrome -> catalogExpandedShelf?.title.orEmpty()
+                        catalogExpandedChrome -> com.music.aria.ui.screens.localizeShelfTitle(catalogExpandedShelf?.title.orEmpty())
                         amsAlbumChartChrome && amsAlbumChartTerritory != null -> com.music.aria.ui.amsAlbumChartHeading(amsAlbumChartTerritory)
                         selectedTab == TAB_HOME -> stringResource(R.string.home)
                         else -> tabs[selectedTab].label

@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.HomeShelf
@@ -32,23 +33,31 @@ data class CatalogShelfExpansionKey(
     val destination: String?,
     val params: String?,
     val subtitle: String = "",
+    val recentListening: Boolean = false,
 )
 
-private fun HomeShelf.expansionIdentity(): CatalogShelfExpansionKey? =
-    catalogRole?.let { CatalogShelfExpansionKey(it, title, moreBrowseId, moreParams, subtitle) }
+private fun HomeShelf.isRecentListening(): Boolean =
+    homeShelfPresentation(title, 0, false) == HomeShelfPresentation.RECENT_COVERS
+
+private fun HomeShelf.expansionIdentity(): CatalogShelfExpansionKey? {
+    val recent = isRecentListening()
+    val role = catalogRole ?: if (recent) CatalogShelfRole.HOME_HISTORY else return null
+    return CatalogShelfExpansionKey(role, title, moreBrowseId, moreParams, subtitle, recent)
+}
 
 /** The same identity boundary used by the semantic composer: a verified
  * native destination survives a translated heading, but anonymous rooms
  * require their exact title. Distinct editorial evidence must not merge. */
 private fun CatalogShelfExpansionKey.sameModule(other: CatalogShelfExpansionKey): Boolean =
-    role == other.role && destination == other.destination && params == other.params &&
+    role == other.role && recentListening == other.recentListening &&
+        destination == other.destination && params == other.params &&
         subtitle == other.subtitle && (!destination.isNullOrBlank() || title == other.title)
 
 internal fun catalogShelfExpansionKey(
     shelves: List<HomeShelf>, shelf: HomeShelf, canContinue: Boolean = false,
 ): CatalogShelfExpansionKey? {
     val identity = shelf.expansionIdentity() ?: return null
-    if (shelf.items.isEmpty() || (shelf.items.size <= 4 && !canContinue) ||
+    if (shelf.items.isEmpty() || (shelf.items.size <= 4 && !canContinue && !identity.recentListening) ||
         shelves.count { it.expansionIdentity()?.sameModule(identity) == true } != 1
     ) return null
     return identity
@@ -84,12 +93,15 @@ internal fun CatalogExpandedShelfPage(
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
     CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
-        if (catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
-            val essential = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
+        val recent = shelf.isRecentListening()
+        if (recent || catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
+            val essential = !recent && catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
             val state = rememberLazyListState()
             LazyColumn(
                 state = state,
-                modifier = modifier.fillMaxSize().catalogContinuationGesture(
+                modifier = modifier.fillMaxSize()
+                    .then(if (recent) Modifier.testTag("native-recents-expanded") else Modifier)
+                    .catalogContinuationGesture(
                     enabled=onLoadMore!=null,pageKey=shelf.items.size,
                     atEnd={val info=state.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
                     onNext={latestLoad?.invoke()},
@@ -100,7 +112,15 @@ internal fun CatalogExpandedShelfPage(
                 items(shelf.items) { item ->
                     val click = { onItemClick(item) }
                     val hold = onItemLongPress?.let { { it(item) } }
-                    if (essential) CatalogEssentialAlbumRow(
+                    if (recent) CompactTrackRow(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        onClick = click,
+                        onLongPress = hold,
+                        isCurrent = isCurrentItem(item),
+                        isPlaying = isCurrentItem(item) && isPlaying,
+                    ) else if (essential) CatalogEssentialAlbumRow(
                         item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
                     ) else CatalogEditorialTrackRow(
                         item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,

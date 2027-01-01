@@ -3,7 +3,6 @@ package com.music.aria.ui.screens
 import com.music.aria.ui.components.contextClick
 import com.music.aria.ui.theme.appleMusicKeyColor
 import com.music.aria.ui.theme.ariaAccentColor
-import com.music.aria.ui.AppUi
 import com.music.aria.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.DrawableResource
@@ -50,7 +49,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -98,7 +96,6 @@ import com.music.aria.playback.PlaybackPosition
 import com.music.aria.data.model.UiState
 import java.util.Locale
 import com.music.aria.data.model.artworkAt
-import com.music.aria.data.settings.LibraryViewType
 import com.music.aria.ui.components.HERO_CARD_RATIO
 import com.music.aria.ui.components.MessageState
 import com.music.aria.ui.components.PAGE_GUTTER
@@ -171,7 +168,6 @@ internal fun homeTitleTopInset(
 } else rootLandingTitleListTopInset(topBarInset, titleInnerTop = 8.dp)
 
 private const val RECENTS_TITLE = "Recents"
-private const val RECENT_TRACKS_PER_COLUMN = 4
 
 /**
  * A Home shelf's semantic role must not depend on loading order. Listening
@@ -392,7 +388,6 @@ fun HomeScreen(
     indexedPagingKeys: Set<String> = emptySet(),
     onIndexedPage: ((String) -> Unit)? = null,
 ) {
-    val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
     val continueHeading = stringResource(Res.string.shelf_continue_listening)
     val resumeLabel = stringResource(Res.string.shelf_resume_from)
@@ -512,7 +507,7 @@ fun HomeScreen(
             when (state) {
                 is UiState.Loading -> {
                     if (recentlyPlayedLoading) {
-                        recentlyPlayedSkeleton(listLayout = recentsViewType == LibraryViewType.LIST)
+                        recentlyPlayedSkeleton(listLayout = false)
                         // Recents owns the leading layout while its request is
                         // pending, so the feed behind it starts with ordinary
                         // shelf placeholders rather than another hero card.
@@ -576,22 +571,12 @@ fun HomeScreen(
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         firstIsHero = leadHero && !recentlyPlayedLoading && displayShelves.isNotEmpty(),
-                        recentsViewType = recentsViewType,
                         onAdditionalGenrePage = onAdditionalGenrePage,
                         modulePagingRoles = modulePagingRoles,
                         onModuleRowEnd = onModuleRowEnd,
                         shelfIdentityScope = shelfIdentityScope,
                         onExpandedShelfChange = onExpandedShelfChange,
                         indexedPagingKeys = indexedPagingKeys,
-                        onRecentsViewTypeToggle = {
-                            AppUi.host.setHomeRecentsViewType(
-                                if (recentsViewType == LibraryViewType.LIST) {
-                                    LibraryViewType.GRID
-                                } else {
-                                    LibraryViewType.LIST
-                                },
-                            )
-                        },
                     )
                     if (editorialAttribution != null && state.data.any { shelf ->
                             shelf.items.any { it.browseId.orEmpty().startsWith("discogs:") }
@@ -677,8 +662,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     currentSong: Song?,
     isPlaying: Boolean,
     firstIsHero: Boolean = true,
-    recentsViewType: LibraryViewType,
-    onRecentsViewTypeToggle: () -> Unit,
     onAdditionalGenrePage: (() -> Unit)? = null,
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
     modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
@@ -724,8 +707,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
-                    viewType = recentsViewType,
-                    onViewTypeToggle = onRecentsViewTypeToggle,
+                    onExpand = onExpand,
                 )
             } else if (presentation == HomeShelfPresentation.EDITORIAL_HERO &&
                 catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
@@ -755,7 +737,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     }
 }
 
-/** The same four-rows-per-page treatment used by an artist's Top songs. */
+/** Listening history previews stay in covers; the normal heading opens the full list. */
 @Composable
 private fun RecentShelf(
     shelf: HomeShelf,
@@ -763,121 +745,29 @@ private fun RecentShelf(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
-    viewType: LibraryViewType,
-    onViewTypeToggle: () -> Unit,
+    onExpand: (() -> Unit)?,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        RecentSectionHeader(
-            title = localizeShelfTitle(shelf.title),
-            subtitle = localizeShelfSubtitle(shelf.subtitle),
-            viewType = viewType,
-            onViewTypeToggle = onViewTypeToggle,
-        )
+        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
-        if (viewType == LibraryViewType.LIST) {
-            BoxWithConstraints {
-                val columnWidth = trackColumnWidth(maxWidth)
-                ShelfRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
-                        Column(Modifier.width(columnWidth)) {
-                            column.forEach { item ->
-                                RecentTrackRow(
-                                    item = item,
-                                    onClick = { onItemClick(item) },
-                                    onLongPress = onItemLongPress?.let { { it(item) } },
-                                    isCurrent = isCurrentItem(item),
-                                    isPlaying = isCurrentItem(item) && isPlaying,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Listening history is a cover carousel, never the tall editorial
-            // image with the track title painted on top. Preserve click/hold
-            // and playing indicators using the existing native square card.
-            ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(shelf.items) { item ->
-                    ShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        modifier = Modifier
-                            .width(NativeMediaCardMetrics.recentCoverWidth)
-                            .testTag("home-recent-square-card"),
-                        isCurrent = isCurrentItem(item),
-                        isPlaying = isCurrentItem(item) && isPlaying,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentSectionHeader(
-    title: String,
-    subtitle: String,
-    viewType: LibraryViewType,
-    onViewTypeToggle: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShelfHeading(title, subtitle, false, Modifier.weight(1f).padding(vertical = 10.dp))
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onViewTypeToggle),
-            contentAlignment = Alignment.Center,
+        ShelfRow(
+            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(
-                imageVector = if (viewType == LibraryViewType.LIST) {
-                    AriaIcons.GridView
-                } else {
-                    AriaIcons.ListView
-                },
-                contentDescription = stringResource(
-                    if (viewType == LibraryViewType.LIST) {
-                        Res.string.switch_to_grid_view
-                    } else {
-                        Res.string.switch_to_list_view
-                    },
-                ),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp),
-            )
+            items(shelf.items) { item ->
+                ShelfCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    onLongPress = onItemLongPress?.let { { it(item) } },
+                    modifier = Modifier
+                        .width(NativeMediaCardMetrics.recentCoverWidth)
+                        .testTag("home-recent-square-card"),
+                    isCurrent = isCurrentItem(item),
+                    isPlaying = isCurrentItem(item) && isPlaying,
+                )
+            }
         }
     }
-}
-
-@Composable
-private fun RecentTrackRow(
-    item: ShelfItem,
-    onClick: () -> Unit,
-    onLongPress: (() -> Unit)?,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-) {
-    CompactTrackRow(
-        title = item.title,
-        subtitle = item.subtitle,
-        thumbnailUrl = item.thumbnailUrl,
-        onClick = onClick,
-        onLongPress = onLongPress,
-        isCurrent = isCurrent,
-        isPlaying = isPlaying,
-    )
 }
 
 /** Compact rows may use the exact small iTunes thumbnail; the large-card
@@ -1286,7 +1176,7 @@ private fun ShelfHeading(title: String, subtitle: String, chevron: Boolean, modi
 }
 
 @Composable
-internal fun localizeShelfTitle(title: String): String {
+fun localizeShelfTitle(title: String): String {
     val trimmed = title.trim()
     return when {
         trimmed.equals("Recents", ignoreCase = true) ||
