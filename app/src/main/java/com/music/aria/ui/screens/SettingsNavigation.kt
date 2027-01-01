@@ -131,9 +131,8 @@ internal fun SettingsHome(
         if (visible.isNotEmpty()) {
             SettingsGroup(header = stringResource(group.titleRes)) {
                 visible.forEachIndexed { index, section ->
-                    if (index > 0) RowDivider()
+                    if (index > 0) RowDivider(startInset = ROW_INSET)
                     SettingsCategoryRow(
-                        icon = section.icon,
                         title = stringResource(section.titleRes),
                         subtitle = stringResource(section.subtitleRes),
                         onClick = { onSelect(section) },
@@ -151,7 +150,6 @@ internal fun SettingsHome(
  */
 @Composable
 private fun SettingsCategoryRow(
-    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -161,12 +159,11 @@ private fun SettingsCategoryRow(
     // 42dp icon-tile/chevron implementation duplicated an entire row
     // language and diverged from the rest of BitChord.
     SettingsRow(
-        icon = icon,
         title = title,
         subtitle = subtitle,
         onClick = onClick,
         reserveIconSpace = false,
-        minHeight = 64.dp,
+        minHeight = com.music.aria.ui.components.NativeVisualMetrics.settingsRowHeight,
         modifier = Modifier.testTag(testTag),
     )
 }
@@ -201,7 +198,7 @@ internal fun SettingsDetailHeader(
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(
-            start = 32.dp,
+            start = 20.dp,
             end = 20.dp,
             top = NativePageHeaderMetrics.settingsPushedTitleTopPadding,
             bottom = 14.dp,

@@ -1,6 +1,6 @@
 package com.music.aria.ui.screens
 
-import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.components.NativeSettingsToggle
 import com.music.aria.ui.components.NativePageHeaderMetrics
 import com.music.aria.ui.components.appleSettingsSliderColors
 import com.music.aria.ui.theme.appleSelectionAccentColor
@@ -101,7 +101,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -412,7 +411,7 @@ internal fun SettingsScreen(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(
-                    start = 32.dp,
+                    start = 20.dp,
                     end = 20.dp,
                     top = NativePageHeaderMetrics.settingsPushedTitleTopPadding,
                     bottom = 14.dp,
@@ -619,10 +618,9 @@ internal fun SettingsScreen(
                         stringResource(R.string.automix_disabled_subtitle)
                     },
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = smartFade,
                             onCheckedChange = AppSettings::setSmartFadeEnabled,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
@@ -655,10 +653,9 @@ internal fun SettingsScreen(
                         stringResource(R.string.skip_silence_subtitle)
                     },
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = skipSilence,
                             onCheckedChange = AppSettings::setSkipSilence,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSkipSilence(!skipSilence) },
@@ -671,10 +668,9 @@ internal fun SettingsScreen(
                     title = smartAlignmentTitle,
                     subtitle = stringResource(R.string.smart_version_alignment_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = smartVersionAlignment,
                             onCheckedChange = AppSettings::setSmartVersionAlignment,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSmartVersionAlignment(!smartVersionAlignment) },
@@ -717,10 +713,9 @@ internal fun SettingsScreen(
                     title = reduceAnimationTitle,
                     subtitle = stringResource(R.string.reduce_animation_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = reduceAnimation,
                             onCheckedChange = AppSettings::setReduceAnimation,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setReduceAnimation(!reduceAnimation) },
@@ -733,10 +728,9 @@ internal fun SettingsScreen(
                     title = reduceDynamicBlurTitle,
                     subtitle = stringResource(R.string.reduce_dynamic_blur_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = reduceDynamicBlur,
                             onCheckedChange = AppSettings::setReduceDynamicBlur,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setReduceDynamicBlur(!reduceDynamicBlur) },
@@ -756,11 +750,10 @@ internal fun SettingsScreen(
                     ),
                     enabled = liquidGlassSupported,
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = liquidGlass,
                             onCheckedChange = AppSettings::setLiquidGlass,
                             enabled = liquidGlassSupported,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setLiquidGlass(!liquidGlass) },
@@ -778,10 +771,9 @@ internal fun SettingsScreen(
                         title = fullScreenCoverArtTitle,
                         subtitle = stringResource(R.string.full_screen_cover_art_subtitle),
                         trailing = {
-                            Switch(
+                            NativeSettingsToggle(
                                 checked = fullBleedArtwork,
                                 onCheckedChange = AppSettings::setFullBleedArtwork,
-                                colors = appleSettingsSwitchColors(),
                             )
                         },
                         onClick = { AppSettings.setFullBleedArtwork(!fullBleedArtwork) },
@@ -795,10 +787,9 @@ internal fun SettingsScreen(
                     title = legacyMeshGradientTitle,
                     subtitle = stringResource(R.string.legacy_mesh_gradient_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = legacyMeshGradient,
                             onCheckedChange = AppSettings::setLegacyMeshGradient,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setLegacyMeshGradient(!legacyMeshGradient) },
@@ -814,10 +805,9 @@ internal fun SettingsScreen(
                     title = animatedCoverArtTitle,
                     subtitle = stringResource(R.string.animated_cover_art_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = animatedCanvas,
                             onCheckedChange = AppSettings::setAnimatedCanvas,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setAnimatedCanvas(!animatedCanvas) },
@@ -865,10 +855,9 @@ internal fun SettingsScreen(
                     title = artistSignaturesTitle,
                     subtitle = stringResource(R.string.artist_signatures_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = signatureApiEnabled,
                             onCheckedChange = AppSettings::setSignatureApiEnabled,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSignatureApiEnabled(!signatureApiEnabled) },
@@ -982,10 +971,9 @@ internal fun SettingsScreen(
                     title = syncedLyricsTitle,
                     subtitle = stringResource(R.string.synced_lyrics_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = syncedLyrics,
                             onCheckedChange = AppSettings::setSyncedLyrics,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
@@ -1002,10 +990,9 @@ internal fun SettingsScreen(
                         title = lyricsBlurTitle,
                         subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
                         trailing = {
-                            Switch(
+                            NativeSettingsToggle(
                                 checked = lyricsBlur,
                                 onCheckedChange = AppSettings::setLyricsBlur,
-                                colors = appleSettingsSwitchColors(),
                             )
                         },
                         onClick = { AppSettings.setLyricsBlur(!lyricsBlur) },
@@ -1045,7 +1032,7 @@ internal fun SettingsScreen(
                         stringResource(R.string.high_performance_subtitle)
                     },
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = highPerformanceMode,
                             onCheckedChange = { enabled ->
                                 if (enabled) {
@@ -1054,7 +1041,6 @@ internal fun SettingsScreen(
                                     AppSettings.setHighPerformanceMode(false)
                                 }
                             },
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = {
@@ -1105,10 +1091,9 @@ internal fun SettingsScreen(
                     title = showCacheFolderTitle,
                     subtitle = stringResource(R.string.show_cache_folder_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = showCacheFolder,
                             onCheckedChange = AppSettings::setShowCacheFolder,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setShowCacheFolder(!showCacheFolder) },
@@ -1318,10 +1303,9 @@ internal fun SettingsScreen(
                         stringResource(R.string.replay_genres_disabled_subtitle)
                     },
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = replayGenres,
                             onCheckedChange = AppSettings::setReplayGenres,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setReplayGenres(!replayGenres) },
@@ -1363,10 +1347,9 @@ internal fun SettingsScreen(
                         stringResource(R.string.swipe_adds_to_queue)
                     },
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = swipeToPlayNext,
                             onCheckedChange = AppSettings::setSwipeToPlayNext,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setSwipeToPlayNext(!swipeToPlayNext) },
@@ -1379,10 +1362,9 @@ internal fun SettingsScreen(
                     title = dontRepeatSongsTitle,
                     subtitle = stringResource(R.string.dont_repeat_songs_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = dontRepeatSuggestions,
                             onCheckedChange = AppSettings::setDontRepeatSuggestions,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setDontRepeatSuggestions(!dontRepeatSuggestions) },
@@ -1395,10 +1377,9 @@ internal fun SettingsScreen(
                     title = stopMusicOnCloseTitle,
                     subtitle = stringResource(R.string.stop_music_on_close_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = stopOnTaskRemoved,
                             onCheckedChange = AppSettings::setStopOnTaskRemoved,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setStopOnTaskRemoved(!stopOnTaskRemoved) },
@@ -1411,10 +1392,9 @@ internal fun SettingsScreen(
                     title = hideVolumeBarTitle,
                     subtitle = stringResource(R.string.hide_volume_bar_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = hideVolumeBar,
                             onCheckedChange = AppSettings::setHideVolumeBar,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setHideVolumeBar(!hideVolumeBar) },
@@ -1427,10 +1407,9 @@ internal fun SettingsScreen(
                     title = hideStatusBarTitle,
                     subtitle = stringResource(R.string.hide_status_bar_in_player_subtitle),
                     trailing = {
-                        Switch(
+                        NativeSettingsToggle(
                             checked = hideStatusBarInPlayer,
                             onCheckedChange = AppSettings::setHideStatusBarInPlayer,
-                            colors = appleSettingsSwitchColors(),
                         )
                     },
                     onClick = { AppSettings.setHideStatusBarInPlayer(!hideStatusBarInPlayer) },
@@ -2215,9 +2194,9 @@ internal fun SettingsGroupSurface(
 }
 
 @Composable
-internal fun RowDivider() {
+internal fun RowDivider(startInset: Dp = TEXT_INSET) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = TEXT_INSET),
+        modifier = Modifier.padding(start = startInset),
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outline,
     )
@@ -2257,7 +2236,7 @@ internal fun SettingsRow(
     reserveIconSpace: Boolean = true,
     iconTint: Color = MaterialTheme.colorScheme.onBackground,
     /** Allows a full-width editor category to breathe, retaining native row internals. */
-    minHeight: Dp = 52.dp,
+    minHeight: Dp = if (subtitle != null || subtitleContent != null) 66.dp else 52.dp,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -2385,10 +2364,9 @@ internal fun SettingsSubRow(
                 )
             }
         }
-        Switch(
+        NativeSettingsToggle(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = appleSettingsSwitchColors(),
         )
     }
 }

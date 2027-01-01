@@ -90,6 +90,7 @@ internal fun NativeDetailSearchField(
         }
     }
 
+    val shape = if (appleLibraryCategoryStyle) CircleShape else NativeSearchShape
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -97,8 +98,9 @@ internal fun NativeDetailSearchField(
             .padding(bottom = 10.dp)
             .height(if (appleLibraryCategoryStyle) 48.dp else 46.dp)
             .testTag("native-detail-search-field")
-            .clip(NativeSearchShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = if (appleLibraryCategoryStyle) 1f else 0.6f))
+            .clip(shape)
+            .background(if (appleLibraryCategoryStyle) MaterialTheme.colorScheme.surfaceVariant
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
             .then(if (appleLibraryCategoryStyle) Modifier else
                 Modifier.border(0.5.dp, Color.White.copy(alpha = 0.10f), NativeSearchShape))
             .padding(horizontal = 12.dp),

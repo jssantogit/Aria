@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -46,7 +47,7 @@ import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.ui.components.NativeSettingsPrimaryAction
 import com.music.aria.ui.components.NativeSettingsSecondaryAction
-import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.components.NativeSettingsToggle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -82,6 +83,13 @@ internal fun ProviderInlineField(
     val outline = if (focused) accent else foreground.copy(alpha = 0.24f)
     val background = MaterialTheme.colorScheme.surface
 
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp, bottom = 5.dp),
+        )
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -99,7 +107,7 @@ internal fun ProviderInlineField(
             imeAction = ImeAction.Done,
         ),
         cursorBrush = SolidColor(accent),
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
@@ -107,20 +115,13 @@ internal fun ProviderInlineField(
             .border(if (focused) 1.dp else 0.5.dp, outline, shape)
             .onFocusChanged { focused = it.isFocused }
             .testTag("providers-inline-field-${label.lowercase().replace(" ", "-")}")
+            .semantics { contentDescription = label }
             .padding(horizontal = 12.dp, vertical = 12.dp),
         decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = foreground.copy(alpha = 0.55f),
-                    )
-                }
-                innerTextField()
-            }
+            Box(contentAlignment = Alignment.CenterStart) { innerTextField() }
         },
     )
+    }
 }
 
 /**
@@ -257,11 +258,10 @@ internal fun ProviderLastFmAccountForm() {
                 icon = Icons.Rounded.History,
                 title = "Ativar Last.fm",
                 trailing = {
-                    Switch(
+                    NativeSettingsToggle(
                         checked = lastfmEnabled,
                         onCheckedChange = { value -> changeListeningChoice { AppSettings.setLastfmEnabledFromLegacyUi(value) } },
                         enabled = !busy,
-                        colors = appleSettingsSwitchColors(),
                     )
                 },
                 onClick = { changeListeningChoice { AppSettings.setLastfmEnabledFromLegacyUi(!lastfmEnabled) } },
@@ -271,11 +271,10 @@ internal fun ProviderLastFmAccountForm() {
                 icon = Icons.Rounded.GraphicEq,
                 title = "Scrobbling",
                 trailing = {
-                    Switch(
+                    NativeSettingsToggle(
                         checked = scrobbleEnabled,
                         onCheckedChange = { value -> changeListeningChoice { AppSettings.setLastfmScrobbleEnabledFromLegacyUi(value) } },
                         enabled = !busy,
-                        colors = appleSettingsSwitchColors(),
                     )
                 },
                 onClick = { changeListeningChoice { AppSettings.setLastfmScrobbleEnabledFromLegacyUi(!scrobbleEnabled) } },
@@ -284,10 +283,9 @@ internal fun ProviderLastFmAccountForm() {
             SettingsRow(
                 title = "Reprodução atual",
                 trailing = {
-                    Switch(
+                    NativeSettingsToggle(
                         checked = nowPlayingEnabled,
                         onCheckedChange = AppSettings::setLastfmNowPlaying,
-                        colors = appleSettingsSwitchColors(),
                     )
                 },
                 onClick = { AppSettings.setLastfmNowPlaying(!nowPlayingEnabled) },
@@ -296,10 +294,9 @@ internal fun ProviderLastFmAccountForm() {
             SettingsRow(
                 title = "Somente artista principal",
                 trailing = {
-                    Switch(
+                    NativeSettingsToggle(
                         checked = primaryArtistOnly,
                         onCheckedChange = AppSettings::setLastfmPrimaryArtistOnly,
-                        colors = appleSettingsSwitchColors(),
                     )
                 },
                 onClick = { AppSettings.setLastfmPrimaryArtistOnly(!primaryArtistOnly) },

@@ -218,6 +218,24 @@ internal fun TopBarDownloadAction(
 fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val session by DownloadSession.state.collectAsStateWithLifecycle()
+    DownloadManagerContent(
+        session=session,
+        onCancel={ Downloads.cancel(it.videoId) },
+        onRetry={ Downloads.enqueue(context,it.song,it.from) },
+        onClear={ DownloadSession.clear();onDismiss() },
+        modifier=modifier,
+    )
+}
+
+/** The real sheet body, independent of download execution for visual validation. */
+@Composable
+internal fun DownloadManagerContent(
+    session: DownloadSession.State,
+    onCancel: (DownloadSession.Item) -> Unit,
+    onRetry: (DownloadSession.Item) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // Newest ask last, the order the queue will actually reach them in.
     val items = remember(session.items) { session.items.sortedBy { it.sequence } }
 
@@ -253,17 +271,14 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                         // would drop it from the list, which is the one thing
                         // this sheet exists to still be showing.
                         items.filterNot { it.progress.settled }
-                            .forEach { Downloads.cancel(it.videoId) }
+                            .forEach(onCancel)
                     },
                 )
             } else {
                 NativeInlineTextAction(
                     label = stringResource(R.string.clear),
                     subdued = true,
-                    onClick = {
-                        DownloadSession.clear()
-                        onDismiss()
-                    },
+                    onClick = onClear,
                 )
             }
         }
@@ -296,8 +311,13 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
             items(items, key = { it.videoId }) { item ->
                 DownloadManagerRow(
                     item = item,
-                    onCancel = { Downloads.cancel(item.videoId) },
-                    onRetry = { Downloads.enqueue(context, item.song, item.from) },
+                    onCancel = { onCancel(item) },
+                    onRetry = { onRetry(item) },
+                )
+                if (item != items.lastOrNull()) HorizontalDivider(
+                    modifier = Modifier.padding(start = 82.dp, end = 20.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outline,
                 )
             }
         }
@@ -318,7 +338,8 @@ private fun DownloadManagerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .testTag("native-download-row-${item.videoId}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
@@ -417,7 +438,7 @@ private fun DownloadManagerRow(
         when {
             failed != null -> RowAction(Icons.Rounded.Refresh, stringResource(R.string.retry), onRetry)
             !progress.settled -> RowAction(Icons.Rounded.Close, stringResource(R.string.cancel), onCancel)
-            else -> Spacer(Modifier.width(36.dp))
+            else -> Spacer(Modifier.width(40.dp))
         }
     }
 }
@@ -441,9 +462,9 @@ private fun RowAction(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(40.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button,onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -492,7 +513,7 @@ private val GLYPH_IN_RING = 15.dp
 private val GLYPH_SIZE = 22.dp
 
 /** A row's cover: under a track row's 52dp, since this is a status list. */
-private val ART_SIZE = 44.dp
+private val ART_SIZE = 48.dp
 
 /** How much of the screen the list may take before it scrolls instead. */
 private val LIST_MAX_HEIGHT = 380.dp

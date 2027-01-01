@@ -10,7 +10,11 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.clickable
 import com.music.aria.ui.components.longPressMenuClickable
-import com.music.aria.ui.components.NativeInlineTextAction
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
 import com.music.aria.playback.CanonicalCollectionIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -355,16 +359,19 @@ internal fun CanonicalRecentAdditionsShelf(
     ) {
         androidx.compose.foundation.layout.Row(
             modifier = Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Ver todos", onClick = onSeeAll)
                 .padding(start = PAGE_GUTTER, end = PAGE_GUTTER),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 "Adições Recentes",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            NativeInlineTextAction(label = "Ver todos", onClick = onSeeAll)
+            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
         // The Library already has a snapping/lazy shelf; reuse it rather than
         // recreating a horizontalScroll Row for recent local recordings.

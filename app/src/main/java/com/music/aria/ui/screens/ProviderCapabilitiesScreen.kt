@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -35,7 +34,7 @@ import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderChoice
 import com.music.aria.data.providers.ProviderInventoryEntry
 import com.music.aria.data.providers.ProviderReadiness
-import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.components.NativeSettingsToggle
 
 /**
  * A pushed Settings page, not an AlertDialog or a second provider inventory.
@@ -107,11 +106,10 @@ internal fun ProviderCapabilitiesScreen(
                     // switch until the credential/server makes this exact
                     // capability eligible. An existing opt-out is preserved.
                     trailing = if (ready) ({
-                        Switch(
+                        NativeSettingsToggle(
                             checked = choiceEnabled,
                             onCheckedChange = { onToggle(row.entry, it) },
                             enabled = !saving && !loading,
-                            colors = appleSettingsSwitchColors(),
                             modifier = Modifier
                                 .testTag("providers-function-switch-${capability.name}")
                                 .semantics {

@@ -2297,7 +2297,7 @@ internal fun NativeUnifiedLibraryCategoryHeader(
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = palette.onBackground,
-            modifier = Modifier.padding(start = PAGE_GUTTER + 16.dp, end = PAGE_GUTTER),
+            modifier = Modifier.padding(start = PAGE_GUTTER + 4.dp, end = PAGE_GUTTER),
         )
         Spacer(Modifier.height(8.dp))
         NativeDetailSearchField(

@@ -37,8 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.components.NativeSettingsToggle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -969,10 +968,9 @@ internal fun ProviderRemoteLibraryRow(
         // A real persisted source gate exists for WebDAV/SMB. The switch
         // appears only AFTER configuration, and does not erase credentials.
         if (configured && target != ProviderRemoteLibraryTarget.OPEN_SUBSONIC) {
-            Switch(
+            NativeSettingsToggle(
                 checked = enabled,
                 onCheckedChange = onToggle,
-                colors = appleSettingsSwitchColors(),
                 modifier = Modifier.testTag("providers-remote-switch-${target.name.lowercase()}"),
             )
         }
@@ -1079,11 +1077,10 @@ private fun ProviderSettingRow(
             it.entry.readiness == ProviderReadiness.READY
         }
         if (!editing && available) {
-            Switch(
+            NativeSettingsToggle(
                 checked = savedEnabled,
                 onCheckedChange = onToggle,
                 enabled = !saving && available,
-                colors = appleSettingsSwitchColors(),
                 modifier = Modifier.testTag("providers-group-switch-${group.key.providerId}")
                     .semantics {
                     contentDescription = group.title

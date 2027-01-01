@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -162,11 +163,10 @@ fun LibraryScreen(
                         style = if (navigationHome) AppleTextRoles.libraryLandingTitle(
                             MaterialTheme.typography.headlineLarge,
                         ) else MaterialTheme.typography.displayLarge,
-                        color = if (navigationHome) androidx.compose.ui.graphics.Color.White
-                            else MaterialTheme.colorScheme.onBackground,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(
-                            start = if (navigationHome) 18.dp else PAGE_GUTTER,
-                            end = if (navigationHome) 18.dp else PAGE_GUTTER,
+                            start = PAGE_GUTTER,
+                            end = PAGE_GUTTER,
                             top = if (navigationHome) 4.dp else 8.dp,
                             bottom = if (navigationHome) 0.dp else 8.dp,
                         ),
@@ -316,7 +316,8 @@ private fun LibraryLinkList(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                     .heightIn(min = if (compact) 44.dp else 54.dp)
+                     .heightIn(min = if (compact) 48.dp else 54.dp)
+                    .testTag("native-library-category-row")
                     .clickable(enabled = link.enabled) {
                         link.onClick?.invoke() ?: onClick(link.item)
                     }

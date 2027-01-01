@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -20,7 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.R
 import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.settings.AppSettings
-import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.components.NativeSettingsToggle
 
 /**
  * The three real Local Music settings previously under Settings > Música local.
@@ -73,10 +72,9 @@ internal fun ProviderLocalLibrarySettings() {
             title = stringResource(R.string.filter_non_music_audio),
             subtitle = stringResource(R.string.filter_non_music_audio_subtitle),
             trailing = {
-                Switch(
+                NativeSettingsToggle(
                     checked = filterNonMusicAudio,
                     onCheckedChange = AppSettings::setFilterNonMusicAudio,
-                    colors = appleSettingsSwitchColors(),
                 )
             },
             onClick = { AppSettings.setFilterNonMusicAudio(!filterNonMusicAudio) },

@@ -1,6 +1,9 @@
 package com.music.aria.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -63,5 +66,25 @@ internal fun NativeSettingsSwitchIndicator(checked: Boolean, modifier: Modifier 
     ) {
         Box(Modifier.size(if (checked) NativeVisualMetrics.switchOnThumb else NativeVisualMetrics.switchOffThumb)
             .background(thumb, CircleShape))
+    }
+}
+
+/** Interactive native toggle; the painted geometry has a full 48dp touch target.
+ * Existing settings may also allow tapping the surrounding row. Keep the same
+ * callback for both targets, and preserve checked/disabled accessibility. */
+@Composable
+internal fun NativeSettingsToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier.size(NativeVisualMetrics.switchWidth,48.dp)
+            .toggleable(value=checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange)
+            .alpha(if(enabled) 1f else 0.45f),
+        contentAlignment=Alignment.Center,
+    ) {
+        NativeSettingsSwitchIndicator(checked=checked)
     }
 }
