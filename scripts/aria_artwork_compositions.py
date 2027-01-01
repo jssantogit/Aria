@@ -148,7 +148,7 @@ def main():
         for design in options(row):
             print("RENDER",design,flush=True)
             im,edge,t,m=draw(row,design,fonts)
-            files=original.save(im,out,design)
+            files=original.save(im,out,row["identity"]["id"]+"-"+design)
             with Image.open(out/files[0]["path"]) as decoded:images.append(decoded.convert("RGB"))
             records.append(dict(id=row["identity"]["id"],design=design,files=files,text=t,logo=m))
             edges.append(edge)
@@ -188,7 +188,7 @@ def main():
             if r is not None:
                 cid=r["identity"]["id"]
                 require(recipes[cid]==r,"foreign pilot")
-                if not candidates[cid]:candidates[cid]=(entry["control"],)
+                candidates.setdefault(cid,(entry["control"],))
     full=select_shelf(rows,candidates)
     counts=dict(Counter(v["state"] for v in full))
     require(counts.get("needs_alternate",0)==0 and counts["master"]==6,"unresolved composition conflict")
@@ -207,6 +207,9 @@ def main():
             s=base64.b64encode(buf.getvalue()).decode()
             for i in range(0,len(s),3200):print("ARIA_PAIR64",s[i:i+3200],flush=True)
     require(len({f["sha256"] for e in records for f in e["files"]})==32,"duplicate WebP")
+    for e in records:
+        for f in e["files"]:
+            require(sha((out/f["path"]).read_bytes())==f["sha256"],"overwritten variant")
     (out/"manifest.json").write_bytes(enc(dict(entries=records,distances=scores,series=report,state="review")))
     print("ARIA_FAMILY",report,"checks",checked,"min_distance",min(scores))
 
