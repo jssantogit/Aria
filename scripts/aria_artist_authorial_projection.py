@@ -78,7 +78,10 @@ def recipe(kind,scope,n):
     return dict(id=stable_id("aria_editorial_playlist",kind,scope),recipe=kind,scope=scope,eligible_recordings=n,
         member_policy="select_from_verified_artist_credit",ready_for_runtime=False)
 
-def profiles(db,generation,observed):
+def profiles(db,generation,observed,extras=()):
+    from aria_artist_collections import compile_artist
+    extras=iter(extras)
+    extra=next(extras,None)
     years=iter(itertools.groupby(db.execute("SELECT artist,year,n FROM ay WHERE n>=6 ORDER BY artist,year"),lambda r:r["artist"]))
     decades=iter(itertools.groupby(db.execute("SELECT artist,decade,n FROM ad WHERE n>=6 ORDER BY artist,decade"),lambda r:r["artist"]))
     y=next(years,None);d=next(decades,None)
@@ -103,10 +106,21 @@ def profiles(db,generation,observed):
             evidence="exact_direct_nonvideo_artist_credit",source_route=scope,recordings=row["n"],solo_recordings=row["solo"],
             small_credit_collaboration_recordings=row["collab"],station=station,panorama=panorama,collaborations=collaboration,
             discovery=discovery,related_artist_count=row["neighbors"],related_solo_candidates=row["related"],years=yr,decades=dec,year_policy="earliest_known_ordinary_group_year",popularity_policy="not_inferred_from_count")
+        if extra is not None and extra[0]==artist:
+            definitions=[]
+            for kind,pid,members in compile_artist(uid,scope,extra[1]):
+                definition=recipe(kind,scope,len(members))
+                definition["member_policy"]="verified_artist_recipe_v1"
+                definitions.append(definition)
+                observed[kind]+=1
+                observed["extended_routes"]+=1
+                yield f"entity/aria_editorial_playlist/{pid}/members",members
+            if definitions:profile["collections"]=definitions
+            extra=next(extras,None)
         observed["artists"]+=1;observed["years"]+=len(yr);observed["decades"]+=len(dec)
         observed["stations_self_sufficient"]+=int(station["self_sufficient"]);observed["panoramas"]+=int(panorama is not None);observed["collaborations"]+=int(collaboration is not None);observed["discoveries"]+=int(discovery is not None);observed["stations_verified_pool"]+=int(station["verified_pool_sufficient"])
         yield f"entity/musicbrainz_artist/{uid}/aria_authorial_profile",[profile]
-    require(y is None and d is None,"unconsumed date profiles")
+    require(extra is None and y is None and d is None,"unconsumed date profiles")
 
 def global_collections(db,generation):
     sql="""
@@ -155,7 +169,12 @@ def save_recording_years(db,path,generation):
     return n
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);ap.add_argument("--reference",type=Path,required=True)
+    ap.add_argument("--extended",action="store_true")
+    ap.add_argument("--popularity",type=Path)
+    ap.add_argument("--artist-facts",type=Path)
+    a=ap.parse_args()
+    require(a.extended or not (a.popularity or a.artist_facts),"extended projection required")
     a.output.mkdir(parents=True,exist_ok=False);here=a.reference;NEEDED["artist_authorial"]=("base",)
     fmt=read(here/"aria_index_editorial_format_pins.json")
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as td:
@@ -165,9 +184,12 @@ def main():
             db.execute("PRAGMA temp_store=FILE")
             attach_formats(db,stage,fmt);years=prepare_years(db);coverage=prepare_profiles(db)
             observed=collections.Counter()
-            profile_root=build(a.output/"artist-profiles",m["generation"],profiles(db,m["generation"],observed),
+            from aria_artist_collections import evidence_stream
+            extras=evidence_stream(db,m["generation"],read(a.popularity) if a.popularity else None,
+                                   read(a.artist_facts) if a.artist_facts else None) if a.extended else ()
+            profile_root=build(a.output/"artist-profiles",m["generation"],profiles(db,m["generation"],observed,extras),
                 dict(family="entities",policy=POLICY,full_proof_sha256=fsha,scope="artist_recipe_eligibility_not_playback"))
-            require(profile_root["route_count"]==observed["artists"]==coverage["artists_with_audio"] and observed["years"]==coverage["artist_year_playlists_eligible"] and observed["decades"]==coverage["artist_decade_playlists_eligible"] and observed["stations_self_sufficient"]==coverage["artist_station_self_sufficient"] and observed["panoramas"]==coverage["artist_panorama_eligible"] and observed["collaborations"]==coverage["artist_collaborations_eligible"] and observed["discoveries"]==coverage["artist_discovery_eligible"] and observed["stations_verified_pool"]==coverage["artist_station_with_verified_related_pool"],"profile count reconciliation")
+            require(profile_root["route_count"]-observed["extended_routes"]==observed["artists"]==coverage["artists_with_audio"] and observed["years"]==coverage["artist_year_playlists_eligible"] and observed["decades"]==coverage["artist_decade_playlists_eligible"] and observed["stations_self_sufficient"]==coverage["artist_station_self_sufficient"] and observed["panoramas"]==coverage["artist_panorama_eligible"] and observed["collaborations"]==coverage["artist_collaborations_eligible"] and observed["discoveries"]==coverage["artist_discovery_eligible"] and observed["stations_verified_pool"]==coverage["artist_station_with_verified_related_pool"],"profile count reconciliation")
             # Probe a deterministic spread by exact MBID, not artist name.
             profile_probes=0
             for r in db.execute("SELECT a.mbid,t.n FROM at t JOIN base.disc_artist a ON a.id=t.artist WHERE a.id%997=0 ORDER BY a.id"):

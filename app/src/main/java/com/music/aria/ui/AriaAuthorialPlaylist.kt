@@ -39,6 +39,15 @@ internal fun ariaAuthorialEvidence(kind:String,raw:JsonObject):AriaAuthorialEvid
 
 internal data class AriaAuthorialCandidate(val row:CanonicalCatalogSearchRow,val evidence:AriaAuthorialEvidence,val popularity:AriaPopularity=AriaPopularity())
 internal enum class AriaAuthorialRecipe(val id:String) { PANORAMA("genre_panorama"), DISCOVERY("genre_discovery"), YEAR("genre_year"), DECADE("genre_decade"), GLOBAL_YEAR("global_year"), GLOBAL_DECADE("global_decade"), ARTIST_PANORAMA("artist_panorama"), ARTIST_COLLABORATIONS("artist_collaborations"), ARTIST_YEAR("artist_year"), ARTIST_DECADE("artist_decade"), ARTIST_DISCOVERY("artist_discovery"),
+    ARTIST_ESSENTIALS("artist_essentials"),
+    ARTIST_DEEP_CUTS("artist_deep_cuts"),
+    ARTIST_CAREER("artist_career"),
+    ARTIST_GUEST("artist_guest"),
+    ARTIST_LIVE("artist_live"),
+    ARTIST_ACOUSTIC("artist_acoustic"),
+    ARTIST_REMIXES("artist_remixes"),
+    ARTIST_INFLUENCES("artist_influences"),
+    ARTIST_RELATED("artist_related"),
     ESSENTIALS("genre_essentials"), COUNTRY("country_artists"), SCENE("scene"), CROSSOVER("genre_intersection"),
     INSTRUMENTAL("instrumental"), ACOUSTIC("acoustic"), MOOD("mood"), ACTIVITY("context_activity")
 }

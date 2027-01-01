@@ -276,6 +276,46 @@ class AriaSignedAuthorialCatalogTest{
         val nextMixed=mixed.next()!!
         assertEquals(20,nextMixed.candidates.size)
         assertTrue(nextMixed.candidates.none{it.recordingId in window.candidates.map{r->r.recordingId}})
+        val evidencePolicy="verified_artist_recipe_v1"
+        val extended=ariaArtistCollectionTitles.keys.map{kind->
+            JsonObject(recipe(kind,artistScope,6)+("member_policy" to JsonPrimitive(evidencePolicy)))
+        }
+        val extendedProfile=JsonObject(profile+("collections" to JsonArray(extended)))
+        fun extraCatalog(invalid:Boolean):AriaSignedAuthorialCatalog{
+            val routes=mutableMapOf(profileRoute to listOf(extendedProfile))
+            for((offset,kind) in ariaArtistCollectionTitles.keys.withIndex()){
+                val key=ariaSignedCollectionId("aria_editorial_playlist",kind,artistScope)
+                routes["entity/aria_editorial_playlist/$key/members"]=(0..5).map{i->buildJsonObject{
+                    member(i).forEach{(k,v)->put(k,v)}
+                    putJsonObject("identity"){put("namespace","musicbrainz_recording");put("id",UUID(10L+offset,i.toLong()).toString())}
+                    put("artist_id",aid);put("recipe_id",key);put("is_video",false)
+                    put("evidence",evidencePolicy);put("credit_artist_count",if(kind=="artist_guest")2 else 1)
+                    put("original_year",if(invalid)2000 else 2000+i)
+                    put("group_id",UUID(5,i.toLong()).toString())
+                    put("year_evidence","earliest_known_ordinary_group_year")
+                    if(!invalid)put("artist_percentile",if(kind=="artist_deep_cuts")0.2 else 0.8)
+                    put("version_type",if(invalid)"unknown" else if(kind=="artist_remixes")"remix" else kind.removePrefix("artist_"))
+                    put("credit_role",if(invalid)"unknown" else "guest");put("proof_id","verified")
+                    put("related_artist_id",if(invalid)aid else UUID(3,i.toLong()).toString())
+                    put("relation",if(kind=="artist_related")"verified_similarity" else "documented_influence")
+                }}
+            }
+            return AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
+                Pages("entities",routes)){allowed}
+        }
+        for(invalid in listOf(false,true)){
+            val catalog=extraCatalog(invalid)
+            val extendedArtist=checkNotNull(catalog.artistProfile(aid))
+            assertEquals(9,extendedArtist.collections.size)
+            for(def in extendedArtist.collections){
+                val desc=catalog.artistPlaylist(extendedArtist,def)
+                if(invalid)assertNull(def.recipe,desc) else {
+                    val entry=checkNotNull(desc){def.recipe}
+                    assertEquals(6,catalog.members(entry)!!.members.size)
+                    assertNotNull(AriaSignedPlaylistPresentation(catalog,entry).handle{allowed})
+                }
+            }
+        }
         val parsed=source.artistProfile(aid)!!
         assertEquals(44,parsed.recordings);assertEquals(8,parsed.discovery!!.eligibleRecordings)
         assertEquals(2020,parsed.years.single().bucket)

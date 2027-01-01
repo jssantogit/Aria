@@ -4,6 +4,8 @@ on:
     branches: [feat/aria-genre-essentials-20261231, feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
     paths:
       - 'app/src/**'
+      - 'scripts/aria_artist_*.py'
+      - 'scripts/test_aria_artist_*.py'
       - 'scripts/aria_authorial_bank_projection.py'
       - 'scripts/test_aria_authorial_bank_projection.py'
       - 'scripts/aria_genre_journey.py'
@@ -231,7 +233,11 @@ jobs:
       - name: Test unsigned genre projection and exclusions
         env:
           PYTHONPATH: index-ref/scripts:scripts
-        run: python3 scripts/test_aria_authorial_bank_projection.py
+        run: |
+          set -eu
+          for suite in authorial_bank_projection artist_authorial_projection artist_member_projection artist_related_projection artist_collections; do
+            python3 "scripts/test_aria_$suite.py"
+          done
   genre-essentials:
     permissions:
       contents: read
