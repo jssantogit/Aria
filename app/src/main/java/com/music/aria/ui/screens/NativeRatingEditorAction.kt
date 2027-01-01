@@ -77,7 +77,7 @@ internal fun NativeRatingEditorAction(
             Text(
                 text = label,
                 color = colors.ink,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if(emphasized) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 10.dp),

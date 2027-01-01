@@ -367,7 +367,7 @@ internal fun CanonicalRecordingFeedbackPanel(
     val modalWidth = modalWidthDp.dp
     // Keep the familiar large stars wherever five slots safely fit. Only
     // narrow multi-window layouts reduce their size.
-    val modalGlyphSize = ratingEditorModalGlyphSizeDp(LocalConfiguration.current.screenWidthDp).dp
+    val modalGlyphSize = ratingEditorModalGlyphSizeDp(LocalConfiguration.current.screenWidthDp).coerceAtMost(38).dp
     val ratingEditorContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth()
@@ -395,9 +395,9 @@ internal fun CanonicalRecordingFeedbackPanel(
                 text = stringResource(Res.string.recording_feedback_dialog_title),
                 modifier = Modifier.fillMaxWidth().testTag("native-rating-modal-title"),
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 22.sp,
-                    lineHeight = 27.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = sheetForeground,
                 textAlign = TextAlign.Center,

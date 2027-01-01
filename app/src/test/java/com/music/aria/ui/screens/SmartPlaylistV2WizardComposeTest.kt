@@ -19,6 +19,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
@@ -51,6 +54,15 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SmartPlaylistV2WizardComposeTest {
     @get:Rule val compose = createComposeRule()
+    private fun openContents() {
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
+        compose.onNodeWithTag("playlist-composer-contents").performClick()
+    }
+    private fun openFullPreview() {
+        compose.onNodeWithTag("playlist-wizard-primary-action").performClick()
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ver tudo"))
+        compose.onNodeWithText("Ver tudo").performClick()
+    }
 
     @Test fun emptyPlaylistSuggestionsShowFiveDistinctAvailableTracksAndRotateWithoutFabrication() {
         val rows = (1..12).map { index ->
@@ -235,7 +247,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithText("Datas e lançamentos").performClick()
@@ -369,12 +381,12 @@ class SmartPlaylistV2WizardComposeTest {
         // Choose the playlist type before selecting its playable sources.
         // The source options depend on whether the playlist is normal or smart.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
-        compose.onNodeWithText("Tipo de playlist").assertExists()
         compose.onNodeWithTag("playlist-kind-smart").assertIsSelected()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-source-selector"))
         compose.onNodeWithText("Fontes de origem").assertExists()
         compose.onNodeWithTag("playlist-source-selector").assertExists()
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithTag("native-detail-search-field").assertExists()
@@ -402,7 +414,7 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithTag("playlist-kind-normal").assertExists().assertIsSelected()
         compose.onNodeWithTag("playlist-kind-smart").assertDoesNotExist()
-        compose.onNodeWithText("Escolha suas músicas").assertExists()
+        compose.onNodeWithText("Normal").assertExists()
     }
 
     @Test fun reviewDisplaysOnlyReturnedCanonicalPreviewMetadata() {
@@ -427,8 +439,8 @@ class SmartPlaylistV2WizardComposeTest {
                 onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
-        compose.onNodeWithText("Revisar playlist").performClick()
+        openContents()
+        openFullPreview()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(5)
         compose.onNodeWithText("Hurt").assertExists()
         compose.onNodeWithText("NewJeans").assertExists()
@@ -460,7 +472,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         // A LazyColumn intentionally does not compose off-screen recording rows.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Faixa exata").performClick()
@@ -497,7 +509,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(2)
         compose.onNodeWithText("SAY MY NAME").assertExists()
         compose.onNodeWithTag("canonical-album-picker-release:verified").assertExists()
@@ -533,7 +545,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithText("Selecionadas: 0").assertExists()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithContentDescription("Adicionar álbum inteiro").performClick()
@@ -571,7 +583,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Get Up").performClick()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
@@ -608,8 +620,8 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
-        compose.onNodeWithText("Revisar playlist").performClick()
+        openContents()
+        openFullPreview()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(83)
         compose.onNodeWithText("Track 81").assertExists()
         compose.onNodeWithText("Artist 81").assertExists()
@@ -695,7 +707,7 @@ class SmartPlaylistV2WizardComposeTest {
             org.robolectric.RuntimeEnvironment.getApplication()
                 .getString(com.music.aria.R.string.cancel),
         ).performClick()
-        compose.onNodeWithText("Editar regras").performClick()
+        openContents()
         compose.onNodeWithText("Regras da playlist").assertExists()
     }
 
@@ -719,10 +731,10 @@ class SmartPlaylistV2WizardComposeTest {
             )
         }
         compose.onNodeWithText("Editar filtro").assertExists()
-        compose.onNodeWithText("Nome do filtro").assertExists()
-        compose.onNodeWithText("Nome da playlist").assertDoesNotExist()
-        compose.onNodeWithText("Descrição (opcional)").assertDoesNotExist()
-        compose.onNodeWithText("Editar regras").performClick()
+        compose.onNodeWithContentDescription("Nome do filtro").assertExists()
+        compose.onNodeWithContentDescription("Nome da playlist").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Descrição (opcional)").assertDoesNotExist()
+        openContents()
         compose.onNodeWithText("Regras do filtro").assertExists()
         compose.onNodeWithText("Limite e ordenação").assertDoesNotExist()
     }
@@ -847,13 +859,13 @@ class SmartPlaylistV2WizardComposeTest {
             )
         }
         compose.onNodeWithText("Novo filtro").assertExists()
-        compose.onNodeWithText("Nome do filtro").assertExists()
-        compose.onNodeWithText("Nome da playlist").assertDoesNotExist()
-        compose.onNodeWithText("Descrição (opcional)").assertDoesNotExist()
-        compose.onNodeWithText("Editar regras").performClick()
+        compose.onNodeWithContentDescription("Nome do filtro").assertExists()
+        compose.onNodeWithContentDescription("Nome da playlist").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Descrição (opcional)").assertDoesNotExist()
+        openContents()
         compose.onNodeWithText("Regras do filtro").assertExists()
         compose.onNodeWithText("Concluir regras").performClick()
-        compose.onNodeWithText("Salvar filtro").performClick()
+        compose.onNodeWithTag("playlist-composer-save").performClick()
         compose.runOnIdle { assertEquals(1, saves) }
     }
 
@@ -965,7 +977,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithText("Nenhuma condição adicionada").assertExists()
         // Scroll to the primary empty-state action on Robolectric's compact viewport.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
@@ -1012,11 +1024,12 @@ class SmartPlaylistV2WizardComposeTest {
         // Identity retains the real artwork; the editorial source summary
         // remains below the fold on Robolectric's compact test window.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-source-selector"))
         compose.onNodeWithText("Fontes de origem").assertExists()
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithText("Regras da playlist").assertExists()
-        compose.onNodeWithText("Grupo 1").assertExists()
-        compose.onNodeWithText("Revisar playlist").performClick()
+        compose.onNodeWithText("Título",substring=true).assertExists()
+        openFullPreview()
         compose.onNodeWithText("Revisar e criar").assertExists()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
         compose.onNodeWithText("Prévia").assertExists()
@@ -1075,7 +1088,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         // The condition card follows the heading and join card in the LazyColumn.
         // Scroll it into the viewport before injecting a physical touch.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(2)
@@ -1103,7 +1116,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(2)
         compose.onNodeWithContentDescription("Expandir").performClick()
         compose.onNodeWithContentDescription("Recolher").assertExists()
@@ -1134,8 +1147,8 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = query, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
-        compose.onNodeWithText("Revisar playlist").performClick()
+        openContents()
+        openFullPreview()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
         compose.onNodeWithText("Prévia").assertExists()
         compose.onNodeWithText("1 música encontrada").assertExists()
@@ -1163,7 +1176,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithText("Músicas e metadados").performClick()
@@ -1199,24 +1212,24 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithText("Externo").performClick()
         // Group items are lazy; the second child can be outside the compact
         // test viewport until the enclosing LazyColumn is scrolled.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
-        compose.onNodeWithText("Condição 2").assertExists()
+        compose.onNodeWithTag("playlist-rule-child-1").assertExists()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
-        compose.onNodeWithText("Condição 1").performClick()
-        compose.onNodeWithText("Condição 2").assertDoesNotExist()
+        compose.onNodeWithTag("playlist-rule-child-0").performClick()
+        compose.onNodeWithTag("playlist-rule-child-1").assertDoesNotExist()
         compose.onNodeWithTag("apple-toolbar-back-button").performClick()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
-        compose.onNodeWithText("Condição 2").assertExists()
+        compose.onNodeWithTag("playlist-rule-child-1").assertExists()
         // Save is navigation too; it must not jump over the parent group.
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
-        compose.onNodeWithText("Condição 1").performClick()
+        compose.onNodeWithTag("playlist-rule-child-0").performClick()
         compose.onNodeWithText("Salvar grupo").performClick()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
-        compose.onNodeWithText("Condição 2").assertExists()
+        compose.onNodeWithTag("playlist-rule-child-1").assertExists()
     }
 
     @Test fun reopeningAConditionCategoryStartsAtTopRatherThanAnOldScrollPosition() {
@@ -1237,7 +1250,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithText("Músicas e metadados").performClick()
@@ -1270,7 +1283,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithText("Músicas e metadados").performClick()
@@ -1302,7 +1315,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithText("Músicas e metadados").performClick()
@@ -1313,7 +1326,7 @@ class SmartPlaylistV2WizardComposeTest {
 
         // The field search is local to its category. It must not become
         // a global query on the preceding category-selection page.
-        compose.onNodeWithTag("playlist-category-grid").assertExists()
+        compose.onNodeWithTag("playlist-composer-category-list").assertExists()
         compose.onNodeWithText("Avaliações").assertExists()
         compose.onNodeWithText("Avaliação em estrelas").assertDoesNotExist()
     }
@@ -1362,7 +1375,7 @@ class SmartPlaylistV2WizardComposeTest {
                 currentPreviewQuery = null, onManage = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar primeira condição").performClick()
         compose.onNodeWithContentDescription("Buscar condições")
@@ -1420,7 +1433,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onBack = {},
             )
         }
-        compose.onNodeWithText("Continuar").performClick()
+        openContents()
         compose.onNodeWithText("Grupo 1").performClick()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(3)
         compose.onNodeWithText("Adicionar condição").performClick()

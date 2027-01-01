@@ -355,7 +355,7 @@ fun <T : Any> HeldContextMenu(
                     .then(
                         if (heldActionsUseHaze(reduceDynamicBlur)) Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(plate.copy(alpha = 0.58f)),
+                            style = HazeMaterials.regular(plate.copy(alpha = 0.76f)),
                         ) else Modifier,
                     )
                     .border(0.5.dp, hairline, menuShape)

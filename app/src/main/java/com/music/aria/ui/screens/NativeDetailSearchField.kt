@@ -106,12 +106,12 @@ internal fun NativeDetailSearchField(
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!appleLibraryCategoryStyle) {
+        run {
             Icon(
                 imageVector = AriaIcons.Search,
                 contentDescription = null,
                 tint = palette.onBackgroundVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if(appleLibraryCategoryStyle)20.dp else 18.dp).testTag("native-detail-search-glyph"),
             )
             Spacer(Modifier.width(10.dp))
         }

@@ -298,8 +298,8 @@ class PlaylistEditorPresentationTest {
                 )
             }
         }
-        compose.onNodeWithText("1.").assertExists()
-        compose.onNodeWithText("2.").assertExists()
+        compose.onNodeWithText("1.").assertDoesNotExist()
+        compose.onNodeWithText("2.").assertDoesNotExist()
         compose.onAllNodesWithTag("playlist-field-icon", useUnmergedTree = true)
             .assertCountEquals(0)
         compose.onAllNodesWithTag("playlist-field-row").assertCountEquals(2)

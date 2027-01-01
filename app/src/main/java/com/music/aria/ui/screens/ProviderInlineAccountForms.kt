@@ -98,7 +98,12 @@ internal fun ProviderInlineField(
                 .semantics{contentDescription=label}.padding(vertical=10.dp),
             decorationBox={ inner ->
                 Box(contentAlignment=Alignment.CenterStart) {
-                    if(value.isEmpty()) Text(if(wide && label=="URL do servidor") "https://" else "—",
+                    if(value.isEmpty()) Text(when {
+                        label=="URL do servidor" -> "https://"
+                        secret -> "Digite a senha"
+                        label=="Usuário" -> "Digite o usuário"
+                        else -> "Preencher"
+                    },
                         style=MaterialTheme.typography.bodyMedium,
                         color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.8f))
                     inner()

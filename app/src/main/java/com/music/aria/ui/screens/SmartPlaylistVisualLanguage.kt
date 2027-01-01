@@ -440,41 +440,15 @@ internal fun PlaylistWizardKindCards(
     onSmart: () -> Unit,
     locked: Boolean = false,
 ) {
-    if (locked) {
-        // A source-triggered creation flow can produce only one kind. Reuse
-        // the original selected card as a read-only, full-width tile rather
-        // than leaving a half-width gap or implying a changeable type.
-        PlaylistWizardKindCard(
-            title = if (normalSelected) "Normal" else "Inteligente",
-            detail = if (normalSelected) "Escolha suas músicas" else "Organize por regras",
-            icon = if (normalSelected) PlaylistEditorIcons.Music else PlaylistEditorIcons.Filters,
-            selected = true,
-            onClick = null,
-            tag = if (normalSelected) "playlist-kind-normal" else "playlist-kind-smart",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        return
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PlaylistWizardKindCard(
-            title = "Normal", detail = "Escolha suas músicas",
-            icon = PlaylistEditorIcons.Music,
-            selected = normalSelected,
-            onClick = onNormal,
-            tag = "playlist-kind-normal",
-            modifier = Modifier.weight(1f),
-        )
-        PlaylistWizardKindCard(
-            title = "Inteligente", detail = "Organize por regras",
-            icon = PlaylistEditorIcons.Filters,
-            selected = !normalSelected,
-            onClick = onSmart,
-            tag = "playlist-kind-smart",
-            modifier = Modifier.weight(1f),
-        )
+    SettingsGroupSurface {
+        Row(Modifier.fillMaxWidth().padding(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(!locked || normalSelected) PlaylistComposerKind(
+                "Normal",normalSelected,if(locked)null else onNormal,
+                Modifier.weight(1f),"playlist-kind-normal")
+            if(!locked || !normalSelected) PlaylistComposerKind(
+                "Inteligente",!normalSelected,if(locked)null else onSmart,
+                Modifier.weight(1f),"playlist-kind-smart")
+        }
     }
 }
 
@@ -562,18 +536,7 @@ internal fun PlaylistWizardExpandableSourceSelector(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Text(
-            "Fontes de origem",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        SettingsGroupSurface(
-            modifier = Modifier.border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                shape = GroupShape,
-            ),
-        ) {
+        SettingsGroupSurface {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -587,27 +550,14 @@ internal fun PlaylistWizardExpandableSourceSelector(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = choice.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = choice.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = choice.caption,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+                    Text("Fontes de origem",style=MaterialTheme.typography.bodyLarge,
+                        color=MaterialTheme.colorScheme.onSurface)
+                    Text(choice.title,style=MaterialTheme.typography.bodySmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                 }
                 Icon(
                     imageVector = if (expanded) PlaylistEditorIcons.ChevronUp
@@ -796,13 +746,7 @@ internal fun PlaylistWizardFieldList(options: List<PlaylistWizardNavOption>) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        text = "${index + 1}.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(width = 24.dp, height = 28.dp),
-                        textAlign = TextAlign.Center,
-                    )
+
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -822,7 +766,7 @@ internal fun PlaylistWizardFieldList(options: List<PlaylistWizardNavOption>) {
             }
             if (index < options.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 48.dp),
+                    modifier = Modifier.padding(start = 8.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
@@ -1068,4 +1012,26 @@ internal fun PlaylistWizardArtworkPlaceholder(
             .semantics { contentDescription = "Capa padrão da playlist" },
         iconFraction = 0.39f,
     )
+}
+
+@Composable
+private fun PlaylistComposerKind(title:String,selected:Boolean,onClick:(()->Unit)?,modifier:Modifier,tag:String) {
+    Box(modifier.heightIn(min=42.dp).clip(RoundedCornerShape(10.dp))
+        .background(if(selected)MaterialTheme.colorScheme.surface else Color.Transparent)
+        .then(if(onClick!=null)Modifier.clickable(role=Role.RadioButton,onClick=onClick) else Modifier)
+        .semantics{this.selected=selected}.testTag(tag),contentAlignment=Alignment.Center) {
+        Text(title,style=MaterialTheme.typography.bodyMedium,
+            color=if(selected)appleMusicKeyColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Category drill-in uses the same grouped navigation as musical settings. */
+@Composable
+internal fun PlaylistComposerCategoryList(options:List<PlaylistWizardNavOption>) {
+    SettingsGroupSurface(modifier=Modifier.testTag("playlist-composer-category-list")) {
+        options.forEachIndexed{index,option->
+            if(index>0)RowDivider()
+            SettingsRow(title=option.title,reserveIconSpace=false,onClick=option.onClick)
+        }
+    }
 }

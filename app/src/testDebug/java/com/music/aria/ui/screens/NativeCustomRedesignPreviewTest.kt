@@ -1,0 +1,272 @@
+package com.music.aria.ui.screens
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.music.aria.data.listening.*
+import com.music.aria.data.settings.LibrarySort
+import com.music.aria.data.settings.LibraryViewType
+import com.music.aria.ui.AppUi
+import com.music.aria.ui.AppUiHost
+import com.music.aria.ui.LocalReduceAnimations
+import com.music.aria.ui.components.*
+import com.music.aria.ui.theme.AriaTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Product composables, no catalog network requests or recording playback. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application=Application::class,sdk=[34],qualifiers="pt-rBR-w393dp-h852dp-xxhdpi")
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NativeCustomRedesignPreviewTest {
+    @get:Rule val ui=createComposeRule()
+    private lateinit var host: View
+    private val palette=listOf(0xFF234C61,0xFFB66F46,0xFF503E73,0xFF285D53)
+    // Same native NIO/ImageDecoder preflight as AriaArtworkDrawTest: Coil
+    // must not be the first background thread to initialise Android JNI.
+    private fun primeNativeArtworkDecoder() {
+        val sample=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+        val bytes=java.nio.ByteBuffer.allocateDirect(sample.byteCount)
+        sample.copyPixelsToBuffer(bytes)
+        bytes.rewind()
+        sample.copyPixelsFromBuffer(bytes)
+        val ints=java.nio.ByteBuffer.allocateDirect(sample.byteCount)
+            .order(java.nio.ByteOrder.nativeOrder()).asIntBuffer()
+        sample.copyPixelsToBuffer(ints)
+        ints.rewind()
+        sample.copyPixelsFromBuffer(ints)
+        val encoded=java.io.ByteArrayOutputStream().also {
+            check(sample.compress(Bitmap.CompressFormat.PNG,100,it))
+        }.toByteArray()
+        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(encoded,0,encoded.size))
+        val direct=java.nio.ByteBuffer.allocateDirect(encoded.size)
+        direct.put(encoded)
+        direct.flip()
+        val decoded=android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(direct)
+        ) { decoder,_,_-> decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE }
+        check(decoded.width==8 && decoded.height==8)
+        decoded.recycle()
+        sample.recycle()
+    }
+
+    private fun artwork(i:Int):String {
+        val file=File(RuntimeEnvironment.getApplication().cacheDir,"m3-library-fixture-$i.png")
+        val bitmap=Bitmap.createBitmap(480,480,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(bitmap)
+        val c=palette[i%palette.size].toInt()
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader=LinearGradient(0f,0f,480f,480f,c,0xFF111820.toInt(),Shader.TileMode.CLAMP)
+        canvas.drawRect(0f,0f,480f,480f,paint)
+        paint.shader=null
+        paint.color=0xDDDFD3AF.toInt()
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=6f
+        when (i % 3) {
+            0 -> canvas.drawCircle(240f,220f,144f,paint)
+            1 -> for(k in 0..4) canvas.drawLine(0f,80f+k*80f,480f,20f+k*80f,paint)
+            else -> {
+                canvas.drawOval(48f,48f,432f,432f,paint)
+                canvas.drawOval(100f,100f,380f,380f,paint)
+            }
+        }
+        paint.style=Paint.Style.FILL
+        paint.color=0x886B8592.toInt()
+        if(i%2==0)canvas.drawRect(90f,280f,390f,340f,paint)
+        else canvas.drawCircle(350f,120f,68f,paint)
+        file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        return file.toURI().toString()
+    }
+
+
+
+    private fun save(name:String,fromDialog:Boolean=false) {
+        ui.waitForIdle()
+        val target=File("build/custom-redesign-preview/$name.png")
+        checkNotNull(target.parentFile).mkdirs()
+        val bitmap=if(fromDialog)ui.onNodeWithTag("native-rating-modal").captureToImage().asAndroidBitmap() else ui.runOnIdle {
+            check(host.isLaidOut && host.width>0 && host.height>0)
+            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+        }
+        val colors=mutableSetOf<Int>()
+        for(y in 0 until bitmap.height step 8) for(x in 0 until bitmap.width step 8) colors.add(bitmap.getPixel(x,y))
+        check(colors.size>16) { "Empty capture: $name" }
+        target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+    }
+
+
+    @Test fun darkCustom()=screens(true)
+    @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
+    fun lightCustom()=screens(false)
+
+    private fun screens(dark:Boolean) {
+        primeNativeArtworkDecoder()
+        val prior=AppUi.hostOrNull
+        AppUi.install(object:AppUiHost {
+            override val swipeToPlayNext=MutableStateFlow(false)
+            override val homeRecentsViewType=MutableStateFlow(LibraryViewType.GRID)
+            override fun setHomeRecentsViewType(value:LibraryViewType){homeRecentsViewType.value=value}
+            override val pinnedPlaylists=MutableStateFlow(emptyList<String>())
+            override val librarySort=MutableStateFlow(LibrarySort.DEFAULT)
+            @Composable override fun downloadedIds():Set<String> = emptySet()
+        })
+        val rows=listOf("Mar aberto","Depois da luz","Céu de inverno").mapIndexed { i,title ->
+            V2DisplayRow("fixture-custom-$i",title,"Lumina",localArtworkUri=artwork(i))
+        }
+        val baseRule=SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL,listOf(
+            SmartPlaylistRule.Comparison(SmartPlaylistRuleField.GENRE,SmartPlaylistRuleOperator.CONTAINS,textValue="Jazz"),
+            SmartPlaylistRule.Comparison(SmartPlaylistRuleField.TITLE,SmartPlaylistRuleOperator.IS_PRESENT)
+        ))
+        val page=mutableIntStateOf(0)
+        val calls=mutableListOf<String>()
+        val prefix=if(dark)"dark" else "light"
+        try {
+            ui.setContent {
+                host=LocalView.current
+                AriaTheme(darkTheme=dark) {
+                    CompositionLocalProvider(LocalReduceAnimations provides true) {
+                        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,
+                            contentColor=MaterialTheme.colorScheme.onBackground) {
+                            key(page.intValue) {
+                                if(page.intValue<=2) {
+                                    var normal by remember { mutableStateOf(page.intValue==1) }
+                                    var name by remember { mutableStateOf(if(normal)"Noite de jazz" else "Jazz essencial") }
+                                    var rule by remember { mutableStateOf<SmartPlaylistRule>(baseRule) }
+                                    var selected by remember { mutableStateOf(rows.take(2).map{it.id}) }
+                                    var description by remember { mutableStateOf("Para ouvir com calma.") }
+                                    var sort by remember { mutableStateOf(SmartPlaylistV2Sort.TITLE_ASC) }
+                                    var limit by remember { mutableStateOf("100") }
+                                    SmartPlaylistV2WizardUi(name=name,rule=rule,sort=sort,limit=limit,seed="0",
+                                        preview=if(page.intValue==2)null else rows,loading=false,error=null,
+                                        editingId=null,editingFilterId=if(page.intValue==2)"fixture-filter" else null,
+                                        savedDefinitions=emptyList(),description=description,
+                                        onNameChange={name=it},onDescriptionChange={description=it},onChooseCover={calls+="cover"},
+                                        onRuleChange={rule=it},onSortChange={sort=it},onLimitChange={limit=it},
+                                        onSeedChange={},onPreview={},onSave={calls+="smart"},onSaveFilter={calls+="filter"},
+                                        normalMode=normal,normalRows=rows,normalSelectedRows=rows.filter{it.id in selected},
+                                        normalSelectedIds=selected,onNormalModeChange={normal=it},
+                                        onToggleNormalTrack={id->selected=if(id in selected)selected-id else selected+id},
+                                        onSaveNormal={calls+="normal"},availableSourceKeys=listOf("local-mediastore"),
+                                        onPreviewAction=null,currentPreviewQuery=if(page.intValue==2)null else SmartPlaylistV2Query(rule,sort,limit.toInt()),
+                                        onManage={calls+="manage"},onBack={calls+="back"})
+                                } else {
+                                    val haze=remember { HazeState() }
+                                    var held by remember { mutableStateOf<HeldItem?>(null) }
+                                    Box(Modifier.fillMaxSize()) {
+                                        Column(Modifier.fillMaxSize().hazeSource(haze).padding(horizontal=20.dp,vertical=44.dp),
+                                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                            Text("Músicas",style=MaterialTheme.typography.headlineLarge)
+                                            rows.forEachIndexed{i,row->
+                                                Row(Modifier.fillMaxWidth().height(64.dp)
+                                                    .longPressMenuClickable(onClick={},onLongClick={held=LongPressOrigin.consume()})
+                                                    .testTag("held-fixture-$i"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                                                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Color(palette[i])))
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Column {
+                                                        Text(row.title,style=MaterialTheme.typography.bodyLarge)
+                                                        Text(row.artist,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if(page.intValue==3) HeldContextMenu(item=if(held!=null)rows[0] else null,held=held,
+                                            hazeState=haze,onDismiss={held=null},onPreviewClick=null) {
+                                            CanonicalTrackContextMenu(catalogTrackMenuEntries(
+                                                onPlayNext={calls+="next";held=null},onAddToQueue={calls+="queue";held=null},
+                                                onAddToPlaylist={calls+="playlist";held=null},onEditRating={calls+="rating";held=null},
+                                                onOpen={calls+="open";held=null},openAlbum=true,onShare={calls+="share";held=null}
+                                            ),scrollableMenu=true)
+                                        }
+                                        if(page.intValue==4) CanonicalRecordingFeedbackPanel(rating=3.5,
+                                            onSave={calls+="score:$it"},onDismiss={calls+="dismiss"},hazeState=haze)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.onNodeWithTag("playlist-composer-save").assertIsEnabled()
+            save("$prefix-smart-composer")
+            ui.onNodeWithTag("playlist-cover-edit-action").performClick()
+            ui.runOnIdle { check(calls.last()=="cover") }
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Prévia"))
+            save("$prefix-smart-preview")
+            ui.onNodeWithTag("playlist-composer-save").performClick()
+            ui.runOnIdle {check(calls.last()=="smart");page.intValue=1}
+            save("$prefix-normal-composer")
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
+            ui.onNodeWithTag("playlist-composer-contents").performClick()
+            ui.onNodeWithText("Adicionar músicas").assertExists()
+            save("$prefix-normal-selection")
+            ui.onNodeWithText("Concluir seleção").performClick()
+            ui.onNodeWithTag("playlist-composer-save").performClick()
+            ui.runOnIdle {check(calls.last()=="normal");page.intValue=2}
+            save("$prefix-filter-composer")
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
+            ui.onNodeWithTag("playlist-composer-contents").performClick()
+            ui.onNodeWithText("Regras do filtro").assertExists()
+            save("$prefix-filter-rules")
+            ui.onNodeWithText("Concluir regras").performClick()
+            ui.onNodeWithTag("playlist-composer-save").performClick()
+            ui.runOnIdle { check(calls.last()=="filter") }
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
+            ui.onNodeWithTag("playlist-composer-contents").performClick()
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Adicionar grupo"))
+            ui.onNodeWithText("Adicionar grupo").performClick()
+            ui.onNodeWithTag("playlist-composer-category-list").assertExists()
+            save("$prefix-filter-categories")
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
+            ui.onNodeWithText("Datas e lançamentos").performClick()
+            save("$prefix-filter-fields")
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ano de lançamento da edição"))
+            ui.onNodeWithText("Ano de lançamento da edição").performClick()
+            ui.onNodeWithTag("playlist-wizard-large-heading").assertExists()
+            save("$prefix-filter-condition")
+            ui.runOnIdle {page.intValue=3}
+            ui.onNodeWithTag("held-fixture-0").performTouchInput { longClick() }
+            ui.waitForIdle()
+            save("$prefix-held-menu")
+            ui.onNodeWithText("Editar avaliação",substring=true).assertExists()
+            ui.onNodeWithText("Editar avaliação",substring=true).performClick()
+            ui.runOnIdle { check(calls.last()=="rating") }
+            ui.runOnIdle { page.intValue=4 }
+            ui.onNodeWithTag("native-rating-modal").assertExists()
+            save("$prefix-rating",fromDialog=true)
+            ui.onNodeWithTag("rating-editor-save-action").performClick()
+            ui.runOnIdle {check(calls.last()=="score:3.5")}
+        } finally { prior?.let(AppUi::install) }
+    }
+}

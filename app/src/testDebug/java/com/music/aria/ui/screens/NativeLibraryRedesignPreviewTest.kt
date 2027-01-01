@@ -331,6 +331,7 @@ class NativeLibraryRedesignPreviewTest {
             ui.onNodeWithText("Adições Recentes").performClick()
             ui.runOnIdle { check(calls.last()=="recent-all");page.intValue=1 }
             ui.onNodeWithTag("native-detail-search-field").assertHeightIsEqualTo(48.dp)
+            ui.onNodeWithTag("native-detail-search-glyph",useUnmergedTree=true).assertExists()
             save("$prefix-library-albums")
             ui.onNodeWithText("Mar aberto").performClick()
             ui.runOnIdle { check(calls.last()=="album:0");page.intValue=2 }
