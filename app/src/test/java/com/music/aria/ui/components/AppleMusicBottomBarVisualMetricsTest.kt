@@ -7,18 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Apple Music 7.0.0 visual smoke contract.
+ * Native chrome visual contract, revised from the Android 7.1 study.
  *
  * 62dp navigation / 30dp tab icons / 48dp mini player are XML tokens
  * documented in am-descomp (docs/components and design/spacing.json).
- * Navigation labels remain screenshot-calibrated. The miniplayer's base text\n * sizes follow the linked FootnoteEmphasized/Caption1 XML declarations; actual\n * selection and rendering on a device remain unverified.
+ * Navigation label and artwork now use the documented default roles. The miniplayer's base text\n * sizes follow the linked FootnoteEmphasized/Caption1 XML declarations; actual\n * selection and rendering on a device remain unverified.
  */
 class AppleMusicBottomBarVisualMetricsTest {
     @Test
     fun navigationKeepsDocumentedChromeAndEnlargedIcons() {
         assertEquals(62.dp, AppleMusicChromeMetrics.navigationHeight)
         assertEquals(30.dp, AppleMusicChromeMetrics.navigationIconSize)
-        assertEquals(13.sp, AppleMusicChromeMetrics.navigationLabelSize)
+        assertEquals(11.sp, AppleMusicChromeMetrics.navigationLabelSize)
     }
 
     @Test
@@ -30,7 +30,7 @@ class AppleMusicBottomBarVisualMetricsTest {
     @Test
     fun miniPlayerControlsGrowInsideDocumentedPill() {
         assertEquals(48.dp, AppleMusicChromeMetrics.miniPlayerHeight)
-        assertEquals(34.dp, AppleMusicChromeMetrics.artworkSize)
+        assertEquals(30.dp, AppleMusicChromeMetrics.artworkSize)
         assertEquals(40.dp, AppleMusicChromeMetrics.controlTouchSize)
         assertEquals(32.dp, AppleMusicChromeMetrics.playGlyphSize)
         assertEquals(32.dp, AppleMusicChromeMetrics.nextGlyphSize)

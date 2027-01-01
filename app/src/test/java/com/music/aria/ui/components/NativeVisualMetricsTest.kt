@@ -1,0 +1,19 @@
+package com.music.aria.ui.components
+
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NativeVisualMetricsTest {
+    @Test fun settingsReferenceRolesStayIndependentOfTouchTargets() {
+        assertEquals(66.dp, NativeVisualMetrics.settingsRowHeight)
+        assertEquals(14.dp, NativeVisualMetrics.settingsGroupRadius)
+        assertEquals(0.5.dp, NativeVisualMetrics.separatorThickness)
+        assertEquals(52.dp, NativeVisualMetrics.switchWidth)
+        assertEquals(32.dp, NativeVisualMetrics.switchHeight)
+        assertEquals(16.dp, NativeVisualMetrics.switchOffThumb)
+        assertEquals(24.dp, NativeVisualMetrics.switchOnThumb)
+        assertTrue(NativeVisualMetrics.switchOnThumb + NativeVisualMetrics.switchInset * 2 <= NativeVisualMetrics.switchHeight)
+    }
+}

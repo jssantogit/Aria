@@ -99,15 +99,15 @@ private val ApplePillShape = RoundedCornerShape(percent = 50)
  * not claimed to be measurements or a proven w675dp configuration.
  */
 internal object AppleMusicChromeMetrics {
-    val navigationHeight = 62.dp
+    val navigationHeight = NativeVisualMetrics.navigationHeight
     // Screenshot comparison: reference side gap is ~5.1% vs ~2.6% in our first smoke.
     // 20dp is a visual calibration, not an AM-DECOMP XML measurement.
     val pillHorizontalInset = 20.dp
-    val navigationIconSize = 30.dp
-    val navigationLabelSize = 13.sp
+    val navigationIconSize = NativeVisualMetrics.navigationIcon
+    val navigationLabelSize = NativeVisualMetrics.navigationLabel
 
-    val miniPlayerHeight = 48.dp
-    val artworkSize = 34.dp
+    val miniPlayerHeight = NativeVisualMetrics.miniPlayerHeight
+    val artworkSize = NativeVisualMetrics.miniPlayerArtwork
     val controlTouchSize = 40.dp
     val playGlyphSize = 32.dp
     val nextGlyphSize = 32.dp

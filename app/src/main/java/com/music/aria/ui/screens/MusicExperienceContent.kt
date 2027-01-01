@@ -10,14 +10,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import com.music.aria.ui.components.ArtworkPageBackButton
+import com.music.aria.ui.components.NativeSettingsSwitchIndicator
+import com.music.aria.ui.components.NativeVisualMetrics
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
-import com.music.aria.ui.components.appleSettingsSwitchColors
 import com.music.aria.ui.theme.AriaTheme
 import com.music.aria.ui.theme.appleMusicKeyColor
 
@@ -31,22 +33,6 @@ internal enum class MusicPanel(val title: String, val glyph: ImageVector) {
     STATS("Estatísticas", Icons.Rounded.BarChart),
     LIBRARY("Biblioteca e reprodução", Icons.Rounded.Headphones),
     ADVANCED("Ajustes avançados", Icons.Rounded.Tune)
-}
-
-// Use the active Aria surface, including when the app overrides the system theme.
-@Composable
-private fun MusicPanel.iconColor(): Color {
-    val dark=MaterialTheme.colorScheme.background.luminance()<0.5f
-    return when(this) {
-        MusicPanel.ROOT -> appleMusicKeyColor()
-        MusicPanel.CATALOG -> if(dark) Color(0xFF64B5FF) else Color(0xFF0064BC)
-        MusicPanel.ART -> if(dark) Color(0xFFC2A0FF) else Color(0xFF7743B7)
-        MusicPanel.RADIO -> if(dark) Color(0xFFFF757D) else Color(0xFFC42F47)
-        MusicPanel.LYRICS -> if(dark) Color(0xFF55D6C8) else Color(0xFF00766D)
-        MusicPanel.STATS -> if(dark) Color(0xFF80D873) else Color(0xFF317525)
-        MusicPanel.LIBRARY -> if(dark) Color(0xFFFF96C7) else Color(0xFFB82D73)
-        MusicPanel.ADVANCED -> if(dark) Color(0xFFB4BDCC) else Color(0xFF596474)
-    }
 }
 
 internal enum class MusicChoice(val label:String) {
@@ -63,26 +49,18 @@ internal enum class MusicChoice(val label:String) {
 internal fun MusicOption(choice:MusicChoice, checked:Boolean, change:(MusicChoice)->Unit,
     root:Boolean=false, nested:Boolean=false, tag:String=choice.name) {
     SettingsRow(
-        title=choice.label, reserveIconSpace=false, icon=if(!root) null else when(choice) {
-            MusicChoice.AUTO -> Icons.Rounded.AutoAwesome
-            MusicChoice.STATIONS -> Icons.Rounded.Radio
-            MusicChoice.DISCOVERY -> Icons.Rounded.Explore
-            else -> null
-        },
+        title=choice.label, reserveIconSpace=false,
+        minHeight=NativeVisualMetrics.settingsRowHeight,
         subtitleContent=if(root && choice==MusicChoice.AUTO) {
             { Text(if(checked) "Melhor fonte para cada função" else "Prioridades personalizadas",
                 style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onBackground.copy(alpha=0.76f)) }
         } else null,
-        iconTint=when(choice) {
-            MusicChoice.STATIONS -> MusicPanel.RADIO.iconColor()
-            MusicChoice.DISCOVERY -> MusicPanel.CATALOG.iconColor()
-            else -> appleMusicKeyColor()
-        }, onClick={change(choice)},
-        modifier=Modifier.padding(start=if(nested) TEXT_INSET-ROW_INSET else 0.dp).testTag(tag).semantics {
+        onClick={change(choice)},
+        modifier=Modifier.padding(start=if(nested) NativeVisualMetrics.settingsContentInset else 0.dp).testTag(tag).semantics {
             role=Role.Switch
             toggleableState=ToggleableState(checked)
         },
-        trailing={ Switch(checked=checked,onCheckedChange=null,colors=appleSettingsSwitchColors()) }
+        trailing={ NativeSettingsSwitchIndicator(checked=checked) }
     )
 }
 
@@ -114,10 +92,19 @@ internal fun MusicExperienceContent(
     }
     Surface(color=MaterialTheme.colorScheme.background,modifier=Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.padding(horizontal=GROUP_INSET+4.dp)) {
-                ProviderHeader(title=if(home) MusicPanel.ROOT.title else page.title,
-                    editing=false,saving=false,onBack=back,onOrganize={},showOrganize=false,
-                    onConnections={},onCancel={},onDone={})
+            Box(
+                Modifier.fillMaxWidth().heightIn(min=NativeVisualMetrics.settingsHeaderHeight)
+                    .padding(horizontal=NativeVisualMetrics.pageInset),
+            ) {
+                Box(Modifier.align(Alignment.CenterStart)) {
+                    ArtworkPageBackButton(onClick=back,hazeState=null)
+                }
+                Text(
+                    text=if(home) MusicPanel.ROOT.title else page.title,
+                    style=MaterialTheme.typography.titleMedium,
+                    modifier=Modifier.align(Alignment.Center).padding(horizontal=48.dp),
+                    maxLines=1,overflow=TextOverflow.Ellipsis,
+                )
             }
             key(if(home) MusicPanel.ROOT else page, detail) {
                 val scroll=when {
@@ -127,29 +114,29 @@ internal fun MusicExperienceContent(
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=padding.calculateBottomPadding()+32.dp)) {
                     @Composable fun line() {
-                        HorizontalDivider(Modifier.padding(start=ROW_INSET),thickness=0.5.dp,
+                        HorizontalDivider(Modifier.padding(start=NativeVisualMetrics.settingsContentInset),thickness=NativeVisualMetrics.separatorThickness,
                             color=MaterialTheme.colorScheme.outline)
                     }
                     @Composable fun choices(header:String?,vararg options:MusicChoice) {
                         SettingsGroup(header=header,topSpacing=10.dp) {
                             options.filter{it in available}.forEachIndexed { i,c ->
-                                if(i>0) { if(home) RowDivider() else line() }
+                                if(i>0) line()
                                 MusicOption(c,c in selected,flip,root=home,
                                     tag=if(home) "quick-"+c.name else c.name)
                             }
                         }
                     }
                     @Composable fun link(label:String) {
-                        SettingsRow(title=label,reserveIconSpace=false,onClick={if(!onNavigate(label))detail=label})
+                        SettingsRow(title=label,reserveIconSpace=false,minHeight=NativeVisualMetrics.settingsRowHeight,onClick={if(!onNavigate(label))detail=label})
                     }
                     @Composable fun status(label:String,state:String) {
-                        SettingsRow(title=label,reserveIconSpace=false,
+                        SettingsRow(title=label,reserveIconSpace=false,minHeight=NativeVisualMetrics.settingsRowHeight,
                             trailing={ Text(state,style=MaterialTheme.typography.bodyMedium,
                                 color=MaterialTheme.colorScheme.onBackground.copy(alpha=0.76f)) })
                     }
                     @Composable fun destination(p:MusicPanel) {
                         val expand=p==MusicPanel.ART || p==MusicPanel.RADIO
-                        SettingsRow(title=p.title,icon=p.glyph,iconTint=p.iconColor(),
+                        SettingsRow(title=p.title,reserveIconSpace=false,minHeight=NativeVisualMetrics.settingsRowHeight,
                             modifier=Modifier.testTag("open-"+p.name).semantics {
                                 if(expand) stateDescription=if(page==p) "Expandido" else "Recolhido"
                             },
@@ -166,7 +153,7 @@ internal fun MusicExperienceContent(
                             val items=if(p==MusicPanel.ART) listOf(MusicChoice.PORTRAITS)
                                 else listOf(MusicChoice.STATIONS,MusicChoice.CONTINUE)
                             items.filter{it in available}.forEach { c ->
-                                RowDivider()
+                                line()
                                 MusicOption(c,c in selected,flip,nested=true)
                             }
                         }
@@ -177,7 +164,7 @@ internal fun MusicExperienceContent(
                                 choices("Acesso rápido",MusicChoice.STATIONS,MusicChoice.DISCOVERY)
                                 SettingsGroup(header="Sua experiência") {
                                     MusicPanel.entries.filter { it!=MusicPanel.ROOT && it!=MusicPanel.ADVANCED }
-                                        .forEachIndexed { i,p -> if(i>0) RowDivider(); destination(p) }
+                                        .forEachIndexed { i,p -> if(i>0) line(); destination(p) }
                                 }
                                 SettingsGroup(topSpacing=20.dp) { destination(MusicPanel.ADVANCED) }
                             }

@@ -1,0 +1,67 @@
+package com.music.aria.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.music.aria.ui.theme.ariaAccentColor
+
+/**
+ * Visual roles for Aria's native redesign. Values are documentary 7.1 Android
+ * reference tokens when linked, not a claim of runtime equality. Retain
+ * Aria's own accent, original assets, routes and service behavior.
+ */
+internal object NativeVisualMetrics {
+    val pageInset = 20.dp
+    val settingsContentInset = 15.dp
+    val settingsGroupRadius = 14.dp
+    val settingsRowHeight = 66.dp
+    // Compact heading is a design choice for this new Aria-only page.
+    val settingsHeaderHeight = 56.dp
+    val separatorThickness = 0.5.dp
+    val switchWidth = 52.dp
+    val switchHeight = 32.dp
+    val switchInset = 4.dp
+    val switchOffThumb = 16.dp
+    val switchOnThumb = 24.dp
+    val switchBorder = 2.dp
+    val navigationHeight = 62.dp
+    val navigationIcon = 30.dp
+    val navigationLabel = 11.sp
+    val miniPlayerHeight = 48.dp
+    val miniPlayerArtwork = 30.dp
+}
+
+/**
+ * Pure painted indicator; its containing SettingsRow owns the only
+ * interactive semantics, checked state and action. No duplicate toggle.
+ * Start/End respect the active layout direction.
+ */
+@Composable
+internal fun NativeSettingsSwitchIndicator(checked: Boolean, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val accent = ariaAccentColor()
+    val offTrack = if (dark) Color(0xFF39393D) else Color(0xFFE5E5E9)
+    val offBorder = if (dark) Color(0xFF66666A) else Color(0xFFC8C8CC)
+    val thumb = if (checked) Color.White else if (dark) Color(0xFF98989D) else Color(0xFF737378)
+    Box(
+        modifier.size(NativeVisualMetrics.switchWidth, NativeVisualMetrics.switchHeight)
+            .background(if (checked) accent else offTrack, CircleShape)
+            .border(NativeVisualMetrics.switchBorder, if (checked) accent else offBorder, CircleShape)
+            .padding(horizontal = NativeVisualMetrics.switchInset),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(Modifier.size(if (checked) NativeVisualMetrics.switchOnThumb else NativeVisualMetrics.switchOffThumb)
+            .background(thumb, CircleShape))
+    }
+}
