@@ -2,7 +2,7 @@
 """Full effective genre membership -> Aria-owned collections, using authenticated
 Index components. Produces additive UNSIGNED candidate packs (never a channel
 update). A dated recording means its earliest known ordinary release group year,
-not a proven recording date. No popularity ranking, audio or personal history.
+not a proven recording date. Optional public popularity signals. No audio or personal history.
 """
 import argparse, collections, hashlib, json, os, sqlite3, tempfile, time
 from pathlib import Path
@@ -135,7 +135,7 @@ def popularity_sql(discovery,trending=False):
         SELECT *,{target} AS priority FROM scored {"WHERE gain>0" if trending else ""}
     ),"""
 
-def candidates(db,table,scope,bucket=False,limit=40,trending=False):
+def candidates(db,table,scope,bucket=False,limit=40,trending=False,essentials=False):
     require(table in ("effective_members","effective_context") and 6<=limit<=100,"candidate params")
     year="y.year" if bucket else "0"
     join="JOIN rec_year y ON y.recording=e.recording" if bucket else "LEFT JOIN rec_year y ON y.recording=e.recording"
@@ -144,6 +144,8 @@ def candidates(db,table,scope,bucket=False,limit=40,trending=False):
     extra=popularity_sql(table=="effective_context",trending) if ranked else ""
     source="prioritized" if ranked else "pool"
     priority="priority DESC NULLS LAST," if ranked else ""
+    within = f"tier,{priority}rank,recording" if essentials else f"{priority}tier,rank,recording"
+    across = f"tier,credit_rank,{priority}rank,recording" if essentials else f"{priority}tier,credit_rank,rank,recording"
     salt=int(sha(scope.encode())[:8],16)
     sql=f"""
     WITH pool AS (
@@ -153,9 +155,9 @@ def candidates(db,table,scope,bucket=False,limit=40,trending=False):
       JOIN base.disc_credit c ON c.id=r.credit_id {join}
       WHERE e.eligible=1 AND r.is_video=0 AND trim(r.title)<>'' AND trim(c.name)<>''
     ), {extra} credit_order AS (
-      SELECT *,row_number() OVER(PARTITION BY bucket,credit_id ORDER BY {priority}tier,rank,recording) credit_rank FROM {source}
+      SELECT *,row_number() OVER(PARTITION BY bucket,credit_id ORDER BY {within}) credit_rank FROM {source}
     ), recipe_order AS (
-      SELECT *,row_number() OVER(PARTITION BY bucket ORDER BY {priority}tier,credit_rank,rank,recording) recipe_rank
+      SELECT *,row_number() OVER(PARTITION BY bucket ORDER BY {across}) recipe_rank
       FROM credit_order WHERE credit_rank<=3
     )
     SELECT * FROM recipe_order WHERE recipe_rank<=? ORDER BY bucket,recipe_rank
@@ -177,6 +179,16 @@ def curated(rows,exclude=(),limit=40):
         seen.add(rid);credits[credit]+=1;result.append(item)
         if len(result)==limit:break
     return result if len(result)>=6 and len(credits)>=2 else []
+
+def genre_pair(db, scope):
+    # Keep enough candidates to replace every recording reserved for Essentials.
+    pool = candidates(db, "effective_members", scope, limit=60).get(0, [])
+    if len(pool) < 46:
+        return curated(pool), []
+    ranked = candidates(db, "effective_members", scope, limit=len(pool)-40, essentials=True)
+    essentials = curated(ranked.get(0, []), limit=20)
+    return curated(pool, {r["identity"]["id"] for r in essentials}), essentials
+
 
 def decade_members(years):
     # Balanced across actual year-qualified windows, not a byte-for-byte
@@ -231,9 +243,9 @@ def main():
                 genre_route="genre/"+route_segment(rid)
                 n,context=effective(db,rid);counts["track_memberships"]+=n;counts["context_memberships"]+=context
                 own=[]
-                panorama=curated(candidates(db,"effective_members",scope).get(0,[]))
+                panorama,essentials=genre_pair(db,scope)
                 discovery=curated(candidates(db,"effective_context",scope+"|discovery").get(0,[]),
-                    [r["identity"]["id"] for r in panorama])
+                    [r["identity"]["id"] for r in panorama+essentials])
                 def emit(recipe,key,title,rows):
                     pair=playlist(recipe,key,title,rows,generation)
                     if pair is None:return
@@ -241,6 +253,7 @@ def main():
                     families["entities"][meta["member_route"]]=members
                     own.append(meta);playlists.append(meta);recipe_counts[recipe]+=1
                 emit("genre_panorama",scope,"Panorama: "+label,panorama)
+                emit("genre_essentials",scope,"Essenciais: "+label,essentials)
                 emit("genre_discovery",scope,"Descobertas: "+label,discovery)
                 if panorama:
                     sid=stable_id("aria_station_recipe","genre",scope)

@@ -46,6 +46,25 @@ class AriaSignedAuthorialCatalogTest{
             Pages("genre-root",mapOf("genre/$segment/aria_editorial_playlists" to descriptors)),
             Pages("catalog-root",mapOf("catalog/aria_editorial_playlists" to descriptors)),
             Pages("entity-root",mapOf(route to rows)),allowed)
+    @Test fun essentialsRequireExactScopeAndMembershipEvidence(){
+        val recipe="genre_essentials"
+        val key=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope)
+        val target="entity/aria_editorial_playlist/$key/members"
+        val meta=JsonObject(descriptor()+buildJsonObject{
+            putJsonObject("identity"){put("namespace","aria_editorial_playlist");put("id",key)}
+            put("recipe",recipe);put("member_route",target);put("member_count",6)
+        })
+        fun catalog(rows:List<JsonObject>)=AriaSignedAuthorialCatalog(generation,revision,
+            Pages("genre-root",mapOf("genre/$segment/aria_editorial_playlists" to listOf(meta))),
+            Pages("catalog-root",emptyMap()),Pages("entity-root",mapOf(target to rows)),{true})
+        val rows=(0..5).map{JsonObject(member(it)+("credit" to JsonPrimitive("Artist $it")))}
+        val accepted=catalog(rows)
+        val descriptor=accepted.playlists(segment)!!.rows.single()
+        assertEquals(rows,accepted.members(descriptor)!!.members)
+        val rejected=catalog(rows.dropLast(1)+listOf(JsonObject(member(5)+
+            ("evidence" to JsonPrimitive("official_tagged_release_context")))))
+        assertNull(rejected.members(rejected.playlists(segment)!!.rows.single()))
+    }
     @Test fun descriptorAndMembersRemainScopeAndRootBound(){
         var allowed=true
         val s=session(allowed={allowed})

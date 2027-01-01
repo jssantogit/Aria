@@ -94,7 +94,7 @@ internal class AriaSignedAuthorialCatalog(
         if(segment!=null&&m.groupValues[1]!=segment)return false
         val type=m.groupValues[2];val year=m.groupValues[3].toIntOrNull()
         return when(recipe){
-            "genre_panorama","genre_discovery","genre"->type.isEmpty()
+            "genre_panorama","genre_essentials","genre_discovery","genre"->type.isEmpty()
             "genre_year"->type=="year"&&year!=null&&year in 1900..2026
             "genre_decade"->type=="decade"&&year!=null&&year in 1900..2020&&year.rem(10)==0
             else->false

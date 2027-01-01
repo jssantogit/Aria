@@ -653,7 +653,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         // computed versions of those lists. Period-only pages can coexist.
         val label=canonicalMusicBrainzGenreLabel(tag)?:tag
         val contexts=visibleCountryRecipes(tracks.contextPlaylists(label),countryReady())
-        if(signedDescriptors.any{it.recipe==AriaAuthorialRecipe.PANORAMA.id ||
+        if(signedDescriptors.any{it.recipe==AriaAuthorialRecipe.ESSENTIALS.id || it.recipe==AriaAuthorialRecipe.PANORAMA.id ||
                 it.recipe==AriaAuthorialRecipe.DISCOVERY.id})return contexts
         return ariaGenreAuthorialPlaylists(label,modules)+contexts
     }
@@ -669,7 +669,7 @@ internal class AriaPagedGenreUiState(private val tag:String?,private val scope:C
         val chosen=authorialPlaylists().singleOrNull{it.card==card}?:return null
         return AriaAuthorialPlaylistHandle(chosen){current()&&session===owner&&signedOwner?.isCurrent()!=false&&
             (chosen.recipe !in setOf(AriaAuthorialRecipe.PANORAMA,AriaAuthorialRecipe.ESSENTIALS,AriaAuthorialRecipe.DISCOVERY) ||
-                signedDescriptors.none{it.recipe==AriaAuthorialRecipe.PANORAMA.id||it.recipe==AriaAuthorialRecipe.DISCOVERY.id})}
+                signedDescriptors.none{it.recipe==AriaAuthorialRecipe.ESSENTIALS.id || it.recipe==AriaAuthorialRecipe.PANORAMA.id||it.recipe==AriaAuthorialRecipe.DISCOVERY.id})}
     }
     fun pagingKeys(base:CatalogGenreDisplay):Set<String> = if(alive.get()){
         val shelves=if(tag==ARIA_GLOBAL_CATALOG_TAG)emptyList()else (base.state as? UiState.Success)?.data.orEmpty()+ownShelves()
