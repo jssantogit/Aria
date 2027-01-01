@@ -913,6 +913,19 @@ internal fun DetailScreen(
                 Column {
                     if (isArtist) {
                         ArtistHeader(artistName = page.title, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
+                    } else if (folder != null && page.browseId == "local:downloads") {
+                        // Downloads is a Library collection, not a release with a made-up sleeve.
+                        NativeUnifiedLibraryCategoryHeader(
+                            title=page.title,
+                            context=com.music.aria.data.listening.CanonicalSmartFilterContext.SONGS,
+                            query=query,onQueryChange={query=it},searching=searching,
+                            palette=palette,hasPlayableTracks=songs.isNotEmpty(),
+                            onPlayAll={shuffle->
+                                if(songs.isNotEmpty()) {
+                                    if(shuffle) onShuffle(songs) else onSongClick(songs,0)
+                                }
+                            },
+                        )
                     } else {
                         ReleaseHeader(
                             page = page,
@@ -963,7 +976,8 @@ internal fun DetailScreen(
                 }
             }
 
-            if (searching || (folder != null && page.browseId == "local:all")) {
+            if ((searching || (folder != null && page.browseId == "local:all")) &&
+                !(folder != null && page.browseId == "local:downloads")) {
                 item(key = "search") {
                     DetailSearchField(
                         query = query,

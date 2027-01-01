@@ -223,7 +223,7 @@ fun NativeDetailTrackArtwork(
     showPlayingBars: Boolean = false,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
-    Box(Modifier.size(artworkSize).testTag("native-detail-track-artwork")) {
+    Box(Modifier.size(artworkSize).clip(RoundedCornerShape(8.dp)).testTag("native-detail-track-artwork")) {
         artwork()
         if (showPlayingBars) {
             SearchPlayingBars(Modifier.align(Alignment.Center))

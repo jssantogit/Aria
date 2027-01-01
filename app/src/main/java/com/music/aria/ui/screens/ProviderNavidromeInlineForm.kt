@@ -21,8 +21,8 @@ import com.music.aria.data.catalog.provider.opensubsonic.OpenSubsonicAccountDraf
 import com.music.aria.data.catalog.provider.opensubsonic.OpenSubsonicAuthMode
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.NativeAlertHost
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
-import com.music.aria.ui.components.NativeSettingsSecondaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormSecondaryAction
 import kotlinx.coroutines.launch
 
 /**
@@ -124,7 +124,7 @@ internal fun ProviderNavidromeInlineForm() {
     SettingsGroupSurface(modifier = Modifier.padding(horizontal = 16.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             ProviderInlineField(
                 label = "URL do servidor",
@@ -169,7 +169,7 @@ internal fun ProviderNavidromeInlineForm() {
                     else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
-            NativeSettingsPrimaryAction(
+            NativeProviderFormPrimaryAction(
                 label = if (account == null) "Conectar" else "Salvar conexão",
                 enabled = valid && !busy,
                 loading = connecting,
@@ -177,11 +177,11 @@ internal fun ProviderNavidromeInlineForm() {
                 tag = "providers-navidrome-save",
             )
             if (account != null) {
-                NativeSettingsSecondaryAction(
+                NativeProviderFormSecondaryAction(
                     label = if (syncing) "Sincronizando…" else "Sincronizar biblioteca",
                     enabled = !busy && hasCredential,
                     onClick = {
-                        if (busy) return@NativeSettingsSecondaryAction
+                        if (busy) return@NativeProviderFormSecondaryAction
                         syncing = true
                         scope.launch {
                             try {
@@ -197,7 +197,7 @@ internal fun ProviderNavidromeInlineForm() {
                         }
                     },
                 )
-                NativeSettingsSecondaryAction(
+                NativeProviderFormSecondaryAction(
                     label = "Esquecer servidor",
                     onClick = { confirmForget = true },
                     enabled = !busy,

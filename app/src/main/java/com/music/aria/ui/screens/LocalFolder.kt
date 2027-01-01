@@ -2,6 +2,12 @@ package com.music.aria.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -258,7 +264,8 @@ internal fun LazyListScope.localFolderItems(
     onSongSwipe: (Song) -> Unit,
 ) {
     if (!hideTabPicker) item(key = "folder-tabs") {
-        SegmentedControl(
+        if (folder.selectable) NativeDownloadsCategoryTabs(state.tab) { state.tab=it }
+        else SegmentedControl(
             options = listOf(
                 stringResource(R.string.songs),
                 stringResource(R.string.artists),
@@ -850,4 +857,26 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     LocalMusicSort.DATE_ADDED -> stringResource(R.string.sort_date_added)
     LocalMusicSort.DATE_MODIFIED -> stringResource(R.string.sort_date_modified)
+}
+
+/** Downloads keeps its three actual local folder categories, with the
+ * unobtrusive text-tab treatment used by the native catalog. */
+@Composable
+internal fun NativeDownloadsCategoryTabs(current: LocalFolderTab,onSelect:(LocalFolderTab)->Unit) {
+    val labels=listOf(stringResource(R.string.songs),stringResource(R.string.artists),stringResource(R.string.albums))
+    Row(Modifier.fillMaxWidth().padding(horizontal=PAGE_GUTTER).testTag("native-download-category-tabs")) {
+        LocalFolderTab.entries.forEachIndexed { i,tab ->
+            val active=tab==current
+            Column(Modifier.weight(1f).height(48.dp)
+                .clickable(role=Role.Tab,onClick={onSelect(tab)})
+                .semantics{selected=active},horizontalAlignment=Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                    Text(labels[i],style=MaterialTheme.typography.titleMedium,
+                        color=if(active)appleMusicKeyColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp)
+                    .background(if(active)appleMusicKeyColor() else MaterialTheme.colorScheme.outline))
+            }
+        }
+    }
 }

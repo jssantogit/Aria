@@ -337,19 +337,7 @@ fun ProvidersScreen(
     if (accountDetail != null) {
         val target = requireNotNull(accountDetail)
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                ProviderHeader(
-                    title = target.title,
-                    editing = false,
-                    saving = false,
-                    onBack = ::back,
-                    onOrganize = {},
-                    showOrganize = false,
-                    onConnections = {},
-                    onCancel = {},
-                    onDone = {},
-                )
-            }
+            MusicExperienceHeader(title = target.title, onBack = ::back)
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f)
                     .verticalScroll(rememberScrollState())
@@ -434,19 +422,7 @@ fun ProvidersScreen(
     if (remoteLibraryDetail != null) {
         val target = remoteLibraryDetail!!
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                ProviderHeader(
-                    title = target.displayName,
-                    editing = false,
-                    saving = false,
-                    onBack = ::back,
-                    onOrganize = {},
-                    showOrganize = false,
-                    onConnections = {},
-                    onCancel = {},
-                    onDone = {},
-                )
-            }
+            MusicExperienceHeader(title = target.displayName, onBack = ::back)
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .weight(1f)

@@ -2,8 +2,8 @@ package com.music.aria.ui.screens
 
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.NativeAlertHost
-import com.music.aria.ui.components.NativeSettingsSecondaryAction
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormSecondaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
 import com.music.aria.ui.theme.appleMusicKeyColor
 
 import androidx.compose.foundation.layout.Arrangement
@@ -202,7 +202,7 @@ internal fun SoulseekAccountSettingsScreen(
                 ) {
                     Text(status, style = MaterialTheme.typography.bodySmall)
                 }
-                NativeSettingsPrimaryAction(
+                NativeProviderFormPrimaryAction(
                     label = "Conectar",
                     onClick = ::connectAndSave,
                     enabled = !busy && username.isNotBlank() &&
@@ -211,7 +211,7 @@ internal fun SoulseekAccountSettingsScreen(
                     tag = "providers-soulseek-save",
                 )
                 if (savedUsername != null) {
-                    NativeSettingsSecondaryAction(
+                    NativeProviderFormSecondaryAction(
                         label = "Esquecer conta",
                         onClick = { confirmForget = true },
                         enabled = !busy,

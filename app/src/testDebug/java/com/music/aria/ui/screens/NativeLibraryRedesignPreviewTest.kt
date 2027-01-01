@@ -32,6 +32,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.music.aria.R
+import com.music.aria.AppleLibraryRoundToolbarActions
+import com.music.aria.UnifiedLibraryUiControls
+import com.music.aria.nativeTopBarActionsOffset
+import com.music.aria.nativeTopBarBackOffset
+import com.music.aria.ui.components.FrostedTopBar
+import com.music.aria.ui.components.topBarContentPadding
+import dev.chrisbanes.haze.HazeState
 import com.music.aria.data.listening.CanonicalSmartFilterContext
 import com.music.aria.data.model.*
 import com.music.aria.data.settings.LibrarySort
@@ -166,6 +173,7 @@ class NativeLibraryRedesignPreviewTest {
         val page=mutableIntStateOf(0)
         val checked=mutableStateOf(true)
         val calls=mutableListOf<String>()
+        val controls=UnifiedLibraryUiControls()
         val prefix=if(dark)"dark" else "light"
         val context=RuntimeEnvironment.getApplication()
         try {
@@ -176,6 +184,7 @@ class NativeLibraryRedesignPreviewTest {
                         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,
                             contentColor=MaterialTheme.colorScheme.onBackground) {
                             key(page.intValue) {
+                                Box(Modifier.fillMaxSize()) {
                                 when(page.intValue) {
                                     0 -> {
                                         val links=libraryNavigationLinks(
@@ -189,7 +198,7 @@ class NativeLibraryRedesignPreviewTest {
                                             listState=rememberLazyListState(),onShelfItemClick={calls+=it.browseId.orEmpty()},
                                             onShelfItemLongPress={},onNewPlaylist={},onShowAll={},replay={},onSignIn={},
                                             onRetry={},refreshing=false,onRefresh={},pullState=rememberPullToRefreshState(),
-                                            contentPadding=PaddingValues(0.dp),links=links,deviceItems=emptyList(),
+                                            contentPadding=PaddingValues(top=topBarContentPadding()),links=links,deviceItems=emptyList(),
                                             navigationHome=true,localAdditions={
                                                 CanonicalRecentAdditionsShelf(rows,onPlayTrack={calls+="recent:"+it},onSeeAll={calls+="recent-all"})
                                             },
@@ -227,23 +236,49 @@ class NativeLibraryRedesignPreviewTest {
                                             modifier=Modifier.padding(horizontal=20.dp))
                                         SettingsHome(onSelect={calls+="settings:"+it.name})
                                     }
-                                    4 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                                        MusicExperienceHeader("Áudio",onBack={calls+="back"})
+                                    4 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
+                                        ProviderHeader("Provedores",editing=false,saving=false,onBack={calls+="back"},
+                                            onOrganize={},showOrganize=true,onConnections={},onCancel={},onDone={})
+                                        PlaylistWizardSearchEntry(value="",onValueChange={},placeholder="Buscar nesta categoria")
+                                        Spacer(Modifier.height(4.dp))
+                                        AppleSearchOriginTabs(options=listOf("Catálogo","Capas","Letras","Estatísticas","Áudio","Downloads"),
+                                            selectedIndex=4,onSelect={})
+                                        Spacer(Modifier.height(16.dp))
                                         ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.WEBDAV,1,true,checked.value,
                                             onToggle={checked.value=it;calls+="webdav:"+it},onOpen={calls+="webdav-open"})
+                                        androidx.compose.material3.HorizontalDivider(Modifier.padding(start=48.dp),thickness=.5.dp)
                                         ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.SMB,2,false,onOpen={calls+="smb-open"})
+                                        androidx.compose.material3.HorizontalDivider(Modifier.padding(start=48.dp),thickness=.5.dp)
                                         ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.OPEN_SUBSONIC,3,false,onOpen={calls+="navidrome-open"})
                                     }
                                     5 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                         MusicExperienceHeader("WebDAV",onBack={calls+="back"})
                                         ProviderRemoteServerInlineForm(ProviderRemoteLibraryTarget.WEBDAV)
                                     }
-                                    6,7 -> DownloadManagerContent(
-                                        DownloadSession.State(if(page.intValue==6)downloads else downloads.filter{it.progress.settled}),
-                                        onCancel={calls+="cancel:"+it.videoId},onRetry={calls+="retry:"+it.videoId},
-                                        onClear={calls+="clear"},
-                                        artworkModel={it.thumbnailUrl},
-                                    )
+                                    6,7 -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onBackground.copy(alpha=.24f)),
+                                        contentAlignment=androidx.compose.ui.Alignment.BottomCenter) {
+                                        DownloadManagerContent(
+                                            DownloadSession.State(if(page.intValue==6)downloads else downloads.filter{it.progress.settled}),
+                                            onCancel={calls+="cancel:"+it.videoId},onRetry={calls+="retry:"+it.videoId},
+                                            onClear={calls+="clear"},onDismiss={calls+="dismiss"},
+                                            artworkModel={it.thumbnailUrl},
+                                        )
+                                    }
+                                    9 -> Column(Modifier.fillMaxSize()) {
+                                        var q by remember { mutableStateOf("") }
+                                        var tab by remember { mutableStateOf(LocalFolderTab.SONGS) }
+                                        NativeUnifiedLibraryCategoryHeader("Downloads",CanonicalSmartFilterContext.SONGS,q,{q=it},
+                                            searching=false,palette=themeArtworkPalette(),hasPlayableTracks=true,
+                                            onPlayAll={calls+=if(it)"offline-shuffle" else "offline-play"})
+                                        NativeDownloadsCategoryTabs(tab){tab=it;calls+="offline-tab:"+it.name}
+                                        for(i in names.indices) NativeArtistInformationalTrackRow(
+                                            title=names[i],subtitle="Lumina",palette=themeArtworkPalette(),
+                                            leading={com.music.aria.ui.components.NativeDetailTrackArtwork {
+                                                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(palette[i]),Color(0xFF111820)))))
+                                            }},
+                                            onClick={calls+="offline-track:$i"},modifier=Modifier.padding(horizontal=20.dp),
+                                        )
+                                    }
                                     else -> Column(Modifier.fillMaxSize()) {
                                         MusicExperienceHeader("Ajustes",onBack={})
                                         SettingsGroup(header="Biblioteca e downloads") {
@@ -257,12 +292,32 @@ class NativeLibraryRedesignPreviewTest {
                                         }
                                     }
                                 }
+                                if(page.intValue in listOf(0,1,2,9)) {
+                                    val haze=remember{HazeState()}
+                                    FrostedTopBar(title="",scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
+                                        onBack=if(page.intValue==0)null else ({calls+="library-back"}),
+                                        separateActions=true,categoryBackButton=page.intValue!=0,
+                                        rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),
+                                        backButtonOffset=nativeTopBarBackOffset(),
+                                        actions={
+                                            AppleLibraryRoundToolbarActions(
+                                                hazeState=haze,showCreate=page.intValue==0,onCreate={calls+="create"},
+                                                showCategoryFilters=page.intValue==1||page.intValue==2,unifiedControls=controls,
+                                                showPlaylistFilters=false,onPlaylistFilters={},
+                                                showDownloadFilters=page.intValue==9,onDownloadFilters={calls+="offline-filter"},
+                                                onDownloadAnchor={},exploreRoot=false,rootExpanded=false,
+                                                onRootOpen={calls+="options"},onRootAnchor={},
+                                            )
+                                        })
+                                }
+                                }
                             }
                         }
                     }
                 }
             }
             ui.onAllNodesWithTag("native-library-category-row",useUnmergedTree=true).assertCountEquals(5)
+            ui.onNodeWithContentDescription("Criar playlist").assertExists()
             save("$prefix-library-landing")
             ui.onNodeWithText("Músicas").performClick()
             ui.runOnIdle { check(calls.last()=="category:SONGS") }
@@ -273,6 +328,9 @@ class NativeLibraryRedesignPreviewTest {
             ui.onNodeWithText("Mar aberto").performClick()
             ui.runOnIdle { check(calls.last()=="album:0");page.intValue=2 }
             ui.onNodeWithTag("canonical-library-category-play-actions").assertExists()
+            ui.onNodeWithContentDescription("Fonte do catálogo").performClick()
+            ui.onNodeWithContentDescription("Filtros da biblioteca").performClick()
+            ui.runOnIdle { check(controls.sourceMenuOpen && controls.sortMenuOpen) }
             save("$prefix-library-songs")
             ui.onNodeWithText(context.getString(R.string.play)).performClick()
             ui.runOnIdle { check(calls.last()=="play");page.intValue=3 }
@@ -287,6 +345,8 @@ class NativeLibraryRedesignPreviewTest {
             ui.onNodeWithTag("providers-server-save").assertIsEnabled()
             save("$prefix-server-form")
             ui.runOnIdle { page.intValue=6 }
+            ui.onNodeWithContentDescription("Fechar downloads").performClick()
+            ui.runOnIdle { check(calls.last()=="dismiss") }
             save("$prefix-downloads-active")
             ui.onAllNodesWithContentDescription(context.getString(R.string.cancel)).onFirst().performClick()
             ui.onNodeWithContentDescription(context.getString(R.string.retry)).performClick()
@@ -298,6 +358,13 @@ class NativeLibraryRedesignPreviewTest {
             toggle.assertIsOff().performClick().assertIsOn()
             ui.onNodeWithTag("settings-toggle-disabled").assertIsNotEnabled()
             save("$prefix-settings-controls")
+            ui.runOnIdle { page.intValue=9 }
+            ui.onNodeWithTag("native-download-category-tabs").assertExists()
+            ui.onNodeWithContentDescription("Filtros de Downloads").performClick()
+            ui.runOnIdle { check(calls.last()=="offline-filter") }
+            save("$prefix-library-offline")
+            ui.onNodeWithText("Artistas").performClick()
+            ui.runOnIdle { check(calls.last()=="offline-tab:ARTISTS") }
         } finally {
             prior?.let(AppUi::install)
         }

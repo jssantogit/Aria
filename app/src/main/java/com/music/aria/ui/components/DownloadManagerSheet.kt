@@ -224,10 +224,13 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         onCancel={ Downloads.cancel(it.videoId) },
         onRetry={ Downloads.enqueue(context,it.song,it.from) },
         onClear={ DownloadSession.clear();onDismiss() },
+        onDismiss=onDismiss,
         artworkModel={ song -> rememberPlaybackArtworkImageModel(song, ROW_ART_PX) },
         modifier=modifier,
     )
 }
+
+internal val nativeDownloadSheetShape = RoundedCornerShape(topStart=24.dp,topEnd=24.dp)
 
 /** The real sheet body, independent of download execution for visual validation. */
 @Composable
@@ -236,56 +239,41 @@ internal fun DownloadManagerContent(
     onCancel: (DownloadSession.Item) -> Unit,
     onRetry: (DownloadSession.Item) -> Unit,
     onClear: () -> Unit,
+    onDismiss: () -> Unit,
     artworkModel: @Composable (Song) -> Any?,
     modifier: Modifier = Modifier,
 ) {
     // Newest ask last, the order the queue will actually reach them in.
     val items = remember(session.items) { session.items.sortedBy { it.sequence } }
 
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.downloads),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = session.summary(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (session.failed > 0 && !session.busy) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (session.busy) {
-                NativeInlineTextAction(
-                    label = stringResource(R.string.cancel_all),
-                    destructive = true,
-                    onClick = {
-                        // Only what is still going. Cancelling a finished row
-                        // would drop it from the list, which is the one thing
-                        // this sheet exists to still be showing.
-                        items.filterNot { it.progress.settled }
-                            .forEach(onCancel)
-                    },
-                )
-            } else {
-                NativeInlineTextAction(
-                    label = stringResource(R.string.clear),
-                    subdued = true,
-                    onClick = onClear,
-                )
+    Column(modifier.fillMaxWidth().clip(nativeDownloadSheetShape)
+        .background(MaterialTheme.colorScheme.surfaceVariant).testTag("native-download-sheet")) {
+        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment=Alignment.Center) {
+            Box(Modifier.size(width=36.dp,height=4.dp)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.5f),CircleShape))
+        }
+        Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=20.dp)) {
+            Text(stringResource(R.string.downloads),
+                style=MaterialTheme.typography.titleLarge,
+                color=MaterialTheme.colorScheme.onSurface,
+                modifier=Modifier.align(Alignment.Center))
+            FloatingLibraryTopBarCircle(hazeState=null,modifier=Modifier.align(Alignment.CenterEnd)) {
+                NativeToolbarIconButton(onClick=onDismiss) {
+                    Icon(Icons.Rounded.Close,contentDescription="Fechar downloads",
+                        tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(20.dp))
+                }
             }
         }
-
+        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=8.dp,bottom=8.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Text(session.summary(),style=MaterialTheme.typography.bodyMedium,
+                color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            if(session.busy) NativeInlineTextAction(
+                label=stringResource(R.string.cancel_all),destructive=true,
+                onClick={items.filterNot{it.progress.settled}.forEach(onCancel)})
+            else NativeInlineTextAction(label=stringResource(R.string.clear),onClick=onClear)
+        }
         // The batch's own bar, under the heading it belongs to. The per-row bars
         // below are about one track each; this is the one that answers "how much
         // longer", which is what someone opening this sheet mid-album wants.
@@ -357,40 +345,13 @@ private fun DownloadManagerRow(
                     .thumbnailBorder(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            // A finished or failed track is stated over its own cover rather
-            // than in a fourth column: the list is scanned for the odd one out,
-            // and a mark on the artwork is what the eye actually lands on.
-            if (progress.settled) {
-                Box(
-                    modifier = Modifier
-                        .size(ART_SIZE)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (failed != null) {
-                            Icons.Rounded.ErrorOutline
-                        } else {
-                            Icons.Rounded.DownloadDone
-                        },
-                        contentDescription = null,
-                        tint = if (failed != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            Color.White
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = item.song,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 // The release is worth naming where there is one: in a list of
@@ -443,7 +404,10 @@ private fun DownloadManagerRow(
         when {
             failed != null -> RowAction(Icons.Rounded.Refresh, stringResource(R.string.retry), onRetry)
             !progress.settled -> RowAction(Icons.Rounded.Close, stringResource(R.string.cancel), onCancel)
-            else -> Spacer(Modifier.width(40.dp))
+            else -> Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
+                Icon(Icons.Rounded.DownloadDone,contentDescription=null,tint=MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier=Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -452,7 +416,7 @@ private fun DownloadManagerRow(
 private fun RowStatus(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.bodySmall,
         color = color,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,

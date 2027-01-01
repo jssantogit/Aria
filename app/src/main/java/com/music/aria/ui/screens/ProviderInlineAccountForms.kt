@@ -45,8 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.scrobbling.LastFM
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.providers.ProviderRuntime
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
-import com.music.aria.ui.components.NativeSettingsSecondaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormSecondaryAction
 import com.music.aria.ui.components.NativeSettingsToggle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,51 +76,38 @@ internal fun ProviderInlineField(
     secret: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(11.dp)
     var focused by remember { mutableStateOf(false) }
     val foreground = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
-    val outline = if (focused) accent else foreground.copy(alpha = 0.24f)
-    val background = MaterialTheme.colorScheme.surface
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 2.dp, bottom = 5.dp),
-        )
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = foreground),
-        visualTransformation = if (secret) PasswordVisualTransformation()
-            else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = when {
+    val accent = com.music.aria.ui.theme.appleMusicKeyColor()
+    Column(modifier.fillMaxWidth().padding(vertical=4.dp)) {
+        Text(label,style=MaterialTheme.typography.bodyMedium,
+            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        BasicTextField(
+            value=value,onValueChange=onValueChange,enabled=enabled,singleLine=true,
+            textStyle=MaterialTheme.typography.bodyLarge.copy(color=foreground),
+            visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions=KeyboardOptions(keyboardType=when {
                 secret -> KeyboardType.Password
-                label == "URL do servidor" -> KeyboardType.Uri
+                label=="URL do servidor" -> KeyboardType.Uri
                 else -> KeyboardType.Text
+            },imeAction=ImeAction.Done),
+            cursorBrush=SolidColor(accent),
+            modifier=Modifier.fillMaxWidth().heightIn(min=36.dp)
+                .onFocusChanged{focused=it.isFocused}
+                .testTag("providers-inline-field-${label.lowercase().replace(" ","-")}")
+                .semantics{contentDescription=label}
+                .padding(vertical=7.dp),
+            decorationBox={ inner ->
+                Box(contentAlignment=Alignment.CenterStart) {
+                    if(value.isEmpty()) Text("Preencher",style=MaterialTheme.typography.bodyLarge,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.75f))
+                    inner()
+                }
             },
-            imeAction = ImeAction.Done,
-        ),
-        cursorBrush = SolidColor(accent),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(background)
-            .border(if (focused) 1.dp else 0.5.dp, outline, shape)
-            .onFocusChanged { focused = it.isFocused }
-            .testTag("providers-inline-field-${label.lowercase().replace(" ", "-")}")
-            .semantics { contentDescription = label }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.CenterStart) { innerTextField() }
-        },
-    )
+        )
+        androidx.compose.material3.HorizontalDivider(
+            thickness=if(focused)1.dp else .5.dp,
+            color=if(focused)accent else MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -203,7 +190,7 @@ internal fun ProviderLastFmAccountForm() {
     SettingsGroupSurface(modifier = Modifier.padding(horizontal = 16.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (connected) {
                 Text(
@@ -211,7 +198,7 @@ internal fun ProviderLastFmAccountForm() {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("providers-lastfm-connected"),
                 )
-                NativeSettingsSecondaryAction(
+                NativeProviderFormSecondaryAction(
                     label = "Desconectar conta",
                     onClick = {
                         AppSettings.setLastfmSessionKey("")
@@ -239,7 +226,7 @@ internal fun ProviderLastFmAccountForm() {
                     enabled = !busy,
                     secret = true,
                 )
-                NativeSettingsPrimaryAction(
+                NativeProviderFormPrimaryAction(
                     label = "Entrar",
                     onClick = ::signIn,
                     enabled = !busy && username.isNotBlank() && password.isNotBlank(),

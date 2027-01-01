@@ -22,8 +22,8 @@ import com.music.aria.data.catalog.metadata.AriaIndexCredentialVault
 import com.music.aria.data.catalog.metadata.ariaGatewayOrigin
 import com.music.aria.data.catalog.metadata.AriaIndexGatewayClient
 import com.music.aria.data.catalog.metadata.AriaGatewayLoginResult
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
-import com.music.aria.ui.components.NativeSettingsSecondaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormSecondaryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,12 +91,12 @@ internal fun AriaIndexAccountFields(
         connected==true->{
             Text("Conectado ao catálogo",style=MaterialTheme.typography.bodyMedium,
                 modifier=Modifier.testTag("providers-aria-index-connected"))
-            NativeSettingsSecondaryAction(label="Desconectar conta",onClick=onLogout,enabled=!busy)
+            NativeProviderFormSecondaryAction(label="Desconectar conta",onClick=onLogout,enabled=!busy)
         }
         else->{
             ProviderInlineField(label="Usuário",value=username,onValueChange=onUsernameChange,enabled=!busy)
             ProviderInlineField(label="Senha",value=password,onValueChange=onPasswordChange,enabled=!busy,secret=true)
-            NativeSettingsPrimaryAction(label="Entrar",onClick=onLogin,
+            NativeProviderFormPrimaryAction(label="Entrar",onClick=onLogin,
                 enabled=!busy&&username.isNotBlank()&&password.isNotEmpty(),loading=busy,
                 tag="providers-aria-index-sign-in")
         }

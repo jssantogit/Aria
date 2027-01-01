@@ -19,8 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.smb.SmbRepository
 import com.music.aria.data.webdav.WebDavRepository
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
-import com.music.aria.ui.components.NativeSettingsSecondaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormSecondaryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -119,7 +119,7 @@ internal fun ProviderRemoteServerInlineForm(target: ProviderRemoteLibraryTarget)
     SettingsGroupSurface(modifier = Modifier.padding(horizontal = 16.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             ProviderInlineField(
                 label = if (target == ProviderRemoteLibraryTarget.WEBDAV)
@@ -160,20 +160,20 @@ internal fun ProviderRemoteServerInlineForm(target: ProviderRemoteLibraryTarget)
                     else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
-            NativeSettingsPrimaryAction(
+            NativeProviderFormPrimaryAction(
                 label = "Salvar",
                 enabled = valid && !testing,
                 loading = testing,
                 onClick = ::save,
                 tag = "providers-server-save",
             )
-            NativeSettingsSecondaryAction(
+            NativeProviderFormSecondaryAction(
                 label = "Testar conexão",
                 onClick = ::test,
                 enabled = valid && !testing,
             )
             if (configured) {
-                NativeSettingsSecondaryAction(
+                NativeProviderFormSecondaryAction(
                     label = "Desconectar",
                     enabled = !testing,
                     onClick = {

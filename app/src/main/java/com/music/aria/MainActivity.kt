@@ -9247,7 +9247,9 @@ private fun DownloadManagerOverlay(
         BackHandler(onBack = onClose)
         ModalBottomSheet(
             onDismissRequest = onClose,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            shape = com.music.aria.ui.components.nativeDownloadSheetShape,
+            dragHandle = null,
         ) {
             DownloadManagerSheet(onDismiss = onClose)
         }
@@ -10629,7 +10631,7 @@ private fun rememberLibraryPinsEditorState(
  * 80-line inline branch out of AriaApp prevents MethodTooLargeException.
  */
 @Composable
-private fun AppleLibraryRoundToolbarActions(
+internal fun AppleLibraryRoundToolbarActions(
     hazeState: HazeState,
     showCreate: Boolean,
     onCreate: () -> Unit,

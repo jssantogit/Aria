@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.music.aria.ui.components.NativeSettingsPrimaryAction
+import com.music.aria.ui.components.NativeProviderFormPrimaryAction
 
 /**
  * The same compact rounded BasicTextField vocabulary as the app's native
@@ -58,6 +59,7 @@ internal fun NativeProviderSecretField(
     // Reset visibility whenever input is emptied/saved so the next token
     // can never inherit a previously enabled plaintext reveal state.
     var revealed by remember(value.isEmpty()) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -73,12 +75,9 @@ internal fun NativeProviderSecretField(
             color = MaterialTheme.colorScheme.onSurface,
         ),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .testTag("providers-${providerId}-token-input")
             .semantics { contentDescription = "Token do ${providerLabel}" }
             .padding(start = 14.dp, end = 4.dp),
@@ -118,9 +117,11 @@ internal fun NativeProviderSecretField(
             }
         },
     )
+    androidx.compose.material3.HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outline)
+    }
 }
 
-/** Canonical native blue 50dp pill, shared with the other Settings forms. */
+/** Native Settings credential save row; never exposes a stored token. */
 @Composable
 internal fun NativeProviderCredentialSaveAction(
     enabled: Boolean,
@@ -128,7 +129,7 @@ internal fun NativeProviderCredentialSaveAction(
     providerId: String = "discogs",
     modifier: Modifier = Modifier,
 ) {
-    NativeSettingsPrimaryAction(
+    NativeProviderFormPrimaryAction(
         label = "Salvar token",
         enabled = enabled,
         onClick = onClick,
