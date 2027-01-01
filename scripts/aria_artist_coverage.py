@@ -19,6 +19,7 @@ def audit(db, generation, sample):
     db.execute("CREATE TEMP TABLE measured(mbid BLOB PRIMARY KEY)")
     db.executemany("INSERT OR IGNORE INTO measured VALUES(?)",
                    [(UUID(row["recording_mbid"]).bytes,) for row in sample["rows"]])
+    chart_rows={k:sum(r.get(k) is not None for r in sample["rows"]) for k in ("ams","ytm")}
     # Select by coverage, not by artist name. Keep full credit sizes before restricting ca.
     db.executescript("""
         CREATE TEMP TABLE cohort(artist INTEGER PRIMARY KEY);
@@ -37,6 +38,7 @@ def audit(db, generation, sample):
     """)
     totals=collections.Counter()
     checked=collections.Counter()
+    recovered=collections.Counter()
     outcomes=collections.Counter()
     stages=collections.Counter()
     sources=collections.Counter()
@@ -61,12 +63,14 @@ def audit(db, generation, sample):
                 require(years==sorted(years) and len(set(years))>=2,"invalid timeline")
             checked[kind]+=1
             totals["members"]+=len(rows)
+        if detail["recovered"]:
+            recovered[detail["groups"]]+=1
         outcomes[detail["outcome"]]+=1
         stages.update(detail["stages"])
         sources.update(detail["sources"])
     require(outcomes["eligible"]==checked["artist_essentials"] and
             sum(outcomes.values())==totals["artists"], "essentials accounting mismatch")
-    print("ESSENTIALS_AUDIT",json.dumps(dict(first_below_six=outcomes,rows=stages,
+    print("ESSENTIALS_AUDIT",json.dumps(dict(chart_rows_in_snapshot=chart_rows,recovered_by_album_count=recovered,first_below_six=outcomes,rows=stages,
                                               single_credit_observations=sources),sort_keys=True))
     print("ARTIST_AUDIT",json.dumps(dict(totals=totals,recipes=checked,published=False),sort_keys=True))
     require(totals["artists"] and checked,"no verifiable artist collections")

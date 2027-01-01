@@ -29,7 +29,7 @@ class ArtistCollectionsTest(unittest.TestCase):
             ("scored",[row(i,spotify=10) for i in range(1,7)]),
             ("above_cutoff",[dict(r,ams=.4) for r in hits]),
             ("distinct_titles",[dict(r,title="Same") for r in hits]),
-            ("after_album_cap",[dict(r,group=uid(1001)) for r in hits]),
+            ("eligible",[dict(r,group=uid(1001)) for r in hits]),
         ]:
             with self.subTest(reason=reason):
                 detail={}
@@ -38,6 +38,17 @@ class ArtistCollectionsTest(unittest.TestCase):
                 self.assertEqual(result,list(compile_artist(*args)))
                 self.assertEqual(detail["outcome"],reason)
                 self.assertEqual(any(k=="artist_essentials" for k,_,_ in result),reason=="eligible")
+
+    def test_album_rotation_fills_only_the_shortfall(self):
+        pool=[dict(row(i,ams=.9),group=uid(1001)) for i in range(1,10)]
+        pool.append(dict(row(10,ams=.7),group=uid(1002)))
+        hits=select(pool)["artist_essentials"]
+        self.assertEqual(len(hits),6)
+        self.assertEqual(hits[1]["group_id"],uid(1002))
+        self.assertEqual(hits,select(pool[::-1])["artist_essentials"])
+        self.assertNotIn("artist_essentials",select(pool[:5]+[row(11,ams=.49)]))
+        versions=[dict(r,version="live") for r in pool]
+        self.assertNotIn("artist_live",select(versions))
 
     def test_roles_formats_and_relationships_are_independent(self):
         pool=[row(i, spotify=i) for i in range(1, 21)]

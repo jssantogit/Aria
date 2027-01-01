@@ -31,11 +31,17 @@ def scores(rows):
     return {rid: value/weights[rid] for rid, value in totals.items()}
 
 
-def spread(rows, limit=40):
+def spread(rows, limit=40, *, minimum=0):
     groups = defaultdict(list)
     for r in rows:
         groups[r.get("peer") or r.get("group") or r["rid"]].append(r)
-    return [group[i] for i in range(min(3, limit)) for group in groups.values() if len(group)>i][:limit]
+    selected = [group[i] for i in range(min(3, limit)) for group in groups.values() if len(group)>i][:limit]
+    # Only fill the shortfall, still rotating albums in score order.
+    for i in range(3, min(minimum, limit)):
+        if len(selected) >= minimum:
+            break
+        selected.extend([g[i] for g in groups.values() if len(g)>i][:minimum-len(selected)])
+    return selected
 
 
 def compile_artist(artist, scope, recordings, *, diagnostics=None):
@@ -49,16 +55,19 @@ def compile_artist(artist, scope, recordings, *, diagnostics=None):
     unique = {}
     for r in measured:
         unique.setdefault(" ".join(r["title"].casefold().split()), r)
-    hits = spread([r for r in unique.values() if r["score"] >= .5], 20)
-    cuts = spread([r for r in reversed(list(unique.values())) if r["score"] < .5], 20)
+    qualified = [r for r in unique.values() if r["score"] >= .5]
+    hits = spread(qualified, 20, minimum=6)
+    cuts = spread([r for r in reversed(list(unique.values())) if r["score"] < .5], 20, minimum=6)
     if diagnostics is not None:
         observed = [r for r in solo if any(r.get(k) is not None for k in ("spotify","ams","ytm","lb"))]
         stages = dict(direct=len(direct), dated_originals=len(originals), single_credit=len(solo),
                       observed=len(observed), scored=len(measured),
                       above_cutoff=sum(r["score"]>=.5 for r in measured),
                       distinct_titles=sum(r["score"]>=.5 for r in unique.values()),
-                      after_album_cap=len(hits))
+                      selected=len(hits))
         diagnostics.update(stages=stages,
+                           recovered=len(spread(qualified, 20))<6<=len(hits),
+                           groups=len({r["group"] for r in hits}),
                            outcome=next((k for k,v in stages.items() if v<6), "eligible"),
                            sources={k:sum(r.get(k) is not None for r in solo)
                                     for k in ("spotify","ams","ytm","lb")})
