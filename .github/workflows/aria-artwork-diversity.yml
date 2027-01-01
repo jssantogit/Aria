@@ -2,7 +2,7 @@ name: Aria artwork diversity replay
 on:
   push:
     branches: [feat/aria-authorial-artwork-pack-20270101]
-    paths: ['scripts/aria_artwork_diversity.py', '.github/workflows/aria-artwork-diversity.yml']
+    paths: ['scripts/aria_artwork_compositions.py', 'scripts/aria_artwork_diversity.py', '.github/workflows/aria-artwork-diversity.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,10 +13,18 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/aria_artwork_diversity.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install Pillow==11.3.0 fonttools==4.59.0 cairosvg==2.8.2 numpy==1.26.4
+      - run: |
+          python scripts/aria_artwork_diversity.py
+          python scripts/aria_artwork_compositions.py
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: artwork-diversity-report
-          path: diversity-report.json
+          path: |
+            diversity-report.json
+            composition-review/

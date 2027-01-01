@@ -6,7 +6,6 @@ from aria_authorial_composition import archive
 from aria_index_paged_catalog import sha, enc
 from aria_source_index import require
 import aria_editorial_closure_pilot as original
-import aria_editorial_crafted_direction as craft
 import aria_editorial_diversity_pilot as jazz
 import aria_editorial_cover_v3 as station
 import aria_editorial_cover_v5 as typography
@@ -75,6 +74,7 @@ def gallery(out,pairs,font):
             for i in range(0,len(s),3200):print("ARIA_PAIR64",s[i:i+3200],flush=True)
 
 def main():
+    import aria_editorial_crafted_direction as craft
     ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True)
     out=ap.parse_args().output;out.mkdir()
     recipes,refs,fonts=inputs(out);rows=index(recipes);pairs=[];records=[]

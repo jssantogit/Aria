@@ -10,25 +10,44 @@ BINDINGS=(53190813866,"d8deb0340259196d0f1631785debdafbaa3b9bda",18422346124,"49
 REPLAY=(53193412602,"0feda820c2de71ed98d24aa75f1200411e80e371",18423825113,"4ac556ff77325b706ebbd1e581fe32033176a73be6d7467f9241512b8a5315dd")
 
 def select_shelf(rows, candidates, distance=2):
-    """Keep existing masters. Prefer distinct art in the current visible order.
-    Candidates are keyed by collection id. The composition id represents the
-    underlying drawing/scene and layout before lettering and palette changes.
+    """Minimize gaps over the visible shelf, keeping exact masters fixed.
+
+    State is the last 'distance' compositions. A greedy pick can strand a
+    later card beside a pinned master even when a valid arrangement exists.
     """
-    require(distance>=1,"negative distance")
-    pinned={i:r["asset"]["concept"] for i,r in enumerate(rows) if r["asset"]}
-    chosen=[]
-    for i,r in enumerate(rows):
+    require(1<=distance<=2,"supported window: one or two neighbors")
+    paths={(): (0,0)}
+    layers=[]
+    for r in rows:
         cid=r["identity"]["id"]
-        blocked={pinned[j] for j in range(i+1,i+distance+1) if j in pinned}
-        blocked.update(c["composition"] for c in chosen[max(0,i-distance):] if c["composition"])
-        if i in pinned:
-            chosen.append(dict(id=cid,composition=pinned[i],state="master",conflict=pinned[i] in blocked))
-            continue
-        options=set(candidates.get(cid,()))
-        available=options-blocked
-        pick=max(sorted(available),key=lambda x:sha(enc([r["seed"],x])),default=None)
-        state="selected" if pick else ("needs_alternate" if options else "unmapped")
-        chosen.append(dict(id=cid,composition=pick,state=state))
+        fixed=r["asset"]["concept"] if r["asset"] else None
+        options=sorted(set(candidates.get(cid,())),key=lambda x:(sha(enc([r["seed"],x])),x),reverse=True)
+        choices=[fixed] if fixed else options+[None]
+        parents={};next_paths={}
+        for prev,cost in paths.items():
+            for rank,choice in enumerate(choices):
+                if choice and not fixed and choice in prev:continue
+                # Do not allow a variant to occupy a future master's slot.
+                if fixed and any(old==fixed and not rows[len(layers)-len(prev)+i]["asset"]
+                                 for i,old in enumerate(prev)):continue
+                state=(prev+(choice,))[-distance:]
+                score=(cost[0]+int(choice is None),cost[1]+rank)
+                if state not in next_paths or score<next_paths[state]:
+                    next_paths[state]=score
+                    parents[state]=prev
+        layers.append(parents);paths=next_paths
+    state=min(paths,key=paths.get);chosen=[]
+    for r,parents in zip(reversed(rows),reversed(layers)):
+        cid=r["identity"]["id"];pick=state[-1]
+        status="master" if r["asset"] else ("selected" if pick else
+                 ("needs_alternate" if candidates.get(cid) else "unmapped"))
+        chosen.append(dict(id=cid,composition=pick,state=status))
+        state=parents[state]
+    chosen.reverse()
+    for i,c in enumerate(chosen):
+        if c["state"]=="master":
+            c["conflict"]=any(c["composition"]==chosen[j]["composition"]
+                for j in range(max(0,i-distance),min(len(rows),i+distance+1)) if i!=j)
     return chosen
 
 def verify():
