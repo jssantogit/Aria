@@ -362,6 +362,7 @@ private fun DownloadManagerRow(
                 color=if(failed!=null)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines=2,overflow=TextOverflow.Ellipsis)
             // The destination is available on the completed state glyph.
+        }
         Spacer(Modifier.width(8.dp))
         // One control, and which one it is follows the row's state: a running
         // track can be stopped, a failed one can be asked for again, and a
