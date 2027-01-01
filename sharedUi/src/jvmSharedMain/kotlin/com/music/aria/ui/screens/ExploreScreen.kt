@@ -3,6 +3,7 @@ package com.music.aria.ui.screens
 import com.music.aria.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,9 +123,9 @@ fun ExploreScreen(
                     val rows = canonicalGenres.distinctBy { it.browseId }.chunked(columns)
                     items(rows, key = { "catalog-genre:" + it.first().browseId }) { row ->
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
+                            horizontalArrangement = Arrangement.spacedBy(NativeMediaCardMetrics.discoveryHorizontalGap),
                             modifier = Modifier.padding(horizontal = PAGE_GUTTER)
-                                .padding(bottom = MOOD_SPACING),
+                                .padding(bottom = NativeMediaCardMetrics.discoveryVerticalGap),
                         ) {
                             row.forEach { category ->
                                 CanonicalGenreSleeve(
@@ -263,7 +264,9 @@ private fun NativeExploreCategorySleeve(
     modifier: Modifier,
     titleStyle: TextStyle,
 ) {
-    Box(modifier = modifier.background(tone.stripe)) {
+    Box(modifier = modifier.background(tone.stripe)
+        .border(0.5.dp, Color.White.copy(alpha = 0.20f), NativeMediaCardMetrics.discoveryShape)
+        .testTag("native-explore-genre-card")) {
         thumbnailUrl?.let { artwork ->
             AsyncImage(
                 model = artwork,
@@ -278,8 +281,8 @@ private fun NativeExploreCategorySleeve(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    .40f to Color.Transparent,
-                    .75f to Color.Black.copy(alpha = NativeMediaCardMetrics.discoveryScrimAlpha * .75f),
+                    .54f to Color.Transparent,
+                    .84f to Color.Black.copy(alpha = NativeMediaCardMetrics.discoveryScrimAlpha * .75f),
                     1f to Color.Black.copy(alpha = NativeMediaCardMetrics.discoveryScrimAlpha),
                 ),
             ),
@@ -292,7 +295,7 @@ private fun NativeExploreCategorySleeve(
                     offset = Offset(0f, 1f), blurRadius = 4f,
                 ),
             ),
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -353,7 +356,7 @@ private fun fallbackMoodColor(title: String): Color = when ((title.hashCode() an
 }
 
 /** Gap between mood cards, in both directions. */
-private val MOOD_SPACING = 12.dp
+private val MOOD_SPACING = NativeMediaCardMetrics.discoveryHorizontalGap
 
 private val MOOD_CARD_SHAPE = NativeMediaCardMetrics.discoveryShape
 

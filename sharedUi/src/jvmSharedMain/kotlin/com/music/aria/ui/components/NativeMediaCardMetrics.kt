@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
  *
  * Standard square shelves retain 150dp width with a more compact 8dp/6dp
  * composition. The Explore genre tile is a deliberate adaptation of the
- * am-descomp search_landing_tile: declared 1.777 ratio, 7dp corner and 10dp
+ * am-descomp search_landing_tile: declared 1.777 ratio, rounded 14dp visual candidate and 10dp
  * bottom-title inset. No runtime measure for Apple editorial/album cards is
  * claimed, and no unverified global blur is added.
  */
@@ -25,7 +25,9 @@ object NativeMediaCardMetrics {
     val squareCoverShape = RoundedCornerShape(squareCoverRadius)
 
     const val discoveryAspect = 1.777f
-    val discoveryCornerRadius = 7.dp
+    val discoveryCornerRadius = 14.dp
+    val discoveryHorizontalGap = 12.dp
+    val discoveryVerticalGap = 18.dp
     val discoveryShape = RoundedCornerShape(discoveryCornerRadius)
     val discoveryTitleInset = 10.dp
 
@@ -39,11 +41,14 @@ object NativeMediaCardMetrics {
 
     // Existing Bitchord effect roles, not original Apple pixel measurements.
     // Hero contrast belongs only behind titles over cover art.
-    val heroShape = RoundedCornerShape(18.dp)
+    val heroShape = RoundedCornerShape(12.dp)
+    const val horizontalEditorialAspect = 1.5f
+    fun horizontalEditorialWidth(viewport: androidx.compose.ui.unit.Dp) =
+        (viewport * 0.835f).coerceAtMost(440.dp)
     const val heroScrimAlpha = 0.78f
 
     // Discovery cards use a lighter overlay and text shadow over their duotone.
-    const val discoveryScrimAlpha = 0.58f
+    const val discoveryScrimAlpha = 0.44f
     const val discoveryTitleShadowAlpha = 0.30f
 
     // The featured-release glass panel is a separate card family, not a cover.

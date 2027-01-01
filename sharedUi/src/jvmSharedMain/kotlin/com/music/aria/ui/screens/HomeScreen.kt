@@ -1464,8 +1464,9 @@ private fun HeroShelf(
     isPlaying: Boolean = false,
     onExpand: (() -> Unit)? = null,
     onRowEndReached: (() -> Unit)? = null,
+    horizontal: Boolean = shelf.catalogRole in setOf(CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK, CatalogShelfRole.GENRE_RELEASES),
 ) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    Column(Modifier.padding(bottom = 26.dp).testTag(if(horizontal) "native-home-hero-horizontal" else "native-home-hero-vertical")) {
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
@@ -1475,7 +1476,7 @@ private fun HeroShelf(
         // width is also the only one of the two the aspect ratio below can turn
         // into a height, so the card keeps its shape however it was arrived at.
         BoxWithConstraints {
-            val cardWidth = heroCardWidth(maxWidth)
+            val cardWidth = if (horizontal) NativeMediaCardMetrics.horizontalEditorialWidth(maxWidth) else heroCardWidth(maxWidth)
             ShelfRow(
                 state = rowState,
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -1491,6 +1492,7 @@ private fun HeroShelf(
                             isCurrent = isCurrentItem(item),
                             isPlaying = isCurrentItem(item) && isPlaying,
                             onArtworkState = onArtworkState,
+                            horizontal = horizontal,
                         )
                     }
                 }
@@ -1538,21 +1540,40 @@ private fun HeroCard(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     onArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
+    horizontal: Boolean = false,
 ) {
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
-    Box(
+    Column(
         modifier = modifier
-            .aspectRatio(HERO_CARD_RATIO)
-            .clip(NativeMediaCardMetrics.heroShape)
-            .thumbnailBorder(NativeMediaCardMetrics.heroShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
             .longPressMenuClickable(
                 onClick = onClick, onLongClick = onLongPress,
                 interactionSource = pressSource, suppressTapIndication = true,
             )
             .contextClick(onLongPress),
     ) {
+        if (horizontal) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (item.subtitle.isNotBlank()) Text(
+                text = localizeCardSubtitle(item.subtitle),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        Box(
+            Modifier.fillMaxWidth()
+                .aspectRatio(if(horizontal) NativeMediaCardMetrics.horizontalEditorialAspect else HERO_CARD_RATIO)
+                .clip(NativeMediaCardMetrics.heroShape)
+                .thumbnailBorder(NativeMediaCardMetrics.heroShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
         val hasCatalogIdentity = item.browseId?.startsWith("catalog:") == true ||
             item.browseId?.startsWith("discogs:release:") == true
         val isAppleCard = item.browseId?.startsWith("itunes:") == true ||
@@ -1581,7 +1602,7 @@ private fun HeroCard(
             Box(Modifier.matchParentSize()
                 .background(Color.Black.copy(alpha = NativeMediaCardMetrics.pressedArtworkAlpha)))
         }
-        Column(
+        if (!horizontal) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
@@ -1610,6 +1631,7 @@ private fun HeroCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
         }
     }
 }
@@ -1650,13 +1672,18 @@ internal fun Shelf(
     onRowEndReached: (() -> Unit)? = null,
     onExpand: (() -> Unit)? = null,
 ) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val layout = if (leadingCard == null) catalogShelfLayout(shelf.catalogRole, shelf.items.size)
+        else CatalogShelfLayout.STANDARD
+    if (layout == CatalogShelfLayout.VERTICAL_EDITORIAL) {
+        HeroShelf(shelf, onItemClick, onItemLongPress, currentSong, isPlaying,
+            onExpand, onRowEndReached, horizontal = false)
+        return
+    }
+    Column(Modifier.padding(bottom = 26.dp).testTag("native-home-rail-"+layout.name)) {
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
         ObserveCatalogShelfEnd(rowState, onRowEndReached)
-        val layout = if (leadingCard == null) catalogShelfLayout(shelf.catalogRole, shelf.items.size)
-            else CatalogShelfLayout.STANDARD
         if (layout == CatalogShelfLayout.TRACK_COLUMNS || layout == CatalogShelfLayout.ESSENTIAL_LIST) {
             val essential = layout == CatalogShelfLayout.ESSENTIAL_LIST
             BoxWithConstraints {
@@ -1845,7 +1872,9 @@ internal fun catalogFeaturedReleaseWidth(viewport: Dp): Dp =
     (viewport * 0.82f).coerceAtMost(360.dp)
 
 /** Explicit editorial roles choose layout independently of source or translated heading. */
-internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST, FEATURED_RELEASES }
+internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST, FEATURED_RELEASES,
+    VERTICAL_EDITORIAL,
+}
 
 internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
     size <= 0 -> CatalogShelfLayout.STANDARD
@@ -1859,7 +1888,8 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
         CatalogShelfRole.GENRE_INDEX_RELEASE_CONTEXT, CatalogShelfRole.GENRE_INDEX_ARTIST_CONTEXT,
         CatalogShelfRole.GENRE_INDEX_DISCOGS_TITLES,
     ) -> CatalogShelfLayout.TRACK_COLUMNS
-    role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) ||
+    role == CatalogShelfRole.HOME_DISCOVERY -> CatalogShelfLayout.VERTICAL_EDITORIAL
+    role == CatalogShelfRole.GENRE_DISCOVERY ||
         (size >= 4 && role == CatalogShelfRole.HOME_NEW_THIS_WEEK) -> CatalogShelfLayout.FEATURED_RELEASES
     role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS,CatalogShelfRole.HOME_SEASONAL_PLAYLISTS,CatalogShelfRole.HOME_YEAR_REVIEW, CatalogShelfRole.GENRE_PLAYLISTS,
         CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->

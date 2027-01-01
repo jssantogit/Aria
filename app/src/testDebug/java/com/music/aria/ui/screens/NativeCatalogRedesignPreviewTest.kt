@@ -29,6 +29,7 @@ import com.music.aria.ui.AppUi
 import com.music.aria.ui.AppUiHost
 import com.music.aria.ui.LocalReduceAnimations
 import com.music.aria.ui.theme.AriaTheme
+import com.music.aria.ui.components.SearchField
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
@@ -96,10 +97,18 @@ class NativeCatalogRedesignPreviewTest {
         paint.color=0xDDDFD3AF.toInt()
         paint.style=Paint.Style.STROKE
         paint.strokeWidth=6f
-        canvas.drawCircle(240f,220f,144f,paint)
+        when (i % 3) {
+            0 -> canvas.drawCircle(240f,220f,144f,paint)
+            1 -> for(k in 0..4) canvas.drawLine(0f,80f+k*80f,480f,20f+k*80f,paint)
+            else -> {
+                canvas.drawOval(48f,48f,432f,432f,paint)
+                canvas.drawOval(100f,100f,380f,380f,paint)
+            }
+        }
         paint.style=Paint.Style.FILL
         paint.color=0x886B8592.toInt()
-        canvas.drawRect(90f,280f,390f,340f,paint)
+        if(i%2==0)canvas.drawRect(90f,280f,390f,340f,paint)
+        else canvas.drawCircle(350f,120f,68f,paint)
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
         return file.toURI().toString()
     }
@@ -140,6 +149,20 @@ class NativeCatalogRedesignPreviewTest {
         val items=names.mapIndexed { i,n->ShelfItem(n,"Lumina",covers[i],null,"fixture:album:$i") }
         val genres=listOf("Jazz","Metal","K-pop","Vocal Jazz","Progressive Metal","Gospel","Pop","Soul")
         val cats=genres.mapIndexed { i,n->MoodGenre(n,"fixture:genre:$i",null,covers[i%covers.size],palette[i%palette.size]) }
+        val portraits=names.mapIndexed { i,n ->
+            ShelfItem("Artista "+n, "", covers[i], null, "catalog:ARTIST:00000000-0000-0000-0000-"+(i+1).toString().padStart(12,'0'))
+        }
+        val homeCases=listOf(
+            listOf(HomeShelf("Para descobrir",items.take(3),catalogRole=CatalogShelfRole.HOME_DISCOVERY),
+                HomeShelf("Recents",items.drop(3))),
+            listOf(HomeShelf("Lançamentos",items.take(2),catalogRole=CatalogShelfRole.HOME_RELEASES),
+                HomeShelf("Em alta",items,catalogRole=CatalogShelfRole.HOME_TRENDING_SONGS)),
+            listOf(HomeShelf("Álbuns",items,catalogRole=CatalogShelfRole.HOME_ALBUMS),
+                HomeShelf("Artistas",portraits,catalogRole=CatalogShelfRole.HOME_MEMBER_ARTISTS)),
+            listOf(HomeShelf("Playlists atualizadas",items,catalogRole=CatalogShelfRole.HOME_UPDATED_PLAYLISTS)),
+            listOf(HomeShelf("Novidades da semana",items,catalogRole=CatalogShelfRole.HOME_NEW_THIS_WEEK),
+                HomeShelf("Essenciais",items,catalogRole=CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)),
+        )
         val opened=mutableListOf<String>()
         val page=mutableIntStateOf(0)
         val prefix=if(dark)"dark" else "light"
@@ -152,23 +175,23 @@ class NativeCatalogRedesignPreviewTest {
                             contentColor=MaterialTheme.colorScheme.onBackground) {
                             key(page.intValue) {
                                 when(page.intValue) {
-                                    0 -> HomeScreen(
-                                        state=UiState.Success(listOf(
-                                            HomeShelf("Lançamentos",items.take(3)),
-                                            HomeShelf("Para descobrir",items.drop(3)),
-                                            HomeShelf("Sucessos recentes",items.reversed()))),
+                                    in 0..4 -> HomeScreen(
+                                        state=UiState.Success(homeCases[page.intValue]),
                                         listState=rememberLazyListState(),onItemClick={i,_->opened+=i.title},
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),
-                                        contentPadding=PaddingValues(0.dp),title="Início",leadHero=false,
+                                        contentPadding=PaddingValues(0.dp),title="Início",leadHero=true,
                                     )
-                                    1 -> ExploreScreen(
+                                    5 -> ExploreScreen(
                                         state=UiState.Success(listOf(MoodGenreSection("Gêneros",cats))),
                                         listState=rememberLazyListState(),onCategoryClick={opened+=it.browseId},
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(0.dp),
                                     )
-                                    else -> SearchScreen(
+                                    else -> Column(Modifier.fillMaxSize()) {
+                                        SearchField(query="Lumina",onQueryChange={},onSubmit={},appleSearchChrome=true,
+                                            modifier=Modifier.padding(horizontal=20.dp))
+                                        SearchScreen(
                                         query="Lumina",onQueryChange={},filter=SearchFilter.ALL,
                                         currentSong=null,isPlaying=false,onFilterChange={},
                                         results=null,loadingMore=false,onLoadMore={},listState=rememberLazyListState(),
@@ -177,7 +200,7 @@ class NativeCatalogRedesignPreviewTest {
                                         onTopResultPlay={},onTopResultPlaylist={},onBrowseClick={},
                                         history=emptyList(),suggestions=emptyList(),typeaheadResults=emptyList(),
                                         onSubmit={},onSuggestionClick={},onHistoryClick={},onHistoryRemove={},onHistoryClear={},
-                                        contentPadding=PaddingValues(0.dp),topPadding=0.dp,
+                                        contentPadding=PaddingValues(0.dp),topPadding=0.dp,showField=false,
                                         searchingCanonical=true,searchCommitted=true,appleResultTabs=true,verifiedPublicCatalog=true,
                                         nativeCatalogSupplement=NativeCatalogSearchSupplement(
                                             rows=listOf(NativeCatalogSearchUiRow("fixture:artist","Lumina","Artista",null,true){ m ->
@@ -188,20 +211,36 @@ class NativeCatalogRedesignPreviewTest {
                                             hasMore=false,loading=false,onOpen={opened+=it},onLoadMore={},
                                         ),
                                     )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            ui.onNodeWithText("Início").assertExists()
-            ui.onAllNodesWithText("Mar aberto").onFirst().assertExists()
-            save("$prefix-home",dark)
-            ui.runOnIdle { page.intValue=1 }
+            val homeTags=listOf(
+                "native-home-hero-vertical",
+                "native-home-hero-horizontal",
+                "native-home-rail-STANDARD",
+                "native-home-rail-PLAYLIST_COLUMNS",
+                "native-home-rail-FEATURED_RELEASES",
+            )
+            val homeNames=listOf("vertical-recent","horizontal-tracks","square-artists","playlist-columns","featured-essential")
+            for(i in 0..4) {
+                ui.runOnIdle { page.intValue=i }
+                ui.onNodeWithText("Início").assertExists()
+                ui.onAllNodesWithTag(homeTags[i],useUnmergedTree=true).onFirst().assertExists()
+                if(i==1) ui.onNodeWithTag("native-home-rail-TRACK_COLUMNS",useUnmergedTree=true).assertExists()
+                if(i==4) ui.onNodeWithTag("native-home-rail-ESSENTIAL_LIST",useUnmergedTree=true).assertExists()
+                save("$prefix-home-"+homeNames[i],dark)
+            }
+            ui.runOnIdle { page.intValue=5 }
             ui.onNodeWithText("Jazz").assertExists()
             save("$prefix-explore",dark)
             ui.onNodeWithText("Jazz").performClick()
-            ui.runOnIdle { check(opened.last()=="fixture:genre:0");page.intValue=2 }
+            ui.runOnIdle { check(opened.last()=="fixture:genre:0");page.intValue=6 }
+            ui.onNodeWithTag("apple-search-field").assertHeightIsEqualTo(56.dp)
+            ui.onNodeWithTag("apple-search-back").assertHeightIsEqualTo(48.dp)
             ui.onAllNodesWithText("Lumina",substring=false).onFirst().assertExists()
             ui.onAllNodesWithTag("native-search-result-row").onFirst().assertHeightIsEqualTo(76.dp)
             ui.onAllNodesWithTag("native-detail-track-artwork",useUnmergedTree=true).onFirst().assertWidthIsEqualTo(56.dp)

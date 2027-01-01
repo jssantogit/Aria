@@ -17,9 +17,9 @@ class NativeMediaCardMetricsTest {
     }
 
     @Test fun familySpecificCardEffectsDoNotCollapseIntoOneGlobalBlur() {
-        assertEquals(RoundedCornerShape(18.dp), NativeMediaCardMetrics.heroShape)
+        assertEquals(RoundedCornerShape(12.dp), NativeMediaCardMetrics.heroShape)
         assertEquals(0.78f, NativeMediaCardMetrics.heroScrimAlpha, 0.00001f)
-        assertEquals(0.58f, NativeMediaCardMetrics.discoveryScrimAlpha, 0.00001f)
+        assertEquals(0.44f, NativeMediaCardMetrics.discoveryScrimAlpha, 0.00001f)
         assertEquals(0.30f, NativeMediaCardMetrics.discoveryTitleShadowAlpha, 0.00001f)
         assertEquals(RoundedCornerShape(28.dp), NativeMediaCardMetrics.featuredShape)
         assertEquals(88.dp, NativeMediaCardMetrics.featuredArtworkSize)
@@ -30,8 +30,8 @@ class NativeMediaCardMetricsTest {
 
     @Test fun discoveryTilesUseReferenceDeclaredRatioRadiusAndTitleInset() {
         assertEquals(1.777f, MOOD_CARD_ASPECT, 0.00001f)
-        assertEquals(7.dp, NativeMediaCardMetrics.discoveryCornerRadius)
-        assertEquals(RoundedCornerShape(7.dp), NativeMediaCardMetrics.discoveryShape)
+        assertEquals(14.dp, NativeMediaCardMetrics.discoveryCornerRadius)
+        assertEquals(RoundedCornerShape(14.dp), NativeMediaCardMetrics.discoveryShape)
         assertEquals(10.dp, NativeMediaCardMetrics.discoveryTitleInset)
     }
 }

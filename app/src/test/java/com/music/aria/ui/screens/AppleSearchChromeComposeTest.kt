@@ -21,7 +21,7 @@ import org.robolectric.annotation.ConscryptMode
 class AppleSearchChromeComposeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun appleSearchBackgroundAndBackTargetFollowVerified48DpGeometry() {
+    @Test fun appleSearchOuterCapsuleAndInnerBackTargetHaveSeparateGeometry() {
         compose.setContent {
             MaterialTheme {
                 SearchField(
@@ -30,7 +30,7 @@ class AppleSearchChromeComposeTest {
                 )
             }
         }
-        compose.onNodeWithTag("apple-search-field").assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithTag("apple-search-field").assertHeightIsEqualTo(56.dp)
         compose.onNodeWithTag("apple-search-back").assertWidthIsEqualTo(48.dp)
         compose.onNodeWithTag("apple-search-back").assertHeightIsEqualTo(48.dp)
     }

@@ -59,6 +59,8 @@ fun SearchField(
     /** Only the Android search root opts into the Apple-inspired inline back field. */
     appleSearchChrome: Boolean = false,
     onBack: () -> Unit = {},
+    /** Search landing/results use the observed outer capsule without changing its action. */
+    nativeCatalogChrome: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -68,16 +70,19 @@ fun SearchField(
         onSubmit()
         focusManager.clearFocus()
     }
+    val nativeCapsule = appleSearchChrome || nativeCatalogChrome
+    val shape = CircleShape
     Row(
         modifier = modifier
             .fillMaxWidth()
             // Fixed height prevents the row from growing when text is entered
-            .height(if (appleSearchChrome) 48.dp else 46.dp)
-            .then(if (appleSearchChrome) Modifier.testTag("apple-search-field") else Modifier)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+            .height(if (nativeCapsule) 56.dp else 46.dp)
+            .then(if (nativeCapsule) Modifier.testTag("apple-search-field") else Modifier)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
             .then(if (appleSearchChrome)
                 Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(11.dp)) else Modifier)
+                    shape) else Modifier)
             // Asymmetric: the magnifier is a button now and wants a real touch
             // target, so it's given the room by pulling the field's own start
             // padding in rather than by pushing the glyph and the text along.
@@ -124,7 +129,7 @@ fun SearchField(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                cursorBrush = SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                 modifier = Modifier
