@@ -38,7 +38,7 @@ def spread(rows, limit=40):
     return [group[i] for i in range(min(3, limit)) for group in groups.values() if len(group)>i][:limit]
 
 
-def compile_artist(artist, scope, recordings):
+def compile_artist(artist, scope, recordings, *, diagnostics=None):
     direct = [r for r in recordings if not r.get("peer")]
     originals = [r for r in direct if r.get("group") and r.get("year") and not r.get("version")]
     solo = [r for r in originals if r["size"] == 1]
@@ -51,6 +51,17 @@ def compile_artist(artist, scope, recordings):
         unique.setdefault(" ".join(r["title"].casefold().split()), r)
     hits = spread([r for r in unique.values() if r["score"] >= .5], 20)
     cuts = spread([r for r in reversed(list(unique.values())) if r["score"] < .5], 20)
+    if diagnostics is not None:
+        observed = [r for r in solo if any(r.get(k) is not None for k in ("spotify","ams","ytm","lb"))]
+        stages = dict(direct=len(direct), dated_originals=len(originals), single_credit=len(solo),
+                      observed=len(observed), scored=len(measured),
+                      above_cutoff=sum(r["score"]>=.5 for r in measured),
+                      distinct_titles=sum(r["score"]>=.5 for r in unique.values()),
+                      after_album_cap=len(hits))
+        diagnostics.update(stages=stages,
+                           outcome=next((k for k,v in stages.items() if v<6), "eligible"),
+                           sources={k:sum(r.get(k) is not None for r in solo)
+                                    for k in ("spotify","ams","ytm","lb")})
     phases = {}
     for r in sorted(originals, key=lambda r: (r["year"], -popularity.get(r["rid"], -1), r["rid"])):
         phases.setdefault(r["group"], r)

@@ -37,13 +37,17 @@ def audit(db, generation, sample):
     """)
     totals=collections.Counter()
     checked=collections.Counter()
+    outcomes=collections.Counter()
+    stages=collections.Counter()
+    sources=collections.Counter()
     for _,pool in evidence_stream(db,generation,sample):
         artist=pool[0]["artist"]
         scope=f"entity/musicbrainz_artist/{artist}/artist_recordings"
         totals["artists"]+=1
         totals["rows"]+=len(pool)
         seen=set()
-        for kind,pid,rows in compile_artist(artist,scope,pool):
+        detail={}
+        for kind,pid,rows in compile_artist(artist,scope,pool,diagnostics=detail):
             ids={r["identity"]["id"] for r in rows}
             require(6<=len(rows)<=40 and len(ids)==len(rows),"invalid membership")
             require(all(r["artist_id"]==artist and r["recipe_id"]==pid and
@@ -57,6 +61,13 @@ def audit(db, generation, sample):
                 require(years==sorted(years) and len(set(years))>=2,"invalid timeline")
             checked[kind]+=1
             totals["members"]+=len(rows)
+        outcomes[detail["outcome"]]+=1
+        stages.update(detail["stages"])
+        sources.update(detail["sources"])
+    require(outcomes["eligible"]==checked["artist_essentials"] and
+            sum(outcomes.values())==totals["artists"], "essentials accounting mismatch")
+    print("ESSENTIALS_AUDIT",json.dumps(dict(first_below_six=outcomes,rows=stages,
+                                              single_credit_observations=sources),sort_keys=True))
     print("ARTIST_AUDIT",json.dumps(dict(totals=totals,recipes=checked,published=False),sort_keys=True))
     require(totals["artists"] and checked,"no verifiable artist collections")
 
