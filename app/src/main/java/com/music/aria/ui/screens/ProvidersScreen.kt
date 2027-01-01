@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Sort
@@ -120,6 +121,7 @@ fun ProvidersScreen(
     onConfirmJioSaavn: () -> Unit,
     initialTab: ProviderSettingsTab = ProviderSettingsTab.CATALOG,
     indexAccount: Boolean = false,
+    experiencePage: String? = null,
 ) {
     val configs by SourceRegistry.configs.collectAsState()
     val webdavUrl by AppSettings.webdavUrl.collectAsState()
@@ -141,6 +143,8 @@ fun ProvidersScreen(
     var editing by remember { mutableStateOf(false) }
     // Search-category presentation: one active origin tab, never accordion sections.
     var selectedTabName by rememberSaveable { mutableStateOf(initialTab.name) }
+    val advancedExperience = experiencePage == "Gerenciar provedores"
+    var categoryOpened by rememberSaveable { mutableStateOf(!advancedExperience) }
     var tabBeforeOrganize by remember { mutableStateOf<String?>(null) }
     var categorySearch by rememberSaveable { mutableStateOf("") }
     var connections by rememberSaveable { mutableStateOf(false) }
@@ -202,11 +206,12 @@ fun ProvidersScreen(
                 detailGroupKey = null
             }
             editing -> cancelEdit()
+            advancedExperience && categoryOpened -> { categoryOpened = false; categorySearch = "" }
             else -> onBack()
         }
     }
     BackHandler(enabled = connections || editing || detailGroupKey != null ||
-        remoteLibraryDetail != null || accountDetail != null) { back() }
+        remoteLibraryDetail != null || accountDetail != null || (advancedExperience && categoryOpened)) { back() }
 
     // Runtime, not this UI, defines which adapters and accounts are installed.
     val completeInventory = ProviderRuntime.inventoryForSettings()
@@ -365,7 +370,8 @@ fun ProvidersScreen(
         // encrypted search token may turn the credential indicator on.
         val discogsReady = discogsSavedHint != null
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.padding(horizontal = 20.dp)) {
+            if(experiencePage!=null) MusicExperienceHeader("Conexões",::back)
+            else Column(Modifier.padding(horizontal = 20.dp)) {
                 ProviderHeader(
                     title = "Conexões",
                     editing = false,
@@ -504,6 +510,24 @@ fun ProvidersScreen(
         }
     }
 
+    if (advancedExperience && !categoryOpened) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
+            .padding(bottom=contentPadding.calculateBottomPadding()+20.dp)) {
+            MusicExperienceHeader("Gerenciar provedores",::back)
+            SettingsGroup(header="Funções") {
+                ProviderSettingsTab.entries.forEachIndexed { index, tab ->
+                    if(index>0) RowDivider()
+                    SettingsRow(title=tab.providerTitle(),reserveIconSpace=false,
+                        onClick={selectedTabName=tab.name;categorySearch="";categoryOpened=true})
+                }
+            }
+            SettingsGroup {
+                SettingsRow(title="Conexões",reserveIconSpace=false,onClick={connections=true})
+            }
+        }
+        return
+    }
+
     val selectedDetailTab = ProviderSettingsTab.entries
         .firstOrNull { it.name == selectedTabName } ?: ProviderSettingsTab.CATALOG
     val selectedDetail = detailGroupKey?.let { key ->
@@ -528,11 +552,15 @@ fun ProvidersScreen(
         modifier = Modifier.fillMaxWidth()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = if(experiencePage==null)20.dp else 16.dp)
             .padding(bottom = contentPadding.calculateBottomPadding() + 20.dp),
     ) {
-        ProviderHeader(
-            title = "Provedores",
+        if(experiencePage!=null && !editing) {
+            MusicExperienceHeader(
+                title=if(advancedExperience) selectedDetailTab.providerTitle() else experiencePage,
+                onBack=::back)
+        } else ProviderHeader(
+            title = if(experiencePage!=null) selectedDetailTab.providerTitle() else "Provedores",
             editing = editing,
             saving = saving,
             onBack = ::back,
@@ -557,7 +585,7 @@ fun ProvidersScreen(
         }
         val tabs = ProviderSettingsTab.entries
         val selectedTab = tabs.firstOrNull { it.name == selectedTabName } ?: ProviderSettingsTab.CATALOG
-        if (!editing) {
+        if (!editing && (experiencePage==null || advancedExperience)) {
             Spacer(Modifier.height(13.dp))
             PlaylistWizardSearchEntry(
                 value = categorySearch,
@@ -567,6 +595,7 @@ fun ProvidersScreen(
         }
         // Match SearchScreen's 4dp search-field-to-tab rhythm. The old
         // 20dp spacer made Providers' tabs float too far below the field.
+        if(experiencePage==null) {
         Spacer(Modifier.height(ProviderSearchTabsGap))
         // Exact blue search tabs used inside the playlist filter categories.
         AppleSearchOriginTabs(
@@ -579,9 +608,12 @@ fun ProvidersScreen(
                 }
             },
         )
+        }
         Spacer(Modifier.height(16.dp))
 
-        val selectedGroups = displayedGroups(selectedTab)
+        val selectedGroups = displayedGroups(selectedTab).filter {
+            experiencePage!="Servidores próprios" || it.key.providerId=="opensubsonic"
+        }
         val displayed = if (editing) selectedGroups else searchProviderGroups(
             selectedGroups, categorySearch,
         )
@@ -605,6 +637,7 @@ fun ProvidersScreen(
                 modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
             )
         }
+        val sourceRows: @Composable () -> Unit = {
         for ((index, group) in displayed.withIndex()) {
             key(selectedTab, group.key) {
                 ProviderSettingRow(
@@ -622,11 +655,12 @@ fun ProvidersScreen(
                         position >= 0 && position < order.lastIndex
                     },
                     onMove = { by -> move(selectedTab, group.key, by) },
+                    showNumber = experiencePage==null,
                 )
             }
             if (index < displayed.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 48.dp),
+                    modifier = Modifier.padding(start = if(experiencePage==null)48.dp else 16.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
@@ -634,7 +668,7 @@ fun ProvidersScreen(
         }
         if (displayed.isNotEmpty() && remoteLibraries.isNotEmpty()) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = 48.dp),
+                modifier = Modifier.padding(start = if(experiencePage==null)48.dp else 16.dp),
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
@@ -664,16 +698,30 @@ fun ProvidersScreen(
                         }
                     },
                     onOpen = { remoteLibraryDetail = target },
+                    showNumber = experiencePage==null,
                 )
             }
             if (index < remoteLibraries.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 48.dp),
+                    modifier = Modifier.padding(start = if(experiencePage==null)48.dp else 16.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
         }
+        }
+        if(experiencePage!=null) {
+            SettingsGroupSurface { sourceRows() }
+            if(experiencePage!="Servidores próprios" && !editing) {
+                val canOrganize=visibleProviderRows(grouped[selectedTab].orEmpty(),editing=true).isNotEmpty()
+                if(canOrganize) {
+                    Spacer(Modifier.height(16.dp))
+                    SettingsGroupSurface {
+                        SettingsRow(title="Organizar",reserveIconSpace=false,onClick=::enterEdit)
+                    }
+                }
+            }
+        } else sourceRows()
         Spacer(Modifier.height(12.dp))
     }
 
@@ -906,18 +954,19 @@ internal fun ProviderRemoteLibraryRow(
     configured: Boolean,
     enabled: Boolean = false,
     onToggle: (Boolean) -> Unit = {},
+    showNumber: Boolean = true,
     onOpen: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = 60.dp)
             .clickable(onClick = onOpen)
-            .padding(vertical = 6.dp, horizontal = 8.dp)
+            .padding(vertical = 6.dp, horizontal = if(showNumber)8.dp else 16.dp)
             .testTag("providers-remote-${target.name.lowercase()}"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if(showNumber) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Text(
                 text = "${number}.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -949,6 +998,9 @@ internal fun ProviderRemoteLibraryRow(
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("providers-remote-switch-${target.name.lowercase()}"),
             )
+        } else if(!showNumber) {
+            Icon(Icons.Rounded.KeyboardArrowRight,contentDescription=null,
+                tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -966,6 +1018,7 @@ private fun ProviderSettingRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMove: (Int) -> Unit,
+    showNumber: Boolean = true,
 ) {
     val density = LocalDensity.current
     val threshold = with(density) { 36.dp.toPx() }
@@ -1016,7 +1069,7 @@ private fun ProviderSettingRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
+        } else if(showNumber) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = "${number}.",
@@ -1067,6 +1120,9 @@ private fun ProviderSettingRow(
                     }
                 },
             )
+        } else if(!editing && !showNumber) {
+            Icon(Icons.Rounded.KeyboardArrowRight,contentDescription=null,
+                tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

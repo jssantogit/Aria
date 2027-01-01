@@ -236,27 +236,34 @@ class NativeLibraryRedesignPreviewTest {
                                             modifier=Modifier.padding(horizontal=20.dp))
                                         SettingsHome(onSelect={calls+="settings:"+it.name})
                                     }
-                                    4 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
-                                        ProviderHeader("Provedores",editing=false,saving=false,onBack={calls+="back"},
-                                            onOrganize={},showOrganize=true,onConnections={},onCancel={},onDone={})
-                                        PlaylistWizardSearchEntry(value="",onValueChange={},placeholder="Buscar nesta categoria")
-                                        Spacer(Modifier.height(4.dp))
-                                        AppleSearchOriginTabs(options=listOf("Catálogo","Capas","Letras","Estatísticas","Áudio","Downloads"),
-                                            selectedIndex=4,onSelect={})
-                                        Spacer(Modifier.height(16.dp))
-                                        ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.WEBDAV,1,true,checked.value,
-                                            onToggle={checked.value=it;calls+="webdav:"+it},onOpen={calls+="webdav-open"})
-                                        androidx.compose.material3.HorizontalDivider(Modifier.padding(start=48.dp),thickness=.5.dp)
-                                        ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.SMB,2,false,onOpen={calls+="smb-open"})
-                                        androidx.compose.material3.HorizontalDivider(Modifier.padding(start=48.dp),thickness=.5.dp)
-                                        ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.OPEN_SUBSONIC,3,false,onOpen={calls+="navidrome-open"})
+                                    4 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                        MusicExperienceHeader("Servidores próprios",onBack={calls+="back"})
+                                        SettingsGroupSurface(modifier=Modifier.padding(horizontal=16.dp)) {
+                                            ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.WEBDAV,1,true,checked.value,
+                                                onToggle={checked.value=it;calls+="webdav:"+it},showNumber=false,onOpen={calls+="webdav-open"})
+                                            androidx.compose.material3.HorizontalDivider(Modifier.padding(start=16.dp),thickness=.5.dp)
+                                            ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.SMB,2,false,showNumber=false,onOpen={calls+="smb-open"})
+                                            androidx.compose.material3.HorizontalDivider(Modifier.padding(start=16.dp),thickness=.5.dp)
+                                            ProviderRemoteLibraryRow(ProviderRemoteLibraryTarget.OPEN_SUBSONIC,3,false,showNumber=false,onOpen={calls+="navidrome-open"})
+                                        }
                                     }
                                     5 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                         MusicExperienceHeader("WebDAV",onBack={calls+="back"})
                                         ProviderRemoteServerInlineForm(ProviderRemoteLibraryTarget.WEBDAV)
                                     }
-                                    6,7 -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onBackground.copy(alpha=.24f)),
+                                    6,7 -> Box(Modifier.fillMaxSize(),
                                         contentAlignment=androidx.compose.ui.Alignment.BottomCenter) {
+                                        Column(Modifier.fillMaxSize().padding(horizontal=20.dp,vertical=24.dp)) {
+                                            Text("Biblioteca",style=MaterialTheme.typography.headlineLarge,
+                                                color=MaterialTheme.colorScheme.onBackground)
+                                            Spacer(Modifier.height(12.dp))
+                                            for(i in names.indices) NativeArtistInformationalTrackRow(
+                                                title=names[i],subtitle="Lumina",palette=themeArtworkPalette(),
+                                                leading={com.music.aria.ui.components.NativeDetailTrackArtwork {
+                                                    Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(palette[i]),Color(0xFF111820)))))
+                                                }},onClick={})
+                                        }
+                                        Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.onBackground.copy(alpha=.32f)))
                                         DownloadManagerContent(
                                             DownloadSession.State(if(page.intValue==6)downloads else downloads.filter{it.progress.settled}),
                                             onCancel={calls+="cancel:"+it.videoId},onRetry={calls+="retry:"+it.videoId},
@@ -337,6 +344,9 @@ class NativeLibraryRedesignPreviewTest {
             save("$prefix-settings-home")
             ui.onNodeWithTag("settings-category-DOWNLOADS").performScrollTo().performClick()
             ui.runOnIdle { check(calls.last()=="settings:DOWNLOADS");page.intValue=4 }
+            ui.onNodeWithText("Servidores próprios").assertExists()
+            ui.onNodeWithText("Provedores").assertDoesNotExist()
+            ui.onNodeWithText("Catálogo").assertDoesNotExist()
             save("$prefix-source-servers")
             ui.onNodeWithTag("providers-remote-switch-webdav").assertIsOn().performClick().assertIsOff()
             ui.onNodeWithTag("providers-remote-smb").performClick()

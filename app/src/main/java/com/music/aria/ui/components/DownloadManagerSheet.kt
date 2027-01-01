@@ -31,10 +31,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -252,49 +252,25 @@ internal fun DownloadManagerContent(
             Box(Modifier.size(width=36.dp,height=4.dp)
                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.5f),CircleShape))
         }
-        Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=20.dp)) {
-            Text(stringResource(R.string.downloads),
-                style=MaterialTheme.typography.titleLarge,
-                color=MaterialTheme.colorScheme.onSurface,
-                modifier=Modifier.align(Alignment.Center))
-            FloatingLibraryTopBarCircle(hazeState=null,modifier=Modifier.align(Alignment.CenterEnd)) {
+        // A compact batch header, rather than two competing progress bars.
+        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=16.dp,top=4.dp,bottom=16.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            DownloadStatusRing(session.fraction,session.busy,session.failed>0)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.downloads),style=MaterialTheme.typography.titleLarge,
+                    color=MaterialTheme.colorScheme.onSurface)
+                Text(session.summary(),style=MaterialTheme.typography.bodySmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FloatingLibraryTopBarCircle(hazeState=null) {
                 NativeToolbarIconButton(onClick=onDismiss) {
                     Icon(Icons.Rounded.Close,contentDescription="Fechar downloads",
                         tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(20.dp))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=8.dp,bottom=8.dp),
-            verticalAlignment=Alignment.CenterVertically) {
-            Text(session.summary(),style=MaterialTheme.typography.bodyMedium,
-                color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            if(session.busy) NativeInlineTextAction(
-                label=stringResource(R.string.cancel_all),destructive=true,
-                onClick={items.filterNot{it.progress.settled}.forEach(onCancel)})
-            else NativeInlineTextAction(label=stringResource(R.string.clear),onClick=onClear)
-        }
-        // The batch's own bar, under the heading it belongs to. The per-row bars
-        // below are about one track each; this is the one that answers "how much
-        // longer", which is what someone opening this sheet mid-album wants.
-        if (session.busy) {
-            LinearProgressIndicator(
-                progress = { session.fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(3.dp),
-                color = appleMusicKeyColor(),
-                trackColor = appleMusicKeyColor().copy(alpha = 0.18f),
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-
+        HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outline)
         // Capped rather than left to grow: a hundred-track playlist would
         // otherwise be a sheet that covers the screen and has to be scrolled
         // back up before anything else can be reached.
@@ -307,13 +283,32 @@ internal fun DownloadManagerContent(
                     onRetry = { onRetry(item) },
                 )
                 if (item != items.lastOrNull()) HorizontalDivider(
-                    modifier = Modifier.padding(start = 82.dp, end = 20.dp),
+                    modifier = Modifier.padding(start = 78.dp, end = 20.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outline,
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outline)
+        Box(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
+            if(session.busy) NativeInlineTextAction(
+                label=stringResource(R.string.cancel_all),destructive=true,
+                onClick={items.filterNot{it.progress.settled}.forEach(onCancel)})
+            else NativeInlineTextAction(label=stringResource(R.string.clear),onClick=onClear)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DownloadStatusRing(fraction:Float,busy:Boolean,failed:Boolean) {
+    val accent=if(!busy&&failed)MaterialTheme.colorScheme.error else appleMusicKeyColor()
+    Box(Modifier.size(44.dp),contentAlignment=Alignment.Center) {
+        if(busy) CircularProgressIndicator(progress={fraction.coerceIn(0f,1f)},
+            modifier=Modifier.size(40.dp),color=accent,trackColor=accent.copy(alpha=.16f),
+            strokeWidth=2.5.dp,strokeCap=StrokeCap.Round,gapSize=0.dp)
+        Icon(if(busy) Icons.Rounded.ArrowDownward else if(failed) Icons.Rounded.ErrorOutline
+            else Icons.Rounded.DownloadDone,contentDescription=null,tint=accent,modifier=Modifier.size(22.dp))
     }
 }
 
@@ -353,59 +348,39 @@ private fun DownloadManagerRow(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                // The release is worth naming where there is one: in a list of
-                // forty rows off three albums, the credit alone does not say
-                // which batch a row belongs to.
-                text = listOfNotNull(
-                    item.song.artist.takeIf { it.isNotBlank() },
-                    item.from?.takeIf { it.isNotBlank() && it != item.song.artist },
-                ).joinToString(" · ").ifBlank { stringResource(R.string.unknown_artist) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            when (progress) {
-                is DownloadProgress.Queued -> RowStatus(stringResource(R.string.queued))
-                is DownloadProgress.Running -> {
-                    LinearProgressIndicator(
-                        // Indeterminate until the first response names a
-                        // length — a bar frozen at nothing reads as broken.
-                        progress = { progress.fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = appleMusicKeyColor(),
-                        trackColor = appleMusicKeyColor().copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    RowStatus(
-                        if (progress.fraction > 0f) {
-                            stringResource(R.string.downloading_progress, (progress.fraction * 100).toInt())
-                        } else {
-                            stringResource(R.string.starting)
-                        },
-                    )
-                }
-                is DownloadProgress.Done -> RowStatus(stringResource(R.string.saved_to_bitchord_folder))
-                is DownloadProgress.Failed ->
-                    RowStatus(progress.reason, MaterialTheme.colorScheme.error)
+            val credit=item.song.artist.ifBlank { stringResource(R.string.unknown_artist) }
+            val status=when(progress) {
+                is DownloadProgress.Queued -> stringResource(R.string.queued)
+                is DownloadProgress.Running -> if(progress.fraction>0f)
+                    stringResource(R.string.downloading_progress,(progress.fraction*100).toInt())
+                    else stringResource(R.string.starting)
+                is DownloadProgress.Done -> item.from?.takeIf { it.isNotBlank() && it!=credit }
+                is DownloadProgress.Failed -> progress.reason
             }
-        }
+            Text(listOfNotNull(credit,status).joinToString(" · "),
+                style=MaterialTheme.typography.bodySmall,
+                color=if(failed!=null)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines=2,overflow=TextOverflow.Ellipsis)
+            // The destination is available on the completed state glyph.
         Spacer(Modifier.width(8.dp))
         // One control, and which one it is follows the row's state: a running
         // track can be stopped, a failed one can be asked for again, and a
         // finished one needs nothing at all.
         when {
             failed != null -> RowAction(Icons.Rounded.Refresh, stringResource(R.string.retry), onRetry)
+            progress is DownloadProgress.Running -> Box(
+                Modifier.size(44.dp).clip(CircleShape).clickable(role=Role.Button,onClick=onCancel),
+                contentAlignment=Alignment.Center) {
+                CircularProgressIndicator(progress={progress.fraction.coerceIn(0f,1f)},
+                    modifier=Modifier.size(32.dp),color=appleMusicKeyColor(),
+                    trackColor=appleMusicKeyColor().copy(alpha=.16f),strokeWidth=2.dp,
+                    strokeCap=StrokeCap.Round,gapSize=0.dp)
+                Icon(Icons.Rounded.Stop,contentDescription=stringResource(R.string.cancel),
+                    tint=appleMusicKeyColor(),modifier=Modifier.size(14.dp))
+            }
             !progress.settled -> RowAction(Icons.Rounded.Close, stringResource(R.string.cancel), onCancel)
-            else -> Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
-                Icon(Icons.Rounded.DownloadDone,contentDescription=null,tint=MaterialTheme.colorScheme.onSurfaceVariant,
+            else -> Box(Modifier.size(44.dp),contentAlignment=Alignment.Center) {
+                Icon(Icons.Rounded.DownloadDone,contentDescription=stringResource(R.string.saved_to_bitchord_folder),tint=MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier=Modifier.size(20.dp))
             }
         }
@@ -482,7 +457,7 @@ private val GLYPH_IN_RING = 15.dp
 private val GLYPH_SIZE = 22.dp
 
 /** A row's cover: under a track row's 52dp, since this is a status list. */
-private val ART_SIZE = 48.dp
+private val ART_SIZE = 44.dp
 
 /** How much of the screen the list may take before it scrolls instead. */
 private val LIST_MAX_HEIGHT = 380.dp

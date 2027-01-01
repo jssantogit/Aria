@@ -134,7 +134,7 @@ internal fun MusicExperienceScreen(
                 else -> ProviderSettingsTab.CATALOG
             }
             ProvidersScreen(contentPadding,back,onEditSource,onEditWebDav,onEditSmb,onConfirmJioSaavn,
-                initialTab=tab,indexAccount=label=="Aria Index")
+                initialTab=tab,indexAccount=label=="Aria Index",experiencePage=label)
         }
     }
 }

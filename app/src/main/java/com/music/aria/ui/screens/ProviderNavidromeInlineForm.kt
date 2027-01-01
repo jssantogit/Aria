@@ -169,6 +169,10 @@ internal fun ProviderNavidromeInlineForm() {
                     else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+    SettingsGroupSurface(modifier = Modifier.padding(start=16.dp,end=16.dp,top=18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
             NativeProviderFormPrimaryAction(
                 label = if (account == null) "Conectar" else "Salvar conexão",
                 enabled = valid && !busy,

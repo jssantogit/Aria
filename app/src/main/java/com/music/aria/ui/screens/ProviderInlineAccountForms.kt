@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,9 +81,8 @@ internal fun ProviderInlineField(
     var focused by remember { mutableStateOf(false) }
     val foreground = MaterialTheme.colorScheme.onSurface
     val accent = com.music.aria.ui.theme.appleMusicKeyColor()
-    Column(modifier.fillMaxWidth().padding(vertical=4.dp)) {
-        Text(label,style=MaterialTheme.typography.bodyMedium,
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
+    val wide=label in listOf("URL do servidor","Servidor SMB","Compartilhamento","Pasta (opcional)")
+    val input: @Composable (Modifier) -> Unit = { fieldModifier ->
         BasicTextField(
             value=value,onValueChange=onValueChange,enabled=enabled,singleLine=true,
             textStyle=MaterialTheme.typography.bodyLarge.copy(color=foreground),
@@ -92,19 +93,29 @@ internal fun ProviderInlineField(
                 else -> KeyboardType.Text
             },imeAction=ImeAction.Done),
             cursorBrush=SolidColor(accent),
-            modifier=Modifier.fillMaxWidth().heightIn(min=36.dp)
-                .onFocusChanged{focused=it.isFocused}
+            modifier=fieldModifier.heightIn(min=44.dp).onFocusChanged{focused=it.isFocused}
                 .testTag("providers-inline-field-${label.lowercase().replace(" ","-")}")
-                .semantics{contentDescription=label}
-                .padding(vertical=7.dp),
+                .semantics{contentDescription=label}.padding(vertical=10.dp),
             decorationBox={ inner ->
                 Box(contentAlignment=Alignment.CenterStart) {
-                    if(value.isEmpty()) Text("Preencher",style=MaterialTheme.typography.bodyLarge,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.75f))
+                    if(value.isEmpty()) Text(if(wide && label=="URL do servidor") "https://" else "—",
+                        style=MaterialTheme.typography.bodyMedium,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.8f))
                     inner()
                 }
             },
         )
+    }
+    Column(modifier.fillMaxWidth()) {
+        if(wide) {
+            Text(label,style=MaterialTheme.typography.bodyMedium,
+                color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=8.dp))
+            input(Modifier.fillMaxWidth())
+        } else Row(Modifier.fillMaxWidth().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(label,style=MaterialTheme.typography.bodyLarge,color=foreground,
+                modifier=Modifier.width(94.dp))
+            input(Modifier.weight(1f))
+        }
         androidx.compose.material3.HorizontalDivider(
             thickness=if(focused)1.dp else .5.dp,
             color=if(focused)accent else MaterialTheme.colorScheme.outline)

@@ -142,6 +142,12 @@ internal fun ProviderRemoteServerInlineForm(target: ProviderRemoteLibraryTarget)
                     enabled = !testing,
                 )
             }
+        }
+    }
+    Text("Autenticação",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier=Modifier.padding(start=24.dp,top=18.dp,bottom=6.dp))
+    SettingsGroupSurface(modifier=Modifier.padding(horizontal=16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
             ProviderInlineField(
                 label = "Usuário",
                 value = username,
@@ -160,6 +166,10 @@ internal fun ProviderRemoteServerInlineForm(target: ProviderRemoteLibraryTarget)
                     else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+    SettingsGroupSurface(modifier = Modifier.padding(start=16.dp,end=16.dp,top=18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
             NativeProviderFormPrimaryAction(
                 label = "Salvar",
                 enabled = valid && !testing,
