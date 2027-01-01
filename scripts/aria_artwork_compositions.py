@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image,ImageDraw
 from aria_authorial_artwork_render import inputs, index, original, jazz, typography
-from aria_artwork_diversity import select_shelf, series
+from aria_artwork_diversity import select_shelf, series, color_key
 from aria_index_paged_catalog import enc,sha
 from aria_source_index import require
 
@@ -156,11 +156,16 @@ def main():
             im,edge,t,m=draw(row,design,fonts)
             files=original.save(im,out,row["identity"]["id"]+"-"+design)
             with Image.open(out/files[0]["path"]) as decoded:images.append(decoded.convert("RGB"))
-            records.append(dict(id=row["identity"]["id"],design=design,files=files,text=t,logo=m))
+            records.append(dict(id=row["identity"]["id"],color_key=color_key(row),design=design,files=files,text=t,logo=m))
             edges.append(edge)
         require(len(edges)==4,"four options")
         if series(row):
             require(all(separation(edges[0],e)==0 for e in edges),"series background drift")
+            require(len({e["color_key"] for e in records[-4:]})==1,"different color keys")
+            # Sample the actual decoded WebPs away from lettering and diagonal.
+            for xy in ((300,70),(650,620)):
+                require(all(max(abs(u-v) for u,v in zip(images[0].getpixel(xy),img.getpixel(xy)))<=3
+                            for img in images),"decoded palette drift")
         for a,b in ([] if series(row) else combinations(edges,2)):
             score=separation(a,b);scores.append(round(score,4))
             require(score>.32,"near-duplicate composition "+title)

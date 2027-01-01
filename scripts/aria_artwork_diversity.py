@@ -14,13 +14,33 @@ REPLAY=(53193412602,"0feda820c2de71ed98d24aa75f1200411e80e371",18423825113,"4ac5
 SERIES={
     "genre_decade":"genre-decade", "artist_decade":"artist-decade",
     "global_decade":"global-decade", "decade":"decade",
-    "artist_essentials":"artist-essentials","genre_essentials":"genre-essentials",
-    "essentials":"essentials","subgenre_essentials":"genre-essentials",
+    "artist_essentials":"artist-essentials",
+    "setlist":"set-list","set_list":"set-list","artist_setlist":"set-list","artist_set_list":"set-list",
+    "genre_year_hits":"year-hits","artist_year_hits":"year-hits","global_year_hits":"year-hits",
+    "year_hits":"year-hits","annual_hits":"year-hits",
+    "genre_decade_hits":"genre-decade","decade_hits":"decade",
+    "station":"station-gradient",
     "genre_station":"station-gradient","artist_station":"station-artist",
 }
 
 def series(row):
     return SERIES.get(row["role"])
+
+# The collection id, date, title, musical revision and shelf position never
+# determine the series palette. An unqualified context has no inferred color.
+def color_key(row):
+    template=series(row)
+    if not template:return None
+    if template in ("artist-essentials","artist-decade","set-list","station-artist") or row["role"].startswith("artist_"):
+        kind,value="artist",row.get("artist_id")
+    elif row["role"].startswith("global_"):
+        kind,value="global","all"
+    elif row.get("genre_segment"):
+        kind,value="genre",row["genre_segment"]
+    else:
+        kind,value="context",row.get("context_id")
+    if not value:return None
+    return sha(enc(["series-color-v1",template,kind,value]))
 
 def select_shelf(rows, candidates, distance=2):
     """Minimize gaps over the visible shelf, keeping exact masters fixed.
@@ -62,7 +82,7 @@ def select_shelf(rows, candidates, distance=2):
         cid=r["identity"]["id"];pick=state[-1]
         status="master" if r["asset"] else ("selected" if pick else
                  ("needs_alternate" if candidates.get(cid) else "unmapped"))
-        chosen.append(dict(id=cid,composition=pick,state=status,template=series(r)))
+        chosen.append(dict(id=cid,composition=pick,state=status,template=series(r),color_key=color_key(r)))
         state=parents[state]
     chosen.reverse()
     for i,c in enumerate(chosen):
@@ -105,11 +125,23 @@ def verify():
             require(select_shelf(shelf,test)[shelf.index(variant)]["composition"]=="fixture-different-layout","alternate")
         pairs.append([master["scope"],variant["scope"]])
     for role,template in SERIES.items():
-        fixture=[dict(identity=dict(id=str(i)),asset=None,role=role,seed=str(i)) for i in range(6)]
+        fixture=[dict(identity=dict(id=str(i)),asset=None,role=role,seed=str(i),period=1950+10*i,artist_id="artist-A",genre_segment="genre-A",title=str(i)) for i in range(6)]
         offers={str(i):["unrelated",template] for i in range(6)}
         for order in (fixture,fixture[::-1]):
             require(all(p["composition"]==template for p in select_shelf(order,offers)),role)
-    receipt=dict(scope="simulated_genre_role_period_order",counts=dict(Counter(p["state"] for p in result)),
+        require(len({color_key(r) for r in fixture})==1 and color_key(fixture[0]),"date changed color")
+        if not role.startswith("global_"):
+            require(color_key(fixture[0])!=color_key(dict(fixture[0],artist_id="artist-B",genre_segment="genre-B")),"context ignored")
+    for role in ("genre_year","genre_essentials","subgenre_essentials","genre_panorama","genre_discovery"):
+        require(series({"role":role}) is None,"unrelated series locked")
+    decades=[r for r in rows if r["role"]=="genre_decade"]
+    colors={}
+    for r in decades:
+        k=color_key(r)
+        require(k and colors.setdefault(r["genre_segment"],k)==k,"palette drift within genre")
+    require(len(decades)==2229,"decade coverage")
+    print("SERIES_COLORS",len(decades),len(colors),flush=True)
+    receipt=dict(decades=len(decades),genre_colors=len(colors),scope="simulated_genre_role_period_order",counts=dict(Counter(p["state"] for p in result)),
                  verified_neighbors=pairs,plan_sha256=sha(enc(result)))
     Path("diversity-report.json").write_bytes(enc(receipt))
     print("ARIA_DIVERSITY",json.dumps(receipt))
