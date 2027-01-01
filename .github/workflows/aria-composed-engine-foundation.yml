@@ -1,9 +1,13 @@
 name: Aria — combined engine foundation
 on:
   push:
-    branches: [feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
+    branches: [feat/aria-genre-essentials-20261231, feat/aria-genre-collections-20261229, feat/aria-composed-engine-20261227, fix/aria-integrated-search-20261229]
     paths:
       - 'app/src/**'
+      - 'scripts/aria_artist_*.py'
+      - 'scripts/test_aria_artist_*.py'
+      - 'scripts/aria_authorial_bank_projection.py'
+      - 'scripts/test_aria_authorial_bank_projection.py'
       - 'scripts/aria_genre_journey.py'
       - 'scripts/aria_genre_bank_replay.py'
       - 'scripts/aria_genre_country.py'
@@ -35,7 +39,7 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.AppleMusicWebBrowseTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.CanonicalCuratedHomeFeedTest.homeReleasesStayStableWhenPlayableRecordingsAppear' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AriaHomeHistoryTest' --tests 'com.music.aria.AriaHomeFocusTest' --tests 'com.music.aria.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AriaPagedCatalogReaderTest' --tests 'com.music.aria.AppleMusicWebSharedDetailAdapterTest' --tests 'com.music.aria.AppleMusicWebCuratorLandingTest' --tests 'com.music.aria.AppleMusicWebCuratorsTest' --tests 'com.music.aria.AriaPagedGenreUiTest' --tests 'com.music.aria.ui.DynamicCatalogProviderPolicyTest' --tests 'com.music.aria.AppleCoverRecoveryTest' --tests 'com.music.aria.CoverArtArchiveFallbackTest' --tests 'com.music.aria.AriaSourceArtworkHintsTest' --tests 'com.music.aria.AriaNativeArtworkIdentityTest' --tests 'com.music.aria.AriaSearchRelevanceBenchmarkTest' --tests 'com.music.aria.AriaVerifiedReferenceGraphTest' --tests 'com.music.aria.AriaOwnCollectionSearchTest' --tests 'com.music.aria.YouTubeMusicMarketColdStartTest' --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' --tests 'com.music.aria.ProviderGroupedPresentationTest' --tests 'com.music.aria.ProviderCapabilityPolicyTest' --tests 'com.music.aria.CatalogSearchAdapterReaderTest' --tests 'com.music.aria.data.catalog.provider.spotify.*' --tests 'com.music.aria.ui.AriaSectionComposerTest' --tests 'com.music.aria.AriaCatalogContributionReaderTest' --tests 'com.music.aria.AriaNativeCatalogDetailTest' --tests 'com.music.aria.AriaContributionUiSessionTest' --tests 'com.music.aria.AriaAuthorialPlaylistTest' --tests 'com.music.aria.AriaSignedAuthorialCatalogTest' --tests 'com.music.aria.playback.AriaStationQueueOwnershipTest' --tests 'com.music.aria.playback.CanonicalBatchQueuePolicyTest' --tests 'com.music.aria.ui.CanonicalGenreTaxonomyTest' --tests 'com.music.aria.CanonicalGenreNavigationTest'
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.AppleMusicWebBrowseTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.CanonicalCuratedHomeFeedTest.homeReleasesStayStableWhenPlayableRecordingsAppear' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AriaHomeHistoryTest' --tests 'com.music.aria.data.listening.AriaReplayMixHistoryRoomTest' --tests 'com.music.aria.AriaHomeFocusTest' --tests 'com.music.aria.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AriaPagedCatalogReaderTest' --tests 'com.music.aria.AppleMusicWebSharedDetailAdapterTest' --tests 'com.music.aria.AppleMusicWebCuratorLandingTest' --tests 'com.music.aria.AppleMusicWebCuratorsTest' --tests 'com.music.aria.AriaPagedGenreUiTest' --tests 'com.music.aria.ui.DynamicCatalogProviderPolicyTest' --tests 'com.music.aria.AppleCoverRecoveryTest' --tests 'com.music.aria.CoverArtArchiveFallbackTest' --tests 'com.music.aria.AriaSourceArtworkHintsTest' --tests 'com.music.aria.AriaNativeArtworkIdentityTest' --tests 'com.music.aria.AriaSearchRelevanceBenchmarkTest' --tests 'com.music.aria.AriaVerifiedReferenceGraphTest' --tests 'com.music.aria.AriaOwnCollectionSearchTest' --tests 'com.music.aria.YouTubeMusicMarketColdStartTest' --tests 'com.music.aria.YouTubeMusicCatalogProviderTest' --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' --tests 'com.music.aria.ProviderGroupedPresentationTest' --tests 'com.music.aria.ProviderCapabilityPolicyTest' --tests 'com.music.aria.CatalogSearchAdapterReaderTest' --tests 'com.music.aria.data.catalog.provider.spotify.*' --tests 'com.music.aria.ui.AriaSectionComposerTest' --tests 'com.music.aria.AriaCatalogContributionReaderTest' --tests 'com.music.aria.AriaNativeCatalogDetailTest' --tests 'com.music.aria.AriaContributionUiSessionTest' --tests 'com.music.aria.AriaAuthorialPlaylistTest' --tests 'com.music.aria.AriaSignedAuthorialCatalogTest' --tests 'com.music.aria.playback.AriaStationQueueOwnershipTest' --tests 'com.music.aria.playback.CanonicalBatchQueuePolicyTest' --tests 'com.music.aria.ui.CanonicalGenreTaxonomyTest' --tests 'com.music.aria.CanonicalGenreNavigationTest'
       - name: Prove all three provider and editorial test groups executed
         run: |
           python3 - <<'PY'
@@ -212,3 +216,97 @@ jobs:
           if test -f "$RUNNER_TEMP/genre-sample.json.tsv"; then
             cat "$RUNNER_TEMP/genre-sample.json.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+  genre-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Test unsigned genre projection and exclusions
+        env:
+          PYTHONPATH: index-ref/scripts:scripts
+        run: |
+          set -eu
+          for suite in authorial_bank_projection artist_authorial_projection artist_member_projection artist_related_projection artist_collections; do
+            python3 "scripts/test_aria_$suite.py"
+          done
+  genre-essentials:
+    permissions:
+      contents: read
+      actions: read
+    if: github.ref_name == 'feat/aria-genre-essentials-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Read a bounded genre sample from the verified Index
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_genre_journey.py
+      - name: Replay signed genre and subgenre pages with disjoint local playlists
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.AriaGenreJourneyTest.replayVerifiedRoutes
+          test -s "$ARIA_GENRE_SAMPLE.tsv"
+          cat "$ARIA_GENRE_SAMPLE.tsv"
+  artist-coverage:
+    needs: genre-projection
+    permissions:
+      actions: read
+      contents: read
+    if: github.ref_name == 'feat/aria-genre-essentials-20261231' && contains(github.event.head_commit.message, '[artist-audit]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f53f071d6204045bf727466b0fb41048b3e8b79
+          path: index-ref
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare artist metadata probes
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          python3 -m unittest discover -s scripts -p test_aria_artist_signals.py
+          cp scripts/AriaPopularityCoverageLiveTest.kt app/src/test/java/com/music/aria/
+      - name: Check artist recipes against verified Index data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: index-ref/scripts:scripts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18369460733/zip" > "$RUNNER_TEMP/sample.zip"
+          echo "9872d2e77361d34ecf8ec9637bdb4ef9336f5ba486a1a8f38e094a6d3fa1e445  $RUNNER_TEMP/sample.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/sample.zip" combined.json > "$RUNNER_TEMP/combined.json"
+          python3 -u scripts/aria_artist_coverage.py

@@ -250,6 +250,31 @@ internal class AriaContributionUiSession(
         if(gate()!==g||sourceNameKey(title)!=sourceNameKey(searchKey)||exactVerifiedArtist(title)==null)return null
         return index.confirmedMbid(title,g)
     }
+    internal fun neighborRoot(key:ReferenceNativeKey):VerifiedReferenceGroup? =
+        publishedArtists.singleOrNull{snapshot->key.type==AriaSearchType.ARTIST &&
+            gate()===snapshot.owner && snapshot.lease.isCurrent() &&
+            key in snapshot.group.keys && snapshot.group.keys.size>=2}?.group
+
+    internal fun cachedNeighbors(title:String):List<VerifiedReferenceGroup>{
+        val g=owner?.takeIf{gate()===it}?:return emptyList()
+        val pairs=index.read(title,g)?.currentPairs()?:return emptyList()
+        return buildVerifiedReferenceGraph(pairs).groups.filter{it.type==AriaSearchType.ARTIST}
+    }
+
+    internal fun openNeighbor(card:ShelfItem,host:ReferenceNativeKey,root:VerifiedReferenceGroup){
+        val g=owner?:return
+        val route=AriaNativeDetailRoute.parse(card.browseId)?:return
+        if(route.kind!=BrowseType.ARTIST || card.videoId!=null || stack.size>=32 ||
+            neighborRoot(host)!=root || gate()!==g)return
+        val parent=stack.lastOrNull()
+        if(parent!=null && neighborKey(parent.key)!=host)return
+        val lease=ProviderReadLease.acquire(g,listOf(
+            ProviderCapability.CATALOG_SEARCH to route.provider,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to route.provider))?:return
+        begin(card,lease){it==card && neighborRoot(host)==root && gate()===g &&
+            (parent==null || parent.lease.isCurrent())}
+    }
+
     fun exactVerifiedArtist(title:String):VerifiedReferenceGroup?{
         val key=directReferenceArtistTitle(title)
         if(key.isBlank())return null

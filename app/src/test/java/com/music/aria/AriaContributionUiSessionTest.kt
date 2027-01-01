@@ -2,6 +2,10 @@ package com.music.aria
 
 import com.music.aria.data.providers.*
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.ui.AriaSearchType
+import com.music.aria.ui.NeighborVote
+import com.music.aria.ui.neighborVotes
+import com.music.aria.ui.rankNeighbors
 import com.music.aria.ui.sameVerifiedSelection
 import com.music.aria.ui.AriaReferenceCatalog
 import com.music.aria.ui.AriaContributionUiSession
@@ -17,6 +21,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AriaContributionUiSessionTest {
+    @Test fun neighborRankingCountsDistinctCatalogsAndPreservesSourceOrderEvidence(){
+        val a=AriaReferenceCatalog.AMS
+        val y=AriaReferenceCatalog.YOUTUBE_MUSIC
+        val s=AriaReferenceCatalog.SPOTIFY
+        fun group(label:String,vararg sources:AriaReferenceCatalog):VerifiedReferenceGroup {
+            val keys=sources.map{ReferenceNativeKey(AriaSearchType.ARTIST,it,label+it.name)}.toSet()
+            return VerifiedReferenceGroup(AriaSearchType.ARTIST,keys,titles=keys.associateWith{label})
+        }
+        fun votes(g:VerifiedReferenceGroup,pos:Int)=g.keys.map{
+            NeighborVote(it,ShelfItem(g.titles.getValue(it),"Artista",null,null,it.id),pos)
+        }
+        val root=group("Root",a,y,s)
+        val early=group("Early",a,y)
+        val late=group("Late",s,y)
+        val all=group("All",s,a,y)
+        val proofs=listOf(early,late,all,root)
+        val rows=votes(late,4)+votes(all,8)+votes(early,1)+votes(root,1)
+        val hits=rankNeighbors(root,rows+rows,proofs)
+        assertEquals(listOf(all,early,late),hits.map{it.proof})
+        assertEquals(listOf(3,2,2),hits.map{it.votes.size})
+        assertEquals("Late",hits.last().card(a).title)
+        assertTrue(rankNeighbors(root,listOf(rows.first(),rows.first()),proofs).isEmpty())
+        assertTrue(rankNeighbors(root,rows,emptyList()).isEmpty())
+        val conflict=early.copy(keys=early.keys+ReferenceNativeKey(AriaSearchType.ARTIST,a,"duplicate"))
+        assertTrue(rankNeighbors(root,rows,listOf(conflict)).isEmpty())
+    }
+
+    @Test fun relatedArtistNamesAreInsufficientAndRoutesStayScoped(){
+        val a=AriaReferenceCatalog.AMS
+        val s=AriaReferenceCatalog.SPOTIFY
+        val y=AriaReferenceCatalog.YOUTUBE_MUSIC
+        val root=VerifiedReferenceGroup(AriaSearchType.ARTIST,
+            setOf(a,s,y).map{ReferenceNativeKey(AriaSearchType.ARTIST,it,"123")}.toSet())
+        fun card(route:String)=ShelfItem("Artist","Artista",null,null,route)
+        val spotify=card("spotify:artist:"+"z".repeat(22))
+        val yt=card("youtube_music:br:artist:UCartist")
+        val rows=neighborVotes(root,mapOf(
+            a to listOf(card("apple_music_web:br:artist:123"),spotify),
+            s to listOf(spotify,spotify),
+            y to listOf(yt,card("youtube_music:us:artist:UCartist"))))
+        assertEquals(2,rows.size)
+        val one=proofArtist(s,"z".repeat(22),false)
+        val two=proofArtist(y,"UCartist",true)
+        fun verified(other:DirectReferenceArtist)=buildVerifiedReferenceGraph(
+            matchDirectReferenceArtists(listOf(one,other))).groups
+        assertTrue(rankNeighbors(root,rows,verified(two.copy(editions=emptyList()))).isEmpty())
+        assertEquals(1,rankNeighbors(root,rows,verified(two)).size)
+    }
+
     @Test fun artistSelectionSurvivesArtworkOnlyRefreshButRejectsChangedOrMissingMetadata(){
         val provider=BuiltInProviderKeys.APPLE_MUSIC_WEB
         val id=CatalogNativeIdentity(provider,CatalogSearchKind.ARTIST,"123","br")

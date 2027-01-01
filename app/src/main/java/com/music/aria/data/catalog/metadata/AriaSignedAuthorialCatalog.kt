@@ -35,6 +35,7 @@ internal data class AriaSignedStationDescriptor(
 )
 internal data class AriaSignedAuthorialPage<T>(val rows:List<T>,val total:Int,val next:AriaPagedCursor?)
 internal fun ariaArtistRecipeTitle(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):String?=when(recipe.recipe){
+    in ariaArtistCollectionTitles->ariaArtistCollectionTitles.getValue(recipe.recipe)+": "+profile.title
     "artist_panorama"->"Panorama: "+profile.title
     "artist_collaborations"->"Colaborações: "+profile.title
     "artist_discovery"->"Descobertas: "+profile.title
@@ -94,7 +95,7 @@ internal class AriaSignedAuthorialCatalog(
         if(segment!=null&&m.groupValues[1]!=segment)return false
         val type=m.groupValues[2];val year=m.groupValues[3].toIntOrNull()
         return when(recipe){
-            "genre_panorama","genre_discovery","genre"->type.isEmpty()
+            "genre_panorama","genre_essentials","genre_discovery","genre"->type.isEmpty()
             "genre_year"->type=="year"&&year!=null&&year in 1900..2026
             "genre_decade"->type=="decade"&&year!=null&&year in 1900..2020&&year.rem(10)==0
             else->false
@@ -156,7 +157,7 @@ internal class AriaSignedAuthorialCatalog(
      * member route is present and every member passes artist/period evidence. */
     fun artistPlaylist(profile:AriaSignedArtistProfile,recipe:AriaArtistRecipeDefinition):AriaSignedPlaylistDescriptor?{
         if(!isCurrent()||admittedArtists[profile.artistId]!=profile)return null
-        val recipes=listOfNotNull(profile.panorama,profile.collaborations,profile.discovery)+profile.years+profile.decades
+        val recipes=profile.collections+listOfNotNull(profile.panorama,profile.collaborations,profile.discovery)+profile.years+profile.decades
         if(recipe !in recipes)return null
         val title=ariaArtistRecipeTitle(profile,recipe)?:return null
         val route=if(recipe.recipe=="artist_discovery")"entity/musicbrainz_artist/${profile.artistId}/aria_related_station_seed" else "entity/aria_editorial_playlist/${recipe.id}/members"
@@ -165,6 +166,23 @@ internal class AriaSignedAuthorialCatalog(
         val d=AriaSignedPlaylistDescriptor(recipe.id,recipe.recipe,recipe.scope,title,revision,page.total,generation,route)
         if(!page.rows.withIndex().all{(i,row)->validMember(d,row,i)}||
             page.rows.map{it.aObj("identity")?.aText("id")}.distinct().size!=page.total||!isCurrent())return null
+        if(recipe.recipe in ariaArtistCollectionTitles){
+            if(page.total!=recipe.eligibleRecordings)return null
+            if(recipe.recipe=="artist_career"){
+                val years=page.rows.map{it.aInt("original_year")?:return null}
+                if(years!=years.sorted() || years.distinct().size<2 ||
+                    page.rows.map{it.aText("group_id")}.distinct().size!=page.total)return null
+            }
+            if(recipe.recipe in setOf("artist_related","artist_influences") &&
+                page.rows.map{it.aText("related_artist_id")}.distinct().size<2)return null
+            if(recipe.recipe=="artist_deep_cuts"){
+                val main=profile.collections.singleOrNull{it.recipe=="artist_essentials"}?:return null
+                val essentials=artistPlaylist(profile,main)?:return null
+                val hits=entities.page(essentials.route)?.rows?:return null
+                val ids=hits.map{it.aObj("identity")?.aText("id")}.toSet()
+                if(page.rows.any{it.aObj("identity")?.aText("id") in ids}||!isCurrent())return null
+            }
+        }
         val prior=admitted[d.id];if(prior!=null&&prior!=d)return null
         admitted[d.id]=d
         return d
@@ -192,7 +210,7 @@ internal class AriaSignedAuthorialCatalog(
     }
     /** Related rows must be exact signed solo recordings of another
      * artist who shares a small recording credit with this seed. */
-    fun artistMixedStationQueue(profile:AriaSignedArtistProfile):AriaArtistMixedStationQueue?{
+    fun artistMixedStationQueue(profile:AriaSignedArtistProfile,requireRelated:Boolean=false):AriaArtistMixedStationQueue?{
         if(!isCurrent()||admittedArtists[profile.artistId]!=profile||!profile.stationVerifiedPool)return null
         val direct=directArtistQueue(profile)?:return null
         val related=if(profile.relatedSoloCandidates>0){
@@ -209,6 +227,7 @@ internal class AriaSignedAuthorialCatalog(
                 }.also{if(it.map{row->row.recordingId}.distinct().size!=it.size)return null}
             }
         }else emptyList()
+        if(requireRelated && (related.isEmpty() || profile.recordings==0))return null
         if(!isCurrent()||profile.recordings.toLong()+related.size<6)return null
         return AriaArtistMixedStationQueue(direct.descriptor,direct,related){isCurrent()&&admittedArtists[profile.artistId]==profile}
     }
@@ -285,6 +304,30 @@ internal class AriaSignedAuthorialCatalog(
             val aid=scope.groupValues[1]
             if(aUuid(aid)==null||row.aText("artist_id")!=aid||row.aText("recipe_id")!=d.id||
                 (row.aInt("credit_artist_count")?:0)<1)return false
+            if(d.recipe in ariaArtistCollectionTitles){
+                if(scope.groupValues[2].isNotEmpty()||evidence!="verified_artist_recipe_v1"||
+                    row["is_video"]!=JsonPrimitive(false))return false
+                val count=row.aInt("credit_artist_count")?:return false
+                val group=aUuid(row.aText("group_id"))
+                val proof=!row.aText("proof_id").isNullOrBlank()
+                return when(d.recipe){
+                    "artist_related","artist_influences"->{
+                        val peer=aUuid(row.aText("related_artist_id"))?:return false
+                        proof && peer!=aid && count==1 && row.aText("relation")==
+                            (if(d.recipe=="artist_related")"verified_similarity" else "documented_influence")
+                    }
+                    "artist_guest"->proof && count>=2 && row.aText("credit_role")=="guest"
+                    "artist_live","artist_acoustic","artist_remixes"->group!=null && row.aText("version_type")==
+                        (if(d.recipe=="artist_remixes")"remix" else d.recipe.removePrefix("artist_"))
+                    else->{
+                        if(group==null || row.aText("year_evidence")!="earliest_known_ordinary_group_year" ||
+                            (row.aInt("original_year")?:0) !in 1900..2026)return false
+                        if(d.recipe=="artist_career")return true
+                        val score=(row["artist_percentile"] as? JsonPrimitive)?.takeUnless{it.isString}?.doubleOrNull?:return false
+                        count==1 && score in 0.0..1.0 && (score>=0.5)==(d.recipe=="artist_essentials")
+                    }
+                }
+            }
             if(d.recipe=="artist_discovery"){
                 val related=aUuid(row.aText("related_artist_id"))?:return false
                 return scope.groupValues[2].isEmpty()&&related!=aid&&row.aInt("credit_artist_count")==1&&

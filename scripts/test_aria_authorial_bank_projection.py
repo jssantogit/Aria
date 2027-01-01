@@ -1,8 +1,31 @@
 import sqlite3, unittest
 from uuid import UUID
-from aria_authorial_bank_projection import attach_popularity, candidates, curated, decade_members, playlist, stable_id
+from aria_authorial_bank_projection import genre_pair, attach_popularity, candidates, curated, decade_members, playlist, stable_id
 
 class BankProjectionTest(unittest.TestCase):
+    def test_essentials_reserve_panorama_and_prioritize_membership(self):
+        db=sqlite3.connect(":memory:")
+        db.row_factory=sqlite3.Row
+        db.executescript("""
+            ATTACH DATABASE ':memory:' AS base;
+            CREATE TABLE base.disc_recording(id INTEGER PRIMARY KEY,mbid BLOB,title TEXT,credit_id INTEGER,duration_ms INTEGER,is_video INTEGER);
+            CREATE TABLE base.disc_credit(id INTEGER PRIMARY KEY,name TEXT);
+            CREATE TEMP TABLE effective_members(recording INTEGER PRIMARY KEY,tier INTEGER,evidence TEXT,eligible INTEGER);
+            CREATE TEMP TABLE rec_year(recording INTEGER PRIMARY KEY,year INTEGER);
+        """)
+        for i in range(1,81):
+            db.execute("INSERT INTO base.disc_credit VALUES(?,?)",(i,str(i)))
+            db.execute("INSERT INTO base.disc_recording VALUES(?,?,?,?,?,0)",(i,UUID(int=i).bytes,str(i),i,180000))
+            db.execute("INSERT INTO effective_members VALUES(?,?,?,1)",(i,int(i>10),"direct" if i<=10 else "inferred"))
+        scope="genre/exact/tracks"
+        panorama,essentials=genre_pair(db,scope)
+        self.assertEqual((len(panorama),len(essentials)),(40,20))
+        self.assertEqual([r["tier"] for r in essentials],[0]*10+[1]*10)
+        self.assertEqual(len({r["identity"]["id"] for r in panorama+essentials}),60)
+        db.execute("UPDATE effective_members SET eligible=0 WHERE recording>45")
+        panorama,essentials=genre_pair(db,scope)
+        self.assertEqual((len(panorama),len(essentials)),(40,0))
+
     def test_full_selection_uses_distinct_credit_and_exact_year(self):
         db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row
         db.execute("ATTACH DATABASE ':memory:' AS base")

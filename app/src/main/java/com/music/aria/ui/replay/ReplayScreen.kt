@@ -35,6 +35,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.music.aria.data.listening.ReplayMix
+import com.music.aria.data.listening.readReplayMixes
+import com.music.aria.data.LocalMediaRepository
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +114,8 @@ fun ReplayScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     landingPage: ReplayStoryPage = ReplayStoryPage.INTRO,
+    onBrowseEditorial: (() -> Unit)? = null,
+    onPlayMix: ((String,List<Song>)->Unit)? = null,
 ) {
     val context = LocalContext.current
     val summary = state.summary
@@ -246,8 +254,85 @@ fun ReplayScreen(
                     }
                 }
             }
+            if(onPlayMix!=null)item("private-mixes"){
+                PrivateReplayMixes(state.period,dark,onPlayMix,onBrowseEditorial)
+            }
         }
 
+    }
+}
+
+@Composable
+private fun PrivateReplayMixes(period:ReplayPeriod,dark:Boolean,play:(String,List<Song>)->Unit,browse:(()->Unit)?){
+    val context=LocalContext.current.applicationContext
+    val day=com.music.aria.ui.rememberAriaCalendarDay()
+    var personalized by remember(period,day){mutableStateOf<Boolean?>(null)}
+    var mixes by remember(period,day){mutableStateOf<List<ReplayMix>?>(null)}
+    var request by remember(period,day){mutableStateOf<ReplayMix?>(null)}
+    var requestId by remember(period,day){mutableStateOf(0)}
+    var failed by remember(period,day){mutableStateOf(false)}
+    val callback=androidx.compose.runtime.rememberUpdatedState(play)
+    fun changeMode(value:Boolean?){
+        personalized=value
+        mixes=null
+        request=null
+        failed=false
+        requestId++
+    }
+    LaunchedEffect(personalized,requestId,day,period){
+        val mode=personalized?:return@LaunchedEffect
+        if(mode && !com.music.aria.data.catalog.CatalogPersonalization.enabled)return@LaunchedEffect
+        val ticket=requestId
+        val selected=request
+        try{
+            val fresh=readReplayMixes(context,mode)
+            if(personalized!=mode || ticket!=requestId || request!==selected || day!=java.time.LocalDate.now())return@LaunchedEffect
+            mixes=fresh
+            failed=false
+            if(selected!=null && LocalMediaRepository.hasStoragePermission(context) &&
+                (!selected.station || com.music.aria.ui.ariaPlaylistStationEnabled())){
+                val current=fresh.singleOrNull{it==selected}
+                if(current!=null)callback.value(current.title,current.tracks.map{it.song})
+                else failed=true
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){if(ticket==requestId){failed=true;mixes=emptyList()}}
+    }
+    Column {
+        if(com.music.aria.data.catalog.CatalogPersonalization.enabled)
+            ReplayActionRow(AriaIcons.Clock,if(personalized==true)"Encerrar mixes personalizados" else
+            "Criar mixes com histórico e notas nesta sessão",dark){
+            changeMode(if(personalized==true)null else true)
+        }
+        ReplayActionRow(AriaIcons.Clock,if(personalized==false)"Fechar calendário da biblioteca" else
+            "Calendário da biblioteca sem usar histórico ou notas",dark){
+            changeMode(if(personalized==false)null else false)
+        }
+        if(browse!=null && (personalized!=true || mixes.isNullOrEmpty())){
+            ReplayActionRow(AriaIcons.ChevronRight,"Explorar gêneros e playlists",dark){
+                changeMode(null)
+                browse()
+            }
+        }
+        if(personalized!=null){
+            if(mixes!=null)ReplayActionRow(AriaIcons.Clock,"Atualizar seleções",dark){
+                changeMode(personalized)
+            }
+            val message=when{
+                failed->"A biblioteca mudou ou está indisponível. Reabra os mixes para atualizar."
+                mixes==null->"Preparando mixes locais…"
+                mixes.isNullOrEmpty()->"Não há faixas locais suficientes com dados confirmados."
+                else->null
+            }
+            if(message!=null)Text(message,modifier=Modifier.padding(horizontal=PAGE_GUTTER),
+                color=if(dark)Color.White else Color.Black)
+            mixes.orEmpty().filter{!it.station || com.music.aria.ui.ariaPlaylistStationEnabled()}.forEach{mix->
+                ReplayActionRow(AriaIcons.Play,mix.title+" · "+mix.tracks.size,dark){
+                    request=mix
+                    requestId++
+                }
+            }
+        }
     }
 }
 

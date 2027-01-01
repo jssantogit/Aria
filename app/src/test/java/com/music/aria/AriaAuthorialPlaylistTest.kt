@@ -10,8 +10,68 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
+import com.music.aria.data.catalog.metadata.AriaRecordingStation
+import com.music.aria.data.catalog.metadata.RecordingDataset
+import com.music.aria.data.catalog.metadata.recordingConsensus
+import kotlinx.coroutines.test.runTest
 
 class AriaAuthorialPlaylistTest {
+    private fun mb(n:Int)=UUID(1,n.toLong()).toString()
+    private fun edge(seed:Int,id:Int,score:Int,artist:Int=id)=buildJsonObject{
+        put("reference_mbid",mb(seed));put("recording_mbid",mb(id))
+        put("recording_name","Same title");put("artist_credit_name","Credit $artist")
+        put("score",score)
+    }
+
+    @Test fun directRecordingVotesRequireExactSeedAndDistinctDatasets(){
+        val one=JsonArray(listOf(edge(1,1,500),edge(2,8,400),edge(1,3,20),edge(1,3,19),
+            edge(1,4,1),edge(1,5,0),edge(1,6,-1),buildJsonObject{put("recording_name","Same title")}))
+        val two=JsonArray(listOf(edge(1,7,90),edge(1,4,10)))
+        val rows=recordingConsensus(mb(1),mapOf(RecordingDataset.LISTENS to one.toString(),
+            RecordingDataset.MLHD to two.toString()))
+        assertEquals(listOf(mb(4),mb(3),mb(7)),rows.map{it.recordingId})
+        assertTrue(recordingConsensus(mb(1),mapOf(RecordingDataset.LISTENS to "broken")).isEmpty())
+    }
+
+    @Test fun recordingStationKeepsOneHealthyDatasetAndRevokesIssuedRows()=runTest{
+        var enabled=true
+        val body=JsonArray((1..46).map{edge(1,it,100-it,it%5)}).toString()
+        val queue=AriaRecordingStation.open(mb(1),"Credit 2",{enabled}){source,id,current->
+            assertEquals(mb(1),id)
+            assertTrue(current())
+            if(source==RecordingDataset.LISTENS)error("offline")
+            body
+        }!!
+        val first=queue.next()!!
+        assertEquals(20,first.candidates.size)
+        assertEquals(mb(3),first.candidates.first().recordingId)
+        assertTrue(first.hasMore)
+        assertTrue(queue.contains(first.candidates.first()))
+        val second=queue.next()!!
+        assertFalse(queue.contains(first.candidates.first()))
+        val last=queue.next()!!
+        val all=first.candidates+second.candidates+last.candidates
+        assertEquals(45,all.size)
+        assertEquals(45,all.distinctBy{it.recordingId}.size)
+        assertFalse(all.any{it.recordingId==mb(1)})
+        assertFalse(last.hasMore)
+        assertNull(queue.next())
+        enabled=false
+        assertFalse(queue.contains(last.candidates.first()))
+        enabled=true
+        assertFalse(queue.current())
+    }
+
+    @Test fun revokedAndInvalidRecordingRequestsNeverStart()=runTest{
+        var reads=0
+        var enabled=true
+        val body=JsonArray(listOf(edge(1,2,1))).toString()
+        assertNull(AriaRecordingStation.open("wrong","",{true}){_,_,_->reads++;body})
+        assertEquals(0,reads)
+        assertNull(AriaRecordingStation.open(mb(1),"",{enabled}){_,_,_->enabled=false;body})
+        assertNull(AriaRecordingStation.open(mb(1),"",{true}){_,_,_->"[]"})
+    }
+
     private fun row(n:Int,evidence:String="direct_recording_membership",credit:String="Artist ${n%10}",votes:Int=2)=buildJsonObject{
         putJsonObject("identity"){put("namespace","musicbrainz_recording");put("id",UUID(0,n.toLong()).toString())}
         put("title","Recording $n");put("credit",credit);put("duration_ms",120000)
@@ -158,6 +218,18 @@ class AriaAuthorialPlaylistTest {
             val handle=AriaAuthorialPlaylistHandle(group){true}
             val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
             assertEquals(expected,checkNotNull(queue.next()).candidates.map{it.recordingId}.toSet())
+            val seed=group.members.first()
+            if(group.recipe in setOf(AriaAuthorialRecipe.COUNTRY,AriaAuthorialRecipe.SCENE,
+                    AriaAuthorialRecipe.MOOD,AriaAuthorialRecipe.ACTIVITY)){
+                assertNotNull(handle.stationSeedLabel(seed))
+                assertNull(handle.stationSeedLabel(seed.copy()))
+                assertNull(handle.copy(playlist=group.copy(scope="foreign")).stationSeedLabel(seed))
+                var enabled=true
+                val scoped=checkNotNull(AriaPlaylistStation.open(handle,seed){enabled})
+                assertEquals(expected-seed.musicBrainzId,checkNotNull(scoped.next()).candidates.map{it.recordingId}.toSet())
+                enabled=false
+                assertFalse(scoped.current())
+            }else assertNull(handle.stationSeedLabel(seed))
         }
         assertTrue(groups.any{it.title=="Jazz × Soul"})
         assertTrue(module("tracks",(1..7).map{tagged(it,false)}).contextPlaylists("Jazz").isEmpty())
@@ -226,5 +298,43 @@ class AriaAuthorialPlaylistTest {
         val module=module("tracks",(1..10).map{row(it)})
         val ranked=module.copy(popularity=module.rows.associate{it.musicBrainzId to AriaPopularity(ams=1.0)})
         assertTrue(ranked.contextPlaylists("Metal").isEmpty())
+    }
+
+    @Test fun essentialsUseDirectProofFirstAndShareExclusionsAcrossRecipes(){
+        val tracks=module("tracks",(1..80).map{
+            if(it<=12)row(it) else row(it,"inferred_from_artist_genre")
+        })
+        val ranked=tracks.copy(popularity=(1..80).associate{
+            UUID(0,it.toLong()).toString() to AriaPopularity(spotify=it.toLong())
+        })
+        val related=module("related_releases",(1..100).map{row(it,"official_tagged_release_context")})
+        val lists=ariaGenreAuthorialPlaylists("Jazz",listOf(ranked,related))
+        assertEquals(3,lists.size)
+        val essentials=lists.single{it.recipe==AriaAuthorialRecipe.ESSENTIALS}
+        val ids=essentials.members.map{UUID.fromString(it.musicBrainzId).leastSignificantBits}
+        assertEquals((1L..12L).toSet(),ids.take(12).toSet())
+        assertEquals(12L,ids.first())
+        assertEquals(20,ids.size)
+        assertEquals(10,essentials.members.take(10).map{it.subtitle}.distinct().size)
+        assertTrue(essentials.members.groupingBy{it.subtitle}.eachCount().values.all{it<=3})
+        val all=lists.flatMap{it.members}.map{it.musicBrainzId}
+        assertEquals(all.size,all.distinct().size)
+        val reverse=ariaGenreAuthorialPlaylists("Jazz",listOf(ranked.copy(rows=ranked.rows.reversed())))
+        assertEquals(essentials,reverse.single{it.recipe==AriaAuthorialRecipe.ESSENTIALS})
+        var allowed=true
+        val handle=AriaAuthorialPlaylistHandle(essentials){allowed}
+        assertNotNull(handle.playback(null,false))
+        assertFalse(handle.canSeedGenreStation(essentials.members.first()))
+        allowed=false
+        assertNull(handle.playback(null,false))
+    }
+
+    @Test fun essentialsDoNotSplitSparsePoolsOrAdmitVideos(){
+        val small=module("tracks",(1..45).map{row(it)})
+        assertEquals(AriaAuthorialRecipe.PANORAMA,ariaGenreAuthorialPlaylists("Soul",listOf(small)).single().recipe)
+        val video=JsonObject(row(46)+("is_video" to JsonPrimitive(true)))
+        assertNull(ariaAuthorialEvidence("tracks",video))
+        val one=module("tracks",(1..70).map{row(it,credit="Only One")})
+        assertTrue(ariaGenreAuthorialPlaylists("Soul",listOf(one)).isEmpty())
     }
 }

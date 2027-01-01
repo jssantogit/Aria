@@ -24,6 +24,7 @@ import com.music.aria.ui.components.MessageState
         else NativeLoadingSpinner()
         return
     }
+    val neighbors=com.music.aria.ui.rememberNeighborShelf(raw.page,session)
     var trackLimit by remember(state.key){mutableIntStateOf(20)}
     var limits by remember(state.key){mutableStateOf<Map<String,Int>>(emptyMap())}
     fun limit(title:String)=limits[title]?:20
@@ -34,12 +35,12 @@ import com.music.aria.ui.components.MessageState
         else->null
     }
     fun canMore(shelf:HomeShelf):Boolean =
-        (raw.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0)>limit(shelf.title)||
+        (neighbors.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0)>limit(shelf.title)||
             (slot(shelf.title)?.let{it in raw.continuations}==true)
     fun moreShelf(shelf:HomeShelf){
         if(state.loading||!canMore(shelf))return
         val n=limit(shelf.title)+20;limits=limits+(shelf.title to n)
-        val count=raw.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
+        val count=neighbors.page.sections.firstOrNull{it.title==shelf.title}?.items?.size?:0
         if(count<n)slot(shelf.title)?.let(session::nextDetail)
     }
     val hasTracks=raw.tracks.size>trackLimit||"tracks" in raw.continuations
@@ -48,11 +49,11 @@ import com.music.aria.ui.components.MessageState
             trackLimit+=20
             if(raw.tracks.size<trackLimit)session.nextDetail("tracks")
         })
-    val page=raw.page.copy(sections=raw.page.sections.map{it.copy(items=it.items.take(limit(it.title)))})
+    val page=neighbors.page.copy(sections=neighbors.page.sections.map{it.copy(items=it.items.take(limit(it.title)))})
     val credit=session.albumCredit(raw)
     DetailScreen(page=page,currentSong=null,isPlaying=false,listState=listState,
         onSongClick={_,_->},onSongLongPress={},onSongSwipe={},onShuffle={},
-        onSectionItemClick={card->onActiveShelfChange(null);session.openRelated(card)},onArtistClick={id,_->
+        onSectionItemClick={card->onActiveShelfChange(null);if(!neighbors.openExtra(card))session.openRelated(card)},onArtistClick={id,_->
             if(credit!=null&&id==credit.browseId){onActiveShelfChange(null);session.openRelated(credit)}
         },onAddSuggested={},
         sourceAlbumArtistBrowseId=credit?.browseId,sourceAlbumArtistDisplayName=credit?.title,

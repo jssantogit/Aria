@@ -134,7 +134,7 @@ class AriaGenreJourneyTest {
                     assertEquals(counts,group.members.take(counts.size).map{metrics[it.musicBrainzId]?.listenBrainz})
                 }
             }
-            val panorama=ariaGenreAuthorialPlaylists(label,listOf(module)).single()
+            val panorama=ariaGenreAuthorialPlaylists(label,listOf(module)).single{it.recipe==AriaAuthorialRecipe.PANORAMA}
             checkRank(panorama)
             assertTrue(panorama.members.count{it.musicBrainzId in metrics}>=6)
             val groups=module.contextPlaylists(label).filter{it.recipe==AriaAuthorialRecipe.COUNTRY}
@@ -178,7 +178,7 @@ class AriaGenreJourneyTest {
         val generation=input.getValue("generation").jsonPrimitive.content
         val pins=input.getValue("pins").jsonObject
         val report=File(path+".tsv")
-        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\tcrossover_rotated\n")
+        report.writeText("genre\ttracks_buffered\tplaylists_signed\tlocal_candidates\tmembers_opened\tstation_candidates\tstation_origin\tlocal_opened\tcontext_rows\tcontext_playlists\toverlap_rows\tnew_crossovers\tcrossover_rotated\tessentials_members\n")
         fun source(family:String)=pageSource(input,family)
         val incomplete=mutableListOf<String>()
         val overlap=AriaGenreOverlap()
@@ -338,7 +338,8 @@ class AriaGenreJourneyTest {
             assertNull(catalog.stations(segment))
             report.appendText(listOf(label,modules.firstOrNull{it.kind=="tracks"}?.rows?.size?:0,
                 playlists.total,local.size,count,candidates,
-                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size,tracks?.facets?.size?:0,contexts.size,shared,extra.size,crossRotated).joinToString("\t")+"\n")
+                if(station==null)"none" else if(station.localLabel==null)"index" else "local",handles.size,tracks?.facets?.size?:0,contexts.size,shared,extra.size,crossRotated,
+                local.singleOrNull{it.recipe==AriaAuthorialRecipe.ESSENTIALS}?.members?.size?:0).joinToString("\t")+"\n")
             if(count==0 || candidates==0)incomplete.add(label)
         }
         assertTrue("Incomplete genres: $incomplete",incomplete.isEmpty())

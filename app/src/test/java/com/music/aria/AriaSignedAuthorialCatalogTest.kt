@@ -46,6 +46,25 @@ class AriaSignedAuthorialCatalogTest{
             Pages("genre-root",mapOf("genre/$segment/aria_editorial_playlists" to descriptors)),
             Pages("catalog-root",mapOf("catalog/aria_editorial_playlists" to descriptors)),
             Pages("entity-root",mapOf(route to rows)),allowed)
+    @Test fun essentialsRequireExactScopeAndMembershipEvidence(){
+        val recipe="genre_essentials"
+        val key=ariaSignedCollectionId("aria_editorial_playlist",recipe,scope)
+        val target="entity/aria_editorial_playlist/$key/members"
+        val meta=JsonObject(descriptor()+buildJsonObject{
+            putJsonObject("identity"){put("namespace","aria_editorial_playlist");put("id",key)}
+            put("recipe",recipe);put("member_route",target);put("member_count",6)
+        })
+        fun catalog(rows:List<JsonObject>)=AriaSignedAuthorialCatalog(generation,revision,
+            Pages("genre-root",mapOf("genre/$segment/aria_editorial_playlists" to listOf(meta))),
+            Pages("catalog-root",emptyMap()),Pages("entity-root",mapOf(target to rows)),{true})
+        val rows=(0..5).map{JsonObject(member(it)+("credit" to JsonPrimitive("Artist $it")))}
+        val accepted=catalog(rows)
+        val descriptor=accepted.playlists(segment)!!.rows.single()
+        assertEquals(rows,accepted.members(descriptor)!!.members)
+        val rejected=catalog(rows.dropLast(1)+listOf(JsonObject(member(5)+
+            ("evidence" to JsonPrimitive("official_tagged_release_context")))))
+        assertNull(rejected.members(rejected.playlists(segment)!!.rows.single()))
+    }
     @Test fun descriptorAndMembersRemainScopeAndRootBound(){
         var allowed=true
         val s=session(allowed={allowed})
@@ -248,7 +267,12 @@ class AriaSignedAuthorialCatalogTest{
         val relatedProfile=relatedSource.artistProfile(aid)!!
         val discovery=relatedSource.artistPlaylist(relatedProfile,relatedProfile.discovery!!)!!
         assertEquals(8,relatedSource.members(discovery)!!.members.size)
-        val mixed=relatedSource.artistMixedStationQueue(relatedProfile)!!
+        val mixed=relatedSource.artistMixedStationQueue(relatedProfile,requireRelated=true)!!
+        val options=artistStationOptions(relatedProfile,true)
+        assertEquals(2,options.size)
+        assertEquals(2,options.map{it.browseId}.distinct().size)
+        assertEquals(1,artistStationOptions(relatedProfile,false).size)
+        assertTrue(artistStationOptions(relatedProfile.copy(stationSelfSufficient=false),false).isEmpty())
         val window=mixed.next()!!
         assertEquals(20,window.candidates.size)
         assertEquals(listOf("Artist","Artist","Artist","Related","Related"),window.candidates.take(5).map{it.credit})
@@ -257,6 +281,46 @@ class AriaSignedAuthorialCatalogTest{
         val nextMixed=mixed.next()!!
         assertEquals(20,nextMixed.candidates.size)
         assertTrue(nextMixed.candidates.none{it.recordingId in window.candidates.map{r->r.recordingId}})
+        val evidencePolicy="verified_artist_recipe_v1"
+        val extended=ariaArtistCollectionTitles.keys.map{kind->
+            JsonObject(recipe(kind,artistScope,6)+("member_policy" to JsonPrimitive(evidencePolicy)))
+        }
+        val extendedProfile=JsonObject(profile+("collections" to JsonArray(extended)))
+        fun extraCatalog(invalid:Boolean):AriaSignedAuthorialCatalog{
+            val routes=mutableMapOf(profileRoute to listOf(extendedProfile))
+            for((offset,kind) in ariaArtistCollectionTitles.keys.withIndex()){
+                val key=ariaSignedCollectionId("aria_editorial_playlist",kind,artistScope)
+                routes["entity/aria_editorial_playlist/$key/members"]=(0..5).map{i->buildJsonObject{
+                    member(i).forEach{(k,v)->put(k,v)}
+                    putJsonObject("identity"){put("namespace","musicbrainz_recording");put("id",UUID(10L+offset,i.toLong()).toString())}
+                    put("artist_id",aid);put("recipe_id",key);put("is_video",false)
+                    put("evidence",evidencePolicy);put("credit_artist_count",if(kind=="artist_guest")2 else 1)
+                    put("original_year",if(invalid)2000 else 2000+i)
+                    put("group_id",UUID(5,i.toLong()).toString())
+                    put("year_evidence","earliest_known_ordinary_group_year")
+                    if(!invalid)put("artist_percentile",if(kind=="artist_deep_cuts")0.2 else 0.8)
+                    put("version_type",if(invalid)"unknown" else if(kind=="artist_remixes")"remix" else kind.removePrefix("artist_"))
+                    put("credit_role",if(invalid)"unknown" else "guest");put("proof_id","verified")
+                    put("related_artist_id",if(invalid)aid else UUID(3,i.toLong()).toString())
+                    put("relation",if(kind=="artist_related")"verified_similarity" else "documented_influence")
+                }}
+            }
+            return AriaSignedAuthorialCatalog(generation,revision,Pages("genre",emptyMap()),Pages("catalog",emptyMap()),
+                Pages("entities",routes)){allowed}
+        }
+        for(invalid in listOf(false,true)){
+            val catalog=extraCatalog(invalid)
+            val extendedArtist=checkNotNull(catalog.artistProfile(aid))
+            assertEquals(9,extendedArtist.collections.size)
+            for(def in extendedArtist.collections){
+                val desc=catalog.artistPlaylist(extendedArtist,def)
+                if(invalid)assertNull(def.recipe,desc) else {
+                    val entry=checkNotNull(desc){def.recipe}
+                    assertEquals(6,catalog.members(entry)!!.members.size)
+                    assertNotNull(AriaSignedPlaylistPresentation(catalog,entry).handle{allowed})
+                }
+            }
+        }
         val parsed=source.artistProfile(aid)!!
         assertEquals(44,parsed.recordings);assertEquals(8,parsed.discovery!!.eligibleRecordings)
         assertEquals(2020,parsed.years.single().bucket)
@@ -265,6 +329,7 @@ class AriaSignedAuthorialCatalogTest{
         assertNotNull(AriaSignedPlaylistPresentation(source,y).handle{allowed})
         assertNull(source.artistPlaylist(parsed,parsed.decades.single()))
         assertNull(source.artistPlaylist(parsed,parsed.discovery!!))
+        assertNull(source.artistMixedStationQueue(parsed,requireRelated=true))
         val mixedFallback=source.artistMixedStationQueue(parsed)!!
         assertEquals(20,mixedFallback.next()!!.candidates.size)
         assertNull(source.artistPlaylist(parsed.copy(title="Foreign"),parsed.years.single()))
@@ -300,6 +365,14 @@ class AriaSignedAuthorialCatalogTest{
         val d=s.globalPlaylists()!!.rows.single();assertEquals(6,s.members(d)!!.members.size)
         val handle=checkNotNull(AriaSignedPlaylistPresentation(s,d).handle{true})
         assertEquals(2020,handle.stationDecade())
+        assertTrue(checkNotNull(handle.signed).load())
+        val seed=checkNotNull(handle.signed).rows.first()
+        assertEquals("Estação da década de 2020",handle.stationSeedLabel(seed))
+        assertNull(handle.stationSeedLabel(seed.copy()))
+        val seeded=checkNotNull(AriaPlaylistStation.open(handle,seed){true})
+        val rest=checkNotNull(seeded.next()).candidates
+        assertEquals(5,rest.size)
+        assertFalse(rest.any{it.recordingId==seed.musicBrainzId})
         val queue=checkNotNull(AriaPlaylistStation.open(handle){true})
         val window=checkNotNull(queue.next())
         assertEquals(listOf(2024,2021,2024,2021,2024,2021),

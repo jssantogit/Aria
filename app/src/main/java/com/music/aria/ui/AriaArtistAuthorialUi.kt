@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ARIA_ARTIST_PLAYLIST_SHELF="aria-artist:collections"
 internal fun ariaArtistCollectionDefinitions(p:AriaSignedArtistProfile):List<AriaArtistRecipeDefinition> =
-    listOfNotNull(p.panorama,p.collaborations,p.discovery)+p.decades.sortedByDescending{it.bucket}+p.years.sortedByDescending{it.bucket}
+    p.collections+listOfNotNull(p.panorama,p.collaborations,p.discovery)+p.decades.sortedByDescending{it.bucket}+p.years.sortedByDescending{it.bucket}
 
 /** The parent artist identity and authorization outlive the opened playlist
  * overlay, but not navigation to a different artist or provider revision. */
@@ -23,6 +23,7 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
     private val alive=AtomicBoolean(true)
     private var owner:AriaSignedAuthorialCatalog?=null
     private var profile by mutableStateOf<AriaSignedArtistProfile?>(null)
+    private var stationCards by mutableStateOf<List<ShelfItem>>(emptyList())
     private var definitions=emptyList<AriaArtistRecipeDefinition>()
     private var scanned=0
     private var cards by mutableStateOf<List<AriaSignedPlaylistDescriptor>>(emptyList())
@@ -30,7 +31,7 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
     var loading by mutableStateOf(false);private set
     private var prepared=false
     fun current()=alive.get()&&owner?.isCurrent()==true
-    fun close(){alive.set(false);owner=null;profile=null;cards=emptyList();definitions=emptyList()}
+    fun close(){alive.set(false);owner=null;profile=null;stationCards=emptyList();cards=emptyList();definitions=emptyList()}
     suspend fun prepare(){
         val id=artistId?:return
         if(prepared||!alive.get())return
@@ -42,10 +43,12 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
         val data=withContext(Dispatchers.IO){
             val s=cfg.prepareStaticAuthorial(::permitted)?:return@withContext null
             val p=s.artistProfile(id)?:return@withContext null
-            s to p
+            val related=p.relatedSoloCandidates>0 && p.stationVerifiedPool &&
+                s.artistMixedStationQueue(p,requireRelated=true)!=null
+            Triple(s,p,artistStationOptions(p,related))
         }?:return
         if(!permitted())return
-        owner=data.first;profile=data.second;definitions=ariaArtistCollectionDefinitions(data.second)
+        owner=data.first;profile=data.second;stationCards=data.third;definitions=ariaArtistCollectionDefinitions(data.second)
         load(20)
     }
     private suspend fun load(target:Int){
@@ -67,7 +70,7 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
         if(!current()||page.browseId!="catalog:ARTIST:$artistId")return page
         val shelves=listOfNotNull(
             cards.take(limit).takeIf{it.isNotEmpty() && MusicFeature.LISTS !in disabled}?.let{HomeShelf("Playlists do artista",it.map(::ariaSignedPlaylistCard),moreBrowseId=ARIA_ARTIST_PLAYLIST_SHELF)},
-            profile?.takeIf{it.stationVerifiedPool && MusicFeature.STATIONS !in disabled}?.let{HomeShelf("Estações",listOf(ariaArtistStationCard(it)))}
+            stationCards.takeIf{it.isNotEmpty() && MusicFeature.STATIONS !in disabled}?.let{HomeShelf("Estações",it)}
         )
         if(shelves.isEmpty())return page
         return page.copy(sections=page.sections.filterNot{it.moreBrowseId==ARIA_ARTIST_PLAYLIST_SHELF||
@@ -83,8 +86,8 @@ internal class AriaArtistAuthorialUiState(private val artistId:String?,private v
     }
     fun openStation(item:ShelfItem):AriaStationRequest?{
         val s=owner?.takeIf{current()}?:return null
-        val p=profile?.takeIf{it.stationVerifiedPool&&ariaArtistStationCard(it)==item}?:return null
-        return AriaStationRequest.Artist(p,s.revision)
+        val p=profile?.takeIf{it.stationVerifiedPool && item in stationCards}?:return null
+        return AriaStationRequest.Artist(p,s.revision,item.browseId==ARIA_STATION_PREFIX+p.stationId+":related")
     }
     fun open(item:ShelfItem):AriaAuthorialPlaylistHandle?{
         val s=owner?.takeIf{current()}?:return null

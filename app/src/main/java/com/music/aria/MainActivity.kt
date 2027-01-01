@@ -1571,7 +1571,8 @@ private fun AriaApp(
     // their MBIDs and per-user scores never contaminate public popularity.
     // Tick on expiration so the section disappears even if Explore stays open.
     val personalRecommendationNowMs = rememberCatalogPersonalFreshness(
-        active = selectedTab == TAB_HOME && listenBrainzAccountEnabled &&
+        active = com.music.aria.data.catalog.CatalogPersonalization.enabled &&
+            selectedTab == TAB_HOME && listenBrainzAccountEnabled &&
             listenBrainzAccountToken.isNotBlank(),
         selectedTab = selectedTab,
         snapshot = canonicalPersonalRecommendations,
@@ -1583,7 +1584,7 @@ private fun AriaApp(
         canonicalPersonalRecommendations, canonicalPersonalHeading,
         personalRecommendationNowMs, listenBrainzAccountEnabled, listenBrainzAccountToken,
     ) {
-        if (com.music.aria.ui.homePersonalAccessAllowed(
+        if (com.music.aria.data.catalog.CatalogPersonalization.enabled && com.music.aria.ui.homePersonalAccessAllowed(
                 listenBrainzAccountEnabled, listenBrainzAccountToken,
                 canonicalPersonalRecommendationIsFresh(
                     canonicalPersonalRecommendations, personalRecommendationNowMs,
@@ -1659,8 +1660,9 @@ private fun AriaApp(
             viewModel.loadAppleCountryAlbumChart("br",provider=chartProvider)
     }
     val homeBaseWithChart=ariaYtmEditorial.home(canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf))
-    val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
-    val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
+    val ariaCalendarDay=com.music.aria.ui.rememberAriaCalendarDay()
+    val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME,ariaCalendarDay)
+    val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME,ariaCalendarDay)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
     val homeLiveRole=com.music.aria.data.model.CatalogShelfRole.HOME_LIVE
     val homeAuthorialRole=com.music.aria.data.model.CatalogShelfRole.HOME_AUTHORIAL_PLAYLISTS
@@ -3401,6 +3403,7 @@ private fun AriaApp(
             allowHome = true,
         )
         // Reject stale taps before even resolving private rows from the cache.
+        if (isPersonalRecommendation && !com.music.aria.data.catalog.CatalogPersonalization.enabled) return@click
         if (isPersonalRecommendation && !com.music.aria.ui.homePersonalTapAllowed(
                 listenBrainzAccountEnabled, listenBrainzAccountToken,
                 canonicalPersonalRecommendationIsFresh(
@@ -5954,6 +5957,19 @@ private fun AriaApp(
                             // knows they like, so it starts a station off itself
                             // rather than queueing the chart it was on — the
                             // same reading [playRadio] makes of a search hit.
+                            onBrowseEditorial = {
+                                showReplay = false
+                                settingsSubScreen = null
+                                showSettings = false
+                                genreNavigation.clear()
+                                catalogExpandedShelf = null
+                                selectedTab = TAB_EXPLORE
+                            },
+                            onPlayMix = { title, songs ->
+                                if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
+                                    playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)
+                                }
+                            },
                             onPlaySong = { song ->
                                 playRadio(song, QueueSource(replayLabel, PlaybackSourceType.REPLAY))
                             },
@@ -6780,6 +6796,19 @@ private fun AriaApp(
                                     holder = account?.name.orEmpty(),
                                     onPeriodChange = setReplayPeriod,
                                     onOpenStory = { replayStory = it },
+                                    onBrowseEditorial = {
+                                        showReplay = false
+                                        settingsSubScreen = null
+                                        showSettings = false
+                                        genreNavigation.clear()
+                                        catalogExpandedShelf = null
+                                        selectedTab = TAB_EXPLORE
+                                    },
+                                    onPlayMix = { title, songs ->
+                                        if (!ListenTogether.state.value.inParty && !CastController.state.value.casting) {
+                                            playFrom(songs, 0, QueueSource(title, PlaybackSourceType.REPLAY), boundedContext = true)
+                                        }
+                                    },
                                     onPlaySong = { song ->
                                         playRadio(song, QueueSource(replayLabel, PlaybackSourceType.REPLAY))
                                     },
@@ -8532,12 +8561,32 @@ private fun AriaApp(
             fun CanonicalSearchContextOverlays() {
                 val handle=authorialDetail
                 val seed=heldCatalogSearchRow
+                val stationLabel=seed?.let{handle?.stationSeedLabel(it)}
+                val tabAtSeed=selectedTab
+                val startByRecording:((CanonicalCatalogSearchRow)->Unit)? =
+                    if(seed!=null && seed.kind==CanonicalSearchKind.RECORDING && heldCatalogTrackAction!=null &&
+                        com.music.aria.ui.ariaRecordingStationEnabled() &&
+                        viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()){
+                        { row ->
+                            fun active()=row===seed && selectedTab==tabAtSeed &&
+                                (handle==null || (authorialOpened?.second===handle && handle.current() && handle.contains(row))) &&
+                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() && !showSettings &&
+                                !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                            if(active()){
+                                val generation=++playRequestGeneration
+                                executeAriaStation(com.music.aria.ui.AriaStationRequest.Recording(row),
+                                    {generation==playRequestGeneration && active()}){
+                                    if(active())Toast.makeText(context,"Não foi possível iniciar uma estação de faixas semelhantes.",Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }else null
                 val startByGenre:((CanonicalCatalogSearchRow)->Unit)? =
-                    if(handle!=null && seed!=null && handle.canSeedGenreStation(seed) &&
+                    if(handle!=null && seed!=null && stationLabel!=null &&
                         com.music.aria.ui.ariaPlaylistStationEnabled()){
                         { row ->
                             fun active()=row===seed && authorialOpened?.second===handle &&
-                                authorialOpened?.first==selectedTab && handle.canSeedGenreStation(row) &&
+                                authorialOpened?.first==selectedTab && handle.stationSeedLabel(row)==stationLabel &&
                                 viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() && !showSettings &&
                                 !CastController.state.value.casting && !ListenTogether.state.value.inParty
                             if(active()){
@@ -8550,7 +8599,9 @@ private fun AriaApp(
                         }
                     }else null
                 CanonicalSearchHeldMenus(
+                    onRecordingStation = startByRecording,
                     onGenreStation = startByGenre,
+                    stationLabel = stationLabel,
                     catalogRow = heldCatalogSearchRow,
                     catalogOrigin = heldCatalogSearchOrigin,
                     publicPlaylist = heldPublicPlaylistSearchRow,
