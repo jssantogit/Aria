@@ -9,6 +9,19 @@ from pathlib import Path
 BINDINGS=(53190813866,"d8deb0340259196d0f1631785debdafbaa3b9bda",18422346124,"49b9c62314fe9b2e603a39f293f39e44e7e05a93c2bf3c8f63e49a9c1cbe758d")
 REPLAY=(53193412602,"0feda820c2de71ed98d24aa75f1200411e80e371",18423825113,"4ac556ff77325b706ebbd1e581fe32033176a73be6d7467f9241512b8a5315dd")
 
+# Series keep their art direction regardless of adjacency, identity or seed.
+# Candidate IDs describe layouts, never another collection's final artwork.
+SERIES={
+    "genre_decade":"genre-decade", "artist_decade":"artist-decade",
+    "global_decade":"global-decade", "decade":"decade",
+    "artist_essentials":"artist-essentials","genre_essentials":"genre-essentials",
+    "essentials":"essentials","subgenre_essentials":"genre-essentials",
+    "genre_station":"station-gradient","artist_station":"station-artist",
+}
+
+def series(row):
+    return SERIES.get(row["role"])
+
 def select_shelf(rows, candidates, distance=2):
     """Minimize gaps over the visible shelf, keeping exact masters fixed.
 
@@ -22,13 +35,21 @@ def select_shelf(rows, candidates, distance=2):
         cid=r["identity"]["id"]
         fixed=r["asset"]["concept"] if r["asset"] else None
         options=sorted(set(candidates.get(cid,())),key=lambda x:(sha(enc([r["seed"],x])),x),reverse=True)
-        choices=[fixed] if fixed else options+[None]
+        template=series(r)
+        if template:
+            # No compatible layout means pending art direction.
+            pick=template if template in options else None
+            choices=[fixed or pick]
+        else:
+            choices=[fixed] if fixed else options+[None]
         parents={};next_paths={}
         for prev,cost in paths.items():
             for rank,choice in enumerate(choices):
-                if choice and not fixed and choice in prev:continue
+                if choice and not fixed and not template and any(
+                    old==choice and not series(rows[len(layers)-len(prev)+i])
+                    for i,old in enumerate(prev)):continue
                 # Do not allow a variant to occupy a future master's slot.
-                if fixed and any(old==fixed and not rows[len(layers)-len(prev)+i]["asset"]
+                if fixed and not template and any(old==fixed and not rows[len(layers)-len(prev)+i]["asset"] and not series(rows[len(layers)-len(prev)+i])
                                  for i,old in enumerate(prev)):continue
                 state=(prev+(choice,))[-distance:]
                 score=(cost[0]+int(choice is None),cost[1]+rank)
@@ -41,12 +62,12 @@ def select_shelf(rows, candidates, distance=2):
         cid=r["identity"]["id"];pick=state[-1]
         status="master" if r["asset"] else ("selected" if pick else
                  ("needs_alternate" if candidates.get(cid) else "unmapped"))
-        chosen.append(dict(id=cid,composition=pick,state=status))
+        chosen.append(dict(id=cid,composition=pick,state=status,template=series(r)))
         state=parents[state]
     chosen.reverse()
     for i,c in enumerate(chosen):
         if c["state"]=="master":
-            c["conflict"]=any(c["composition"]==chosen[j]["composition"]
+            c["conflict"]=not c["template"] and any(not chosen[j]["template"] and c["composition"]==chosen[j]["composition"]
                 for j in range(max(0,i-distance),min(len(rows),i+distance+1)) if i!=j)
     return chosen
 
@@ -63,7 +84,7 @@ def verify():
         if r is None:continue
         cid=r["identity"]["id"]
         require(bindings[cid]==r and not r["asset"],"different recipe")
-        candidates.setdefault(cid,[]).append(e["control"])
+        candidates.setdefault(cid,[]).append(series(r) or e["control"])
     require(len(candidates)==9,"bound pilot size")
     rows=sorted(bindings.values(),key=lambda r:(r["genre_segment"],r["role"],r["period"] or 0))
     result=select_shelf(rows,candidates)
@@ -75,11 +96,19 @@ def verify():
         variant=next(r for r in rows if concept in candidates.get(r["identity"]["id"],[]))
         for shelf in ([master,variant],[variant,master]):
             plan=select_shelf(shelf,candidates)
+            if concept=="genre-decade":
+                require(all(p["composition"]==concept and not p.get("conflict") for p in plan),"series changed")
+                continue
             require(sorted(p["state"] for p in plan)==["master","needs_alternate"],"repeat not detected")
             cid=variant["identity"]["id"]
             test={cid:[concept,"fixture-different-layout"]}
             require(select_shelf(shelf,test)[shelf.index(variant)]["composition"]=="fixture-different-layout","alternate")
         pairs.append([master["scope"],variant["scope"]])
+    for role,template in SERIES.items():
+        fixture=[dict(identity=dict(id=str(i)),asset=None,role=role,seed=str(i)) for i in range(6)]
+        offers={str(i):["unrelated",template] for i in range(6)}
+        for order in (fixture,fixture[::-1]):
+            require(all(p["composition"]==template for p in select_shelf(order,offers)),role)
     receipt=dict(scope="simulated_genre_role_period_order",counts=dict(Counter(p["state"] for p in result)),
                  verified_neighbors=pairs,plan_sha256=sha(enc(result)))
     Path("diversity-report.json").write_bytes(enc(receipt))

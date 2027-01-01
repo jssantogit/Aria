@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image,ImageDraw
 from aria_authorial_artwork_render import inputs, index, original, jazz, typography
-from aria_artwork_diversity import select_shelf
+from aria_artwork_diversity import select_shelf, series
 from aria_index_paged_catalog import enc,sha
 from aria_source_index import require
 
 LAYOUTS={
     ("jazz","genre_year"):("genre-year","piano-jazz","jazz-amanhecer","jazz-cafe"),
-    ("metal","genre_decade"):("genre-decade","metal-amplifier","genre-progressive-metal","metal-fretboard"),
+    ("metal","genre_decade"):("genre-decade",),
     ("jazz","genre_panorama"):("jazz-atual","jazz-cafe","jazz-instrumental","jazz-amanhecer"),
     ("jazz","genre_discovery"):("jazz-fronteiras","jazz-tranquilo","jazz-improviso","piano-jazz"),
 }
@@ -145,7 +145,13 @@ def main():
     records=[];scores=[];samples=[]
     for tag,role,period,title in groups:
         row=idx[tag,role,period];edges=[];images=[]
-        for design in options(row):
+        work=[(row,d) for d in options(row)]
+        if series(row):
+            work=[(r,"genre-decade") for (g,k,y),r in sorted(idx.items(),key=lambda item:abs((item[0][2] or 0)-1990))
+                  if g==tag and k==role][:4]
+            work.sort(key=lambda pair:pair[0]["period"])
+            title="Metal · Décadas"
+        for row,design in work:
             print("RENDER",design,flush=True)
             im,edge,t,m=draw(row,design,fonts)
             files=original.save(im,out,row["identity"]["id"]+"-"+design)
@@ -153,7 +159,9 @@ def main():
             records.append(dict(id=row["identity"]["id"],design=design,files=files,text=t,logo=m))
             edges.append(edge)
         require(len(edges)==4,"four options")
-        for a,b in combinations(edges,2):
+        if series(row):
+            require(all(separation(edges[0],e)==0 for e in edges),"series background drift")
+        for a,b in ([] if series(row) else combinations(edges,2)):
             score=separation(a,b);scores.append(round(score,4))
             require(score>.32,"near-duplicate composition "+title)
         samples.append((title,images))
@@ -169,10 +177,13 @@ def main():
             plan=select_shelf(order,candidates)
             require(plan==select_shelf(order,candidates),"unstable")
             for i,item in enumerate(plan):
-                require(item["composition"] and item["composition"] not in [a["composition"] for a in plan[max(0,i-2):i]],"neighbor repeat")
+                if series(order[i]):
+                    require(item["composition"]==series(order[i]) and not item.get("conflict"),"series drift")
+                else:
+                    require(item["composition"] and item["composition"] not in [a["composition"] for a in plan[max(0,i-2):i]],"neighbor repeat")
                 if order[i]["asset"]:require(item["composition"]==order[i]["asset"]["concept"],"master changed")
             layouts=[v["composition"] for v in plan]
-            if len(plan)>=6:
+            if len(plan)>=6 and not series(order[0]):
                 require(len(set(layouts))>=min(4,len(plan)//2),"insufficient variety in sequence")
                 for cycle in (3,4):
                     if len(plan)>=cycle*2:
@@ -188,7 +199,7 @@ def main():
             if r is not None:
                 cid=r["identity"]["id"]
                 require(recipes[cid]==r,"foreign pilot")
-                candidates.setdefault(cid,(entry["control"],))
+                candidates.setdefault(cid,(series(r) or entry["control"],))
     full=select_shelf(rows,candidates)
     counts=dict(Counter(v["state"] for v in full))
     require(counts.get("needs_alternate",0)==0 and counts["master"]==6,"unresolved composition conflict")
