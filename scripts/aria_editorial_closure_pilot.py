@@ -55,6 +55,20 @@ def save(im,out,id):
         with Image.open(io.BytesIO(raw)) as q:assert q.size==size and q.format=="WEBP"
         name=f"{id}-{size[0]}x{size[1]}.webp";(out/name).write_bytes(raw);ret.append(dict(path=name,size=list(size),bytes=len(raw),sha256=v5.sha(raw)))
     return ret
+def jazz_year(txt,year):
+    im,m=plate("plate-charts.png",3)
+    t=[txt(im,"Jazz em","serif",[(48,182,460,150),(48,220,391,110)],99,65,(v5.BLACK,)),
+       txt(im,str(year),"strong",[(45,340,466,198),(45,360,400,165)],170,105,(v5.BLACK,))]
+    return im,m,t
+
+def metal_decade(txt,decade):
+    im=square("#9E2638");d=ImageDraw.Draw(im)
+    d.polygon([(0,560),(1024,380),(1024,1024),(0,1024)],fill="#301E2B")
+    d.line((0,557,1024,376),fill="#F18C6D",width=13)
+    t=[txt(im,"Metal","neutral",[(47,134,680,180)],144,97,(v5.WHITE,)),
+       txt(im,"Anos "+(str(decade)[-2:] if 1950<=decade<2000 else str(decade)),"strong",[(50,690,921,280)],175,110,(v5.WHITE,))]
+    return im,t
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--out",type=Path,required=True);a=ap.parse_args();a.out.mkdir(parents=True,exist_ok=False)
     fonts=v5.load_fonts(a.out);photos=pinned_portraits(a.out);entries=[];groups={}
@@ -97,15 +111,9 @@ def main():
        txt(im,"2010","strong",[(46,778,930,198)],192,145,(v5.WHITE,))]
     add("artist-decade","artist_decade","TWICE: anos 2010",im,tp,t,recipe="artist_decade")
     # Genre-year, genre-decade and global-year remain distinguishable families.
-    im,m=plate("plate-charts.png",3)
-    t=[txt(im,"Jazz em","serif",[(48,182,460,150),(48,220,391,110)],99,65,(v5.BLACK,)),
-       txt(im,"1959","strong",[(45,340,466,198),(45,360,400,165)],170,105,(v5.BLACK,))]
+    im,m,t=jazz_year(txt,1959)
     add("genre-year","genre_year","Jazz em 1959",im,m,t,group="epocas",recipe="genre_year")
-    im=square("#9E2638");d=ImageDraw.Draw(im)
-    d.polygon([(0,560),(1024,380),(1024,1024),(0,1024)],fill="#301E2B")
-    d.line((0,557,1024,376),fill="#F18C6D",width=13)
-    t=[txt(im,"Metal","neutral",[(47,134,680,180)],144,97,(v5.WHITE,)),
-       txt(im,"Anos 80","strong",[(50,690,921,280)],175,110,(v5.WHITE,))]
+    im,t=metal_decade(txt,1980)
     add("genre-decade","genre_decade","Metal dos anos 80",im,dict(original="genre palette split field with diagonal rule"),t,group="epocas",recipe="genre_decade")
     im=square("#F0C8DB");d=ImageDraw.Draw(im)
     for i,c in enumerate(["#AD4D91","#7961B5","#E67B92","#F6B66A"]):
