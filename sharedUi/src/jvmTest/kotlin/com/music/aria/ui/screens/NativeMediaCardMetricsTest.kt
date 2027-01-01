@@ -11,15 +11,15 @@ class NativeMediaCardMetricsTest {
     @Test fun squareShelfAndRecentlyAddedUseOneEstablishedVisualWidthAndCaptionGap() {
         assertEquals(150.dp, NativeMediaCardMetrics.shelfWidth)
         assertEquals(NativeMediaCardMetrics.shelfWidth, SHELF_CARD_WIDTH)
-        assertEquals(12.dp, NativeMediaCardMetrics.squareCoverRadius)
-        assertEquals(RoundedCornerShape(12.dp), NativeMediaCardMetrics.squareCoverShape)
-        assertEquals(10.dp, NativeMediaCardMetrics.shelfCaptionGap)
+        assertEquals(8.dp, NativeMediaCardMetrics.squareCoverRadius)
+        assertEquals(RoundedCornerShape(8.dp), NativeMediaCardMetrics.squareCoverShape)
+        assertEquals(6.dp, NativeMediaCardMetrics.shelfCaptionGap)
     }
 
     @Test fun familySpecificCardEffectsDoNotCollapseIntoOneGlobalBlur() {
         assertEquals(RoundedCornerShape(18.dp), NativeMediaCardMetrics.heroShape)
         assertEquals(0.78f, NativeMediaCardMetrics.heroScrimAlpha, 0.00001f)
-        assertEquals(0.34f, NativeMediaCardMetrics.discoveryScrimAlpha, 0.00001f)
+        assertEquals(0.58f, NativeMediaCardMetrics.discoveryScrimAlpha, 0.00001f)
         assertEquals(0.30f, NativeMediaCardMetrics.discoveryTitleShadowAlpha, 0.00001f)
         assertEquals(RoundedCornerShape(28.dp), NativeMediaCardMetrics.featuredShape)
         assertEquals(88.dp, NativeMediaCardMetrics.featuredArtworkSize)

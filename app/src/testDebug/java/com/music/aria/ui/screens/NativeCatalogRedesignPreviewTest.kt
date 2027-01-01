@@ -1,0 +1,187 @@
+package com.music.aria.ui.screens
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.music.aria.data.model.*
+import com.music.aria.data.settings.LibrarySort
+import com.music.aria.data.settings.LibraryViewType
+import com.music.aria.ui.AppUi
+import com.music.aria.ui.AppUiHost
+import com.music.aria.ui.LocalReduceAnimations
+import com.music.aria.ui.theme.AriaTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Static offline fixtures pass through the real shared Home, Explore and Search
+ * routes. No provider calls, real audio, account or copied artwork.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application=Application::class,sdk=[34],qualifiers="pt-rBR-w393dp-h852dp-xxhdpi")
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalMaterial3Api::class)
+class NativeCatalogRedesignPreviewTest {
+    @get:Rule val ui=createComposeRule()
+    private lateinit var host: View
+
+    private val palette=listOf(0xFF234C61,0xFFB66F46,0xFF503E73,0xFF285D53,0xFFAC3257,0xFF385D85)
+    private val names=listOf("Mar aberto","Depois da luz","Céu de inverno","Passagem","Horizonte","Entre as folhas")
+
+    private fun artwork(i:Int):String {
+        val file=File(RuntimeEnvironment.getApplication().cacheDir,"m3-catalog-fixture-$i.png")
+        val bitmap=Bitmap.createBitmap(480,480,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(bitmap)
+        val c=palette[i%palette.size].toInt()
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader=LinearGradient(0f,0f,480f,480f,c,0xFF111820.toInt(),Shader.TileMode.CLAMP)
+        canvas.drawRect(0f,0f,480f,480f,paint)
+        paint.shader=null
+        paint.color=0xDDDFD3AF.toInt()
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=6f
+        canvas.drawCircle(240f,220f,144f,paint)
+        paint.style=Paint.Style.FILL
+        paint.color=0x886B8592.toInt()
+        canvas.drawRect(90f,280f,390f,340f,paint)
+        file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        return file.toURI().toString()
+    }
+
+    private fun save(name:String,dark:Boolean) {
+        ui.waitForIdle()
+        val target=File("build/catalog-redesign-preview/$name.png")
+        checkNotNull(target.parentFile).mkdirs()
+        val bitmap=ui.runOnIdle {
+            check(host.isLaidOut && host.width>0 && host.height>0)
+            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+        }
+        val colors=mutableSetOf<Int>()
+        for(y in 0 until bitmap.height step 8) for(x in 0 until bitmap.width step 8) colors.add(bitmap.getPixel(x,y))
+        check(colors.size>16) { "Empty capture: $name" }
+        val edge=bitmap.getPixel(2,bitmap.height/2)
+        val expected=if(dark) 0 else 255
+        check(kotlin.math.abs(android.graphics.Color.red(edge)-expected)<12) { "Wrong background: $name" }
+        target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+    }
+
+    @Test fun darkCatalog() = screens(true)
+    @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
+    fun lightCatalog() = screens(false)
+
+    private fun screens(dark:Boolean) {
+        val prior=AppUi.hostOrNull
+        AppUi.install(object:AppUiHost {
+            override val swipeToPlayNext=MutableStateFlow(false)
+            override val homeRecentsViewType=MutableStateFlow(LibraryViewType.GRID)
+            override fun setHomeRecentsViewType(value:LibraryViewType) { homeRecentsViewType.value=value }
+            override val pinnedPlaylists=MutableStateFlow(emptyList<String>())
+            override val librarySort=MutableStateFlow(LibrarySort.DEFAULT)
+            @Composable override fun downloadedIds():Set<String> = emptySet()
+        })
+        val covers=names.indices.map(::artwork)
+        val items=names.mapIndexed { i,n->ShelfItem(n,"Lumina",covers[i],null,"fixture:album:$i") }
+        val genres=listOf("Jazz","Metal","K-pop","Vocal Jazz","Progressive Metal","Gospel","Pop","Soul")
+        val cats=genres.mapIndexed { i,n->MoodGenre(n,"fixture:genre:$i",null,covers[i%covers.size],palette[i%palette.size]) }
+        val opened=mutableListOf<String>()
+        val page=mutableIntStateOf(0)
+        val prefix=if(dark)"dark" else "light"
+        try {
+            ui.setContent {
+                host=LocalView.current
+                AriaTheme(darkTheme=dark) {
+                    CompositionLocalProvider(LocalReduceAnimations provides true) {
+                        Surface(Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background,
+                            contentColor=MaterialTheme.colorScheme.onBackground) {
+                            key(page.intValue) {
+                                when(page.intValue) {
+                                    0 -> HomeScreen(
+                                        state=UiState.Success(listOf(
+                                            HomeShelf("Lançamentos",items.take(3)),
+                                            HomeShelf("Para descobrir",items.drop(3)),
+                                            HomeShelf("Sucessos recentes",items.reversed()))),
+                                        listState=rememberLazyListState(),onItemClick={i,_->opened+=i.title},
+                                        onRetry={},refreshing=false,onRefresh={},
+                                        pullState=rememberPullToRefreshState(),
+                                        contentPadding=PaddingValues(0.dp),title="Início",leadHero=false,
+                                    )
+                                    1 -> ExploreScreen(
+                                        state=UiState.Success(listOf(MoodGenreSection("Gêneros",cats))),
+                                        listState=rememberLazyListState(),onCategoryClick={opened+=it.browseId},
+                                        onRetry={},refreshing=false,onRefresh={},
+                                        pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(0.dp),
+                                    )
+                                    else -> SearchScreen(
+                                        query="Lumina",onQueryChange={},filter=SearchFilter.ALL,
+                                        currentSong=null,isPlaying=false,onFilterChange={},
+                                        results=null,loadingMore=false,onLoadMore={},listState=rememberLazyListState(),
+                                        scrollResetTrigger=0,focusRequested=false,onFocusHandled={},
+                                        onSongClick={_,_->},onSongLongPress={},onSongSwipe={},
+                                        onTopResultPlay={},onTopResultPlaylist={},onBrowseClick={},
+                                        history=emptyList(),suggestions=emptyList(),typeaheadResults=emptyList(),
+                                        onSubmit={},onSuggestionClick={},onHistoryClick={},onHistoryRemove={},onHistoryClear={},
+                                        contentPadding=PaddingValues(0.dp),topPadding=0.dp,
+                                        searchingCanonical=true,searchCommitted=true,appleResultTabs=true,verifiedPublicCatalog=true,
+                                        nativeCatalogSupplement=NativeCatalogSearchSupplement(
+                                            rows=listOf(NativeCatalogSearchUiRow("fixture:artist","Lumina","Artista",null,true){ m ->
+                                                Box(m.background(Brush.linearGradient(listOf(Color(0xFF517F86),Color(0xFF21354B)))))
+                                            })+names.mapIndexed { i,n->NativeCatalogSearchUiRow(
+                                                "fixture:recording:$i",n,"Música · Lumina",covers[i],false,
+                                            ) },
+                                            hasMore=false,loading=false,onOpen={opened+=it},onLoadMore={},
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.onNodeWithText("Início").assertExists()
+            ui.onAllNodesWithText("Mar aberto").onFirst().assertExists()
+            save("$prefix-home",dark)
+            ui.runOnIdle { page.intValue=1 }
+            ui.onNodeWithText("Jazz").assertExists()
+            save("$prefix-explore",dark)
+            ui.onNodeWithText("Jazz").performClick()
+            ui.runOnIdle { check(opened.last()=="fixture:genre:0");page.intValue=2 }
+            ui.onAllNodesWithText("Lumina",substring=false).onFirst().assertExists()
+            ui.onAllNodesWithTag("native-search-result-row").onFirst().assertHeightIsEqualTo(76.dp)
+            ui.onAllNodesWithTag("native-detail-track-artwork",useUnmergedTree=true).onFirst().assertWidthIsEqualTo(56.dp)
+            ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertExists()
+            save("$prefix-search",dark)
+            ui.onNodeWithText("Mar aberto").performClick()
+            ui.runOnIdle { check(opened.last()=="fixture:recording:0") }
+        } finally {
+            prior?.let(AppUi::install)
+        }
+    }
+}

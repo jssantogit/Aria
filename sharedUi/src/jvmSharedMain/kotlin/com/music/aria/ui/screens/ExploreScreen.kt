@@ -278,7 +278,8 @@ private fun NativeExploreCategorySleeve(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    .56f to Color.Transparent,
+                    .40f to Color.Transparent,
+                    .75f to Color.Black.copy(alpha = NativeMediaCardMetrics.discoveryScrimAlpha * .75f),
                     1f to Color.Black.copy(alpha = NativeMediaCardMetrics.discoveryScrimAlpha),
                 ),
             ),
@@ -291,7 +292,7 @@ private fun NativeExploreCategorySleeve(
                     offset = Offset(0f, 1f), blurRadius = 4f,
                 ),
             ),
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

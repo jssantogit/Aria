@@ -92,6 +92,8 @@ import com.music.aria.data.model.SearchHistoryEntity
 import com.music.aria.data.model.EntityType
 import com.music.aria.ui.components.MessageState
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.ui.components.NativeMediaCardMetrics
+import androidx.compose.ui.text.font.FontWeight
 import com.music.aria.ui.components.RowMoreButton
 import com.music.aria.ui.components.ROW_DIVIDER_INSET
 import com.music.aria.ui.components.SearchField
@@ -2706,26 +2708,27 @@ private fun SearchFilterTabs(
                     modifier = Modifier.width(IntrinsicSize.Max).clickable {
                         if (!selected) haptics.play(Haptic.Select)
                         onFilterChange(entry)
-                    },
+                    }.semantics { this.selected = selected },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = (when (entry) {
+                        text = when (entry) {
                             SearchFilter.ALL -> stringResource(Res.string.apple_search_top_results)
                             SearchFilter.SONGS -> stringResource(Res.string.canonical_filter_songs)
                             SearchFilter.ALBUMS -> stringResource(Res.string.albums)
                             SearchFilter.ARTISTS -> stringResource(Res.string.artists)
                             SearchFilter.VIDEOS -> stringResource(Res.string.canonical_filter_videos)
                             SearchFilter.PLAYLISTS -> stringResource(Res.string.playlists)
-                        }).uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelLarge,
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = textTint,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                     Box(
                         Modifier.fillMaxWidth()
-                            .height(3.dp)
+                            .height(NativeMediaCardMetrics.resultTabIndicatorHeight)
                             .testTag(if (selected) "apple-selected-result-indicator" else "apple-result-indicator")
                             .background(lineTint),
                     )

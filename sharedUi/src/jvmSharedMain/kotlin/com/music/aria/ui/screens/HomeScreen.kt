@@ -1269,14 +1269,14 @@ private fun ShelfHeading(title: String, subtitle: String, chevron: Boolean, modi
                     imageVector = Icons.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(27.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
         if (supporting.isNotBlank()) {
             Text(
                 text = supporting,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

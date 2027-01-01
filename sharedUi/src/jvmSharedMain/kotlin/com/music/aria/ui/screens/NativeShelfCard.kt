@@ -30,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.aria.sharedui.resources.*
-import com.music.aria.ui.components.PlayingAccent
+import com.music.aria.ui.theme.appleMusicKeyColor
 import com.music.aria.ui.components.SHELF_CARD_WIDTH
 import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.contextClick
@@ -101,16 +101,16 @@ internal fun NativeShelfCard(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) PlayingAccent else MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isCurrent) appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        Text(
+        if (subtitle.isNotBlank()) Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

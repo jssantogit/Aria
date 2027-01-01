@@ -55,8 +55,9 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest --tests com.music.aria.ui.components.NativeVisualMetricsTest --tests com.music.aria.ui.components.AppleMusicBottomBarVisualMetricsTest
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.MusicExperiencePreviewTest --tests com.music.aria.ui.components.NativeVisualMetricsTest --tests com.music.aria.ui.components.AppleMusicBottomBarVisualMetricsTest --tests com.music.aria.ui.screens.NativeCatalogRedesignPreviewTest
           test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
+          test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 6
       - name: Identify native runtime dependencies on failure
         if: failure()
         run: |
@@ -71,6 +72,8 @@ jobs:
         if: always()
         with:
           name: native-redesign-m3-preview
-          path: app/build/music-preview/*.png
+          path: |
+            app/build/music-preview/*.png
+            app/build/catalog-redesign-preview/*.png
           if-no-files-found: error
           retention-days: 14

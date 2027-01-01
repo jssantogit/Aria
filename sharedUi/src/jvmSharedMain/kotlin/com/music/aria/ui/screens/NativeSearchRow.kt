@@ -3,12 +3,15 @@ package com.music.aria.ui.screens
 import androidx.compose.foundation.background
 import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +27,7 @@ import com.music.aria.data.model.ROW_ART_PX
 import com.music.aria.data.model.artworkAt
 import com.music.aria.sharedui.resources.*
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.NativeDetailTrackArtwork
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
 import com.music.aria.ui.components.thumbnailBorder
@@ -43,7 +47,7 @@ data class NativeSearchRowUi(
 )
 
 /**
- * One native 52dp artwork + shared detail-row frame for local, server and
+ * One native 56dp artwork and 76dp pitch target + shared detail-row frame for local, server and
  * catalog search. The caller owns identity, capability and all callbacks:
  * metadata-only Recordings still open information rather than playing.
  */
@@ -62,14 +66,17 @@ fun NativeSearchResultRow(
     }
     // The same geometry, held capture and touch behavior as SongRow, but
     // without claiming a playable Song, rating or source-specific queue.
+    Column(Modifier.fillMaxWidth()) {
     NativeDetailTrackRowLayout(
         onClick = onClick,
         onLongPress = onLongPress,
         modifier = Modifier.testTag("native-search-result-row"),
         horizontalInset = horizontalPadding,
+        textGap = NativeMediaCardMetrics.searchTitleGap,
+        verticalInset = NativeMediaCardMetrics.searchRowVerticalInset,
         showRatingSlot = rating != null,
         leading = {
-            NativeDetailTrackArtwork {
+            NativeDetailTrackArtwork(artworkSize = NativeMediaCardMetrics.searchArtwork) {
                 val shape = if (row.artistPortrait) CircleShape else RoundedCornerShape(8.dp)
                 if (genreCategoryArtworkTitle != null) {
                     NativeGenreSearchArtwork(
@@ -112,7 +119,7 @@ fun NativeSearchResultRow(
         title = {
             Text(
                 text = row.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -132,4 +139,10 @@ fun NativeSearchResultRow(
                 color = MaterialTheme.colorScheme.onSurface)
         },
     )
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+        thickness = NativeMediaCardMetrics.searchRowSeparator,
+        color = MaterialTheme.colorScheme.outline,
+    )
+    }
 }
