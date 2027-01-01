@@ -10,10 +10,10 @@ from aria_index_paged_catalog import enc,sha
 from aria_source_index import require
 
 LAYOUTS={
-    ("jazz","genre_year"):("genre-year","piano-jazz","jazz-amanhecer"),
-    ("metal","genre_decade"):("genre-decade","metal-amplifier","genre-progressive-metal"),
-    ("jazz","genre_panorama"):("jazz-atual","jazz-cafe","jazz-instrumental"),
-    ("jazz","genre_discovery"):("jazz-fronteiras","jazz-tranquilo","jazz-improviso"),
+    ("jazz","genre_year"):("genre-year","piano-jazz","jazz-amanhecer","jazz-cafe"),
+    ("metal","genre_decade"):("genre-decade","metal-amplifier","genre-progressive-metal","metal-fretboard"),
+    ("jazz","genre_panorama"):("jazz-atual","jazz-cafe","jazz-instrumental","jazz-amanhecer"),
+    ("jazz","genre_discovery"):("jazz-fronteiras","jazz-tranquilo","jazz-improviso","piano-jazz"),
 }
 # Canonical layout IDs travel across recipes: reusing a drawing does not
 # create a new composition merely because the role or type has changed.
@@ -63,6 +63,30 @@ def amp():
         a=math.radians(135+angle);d.line([point(131),point(218)],fill="#faf1d7",width=17)
     return im.resize((1024,1024),Image.Resampling.LANCZOS)
 
+def fretboard():
+    # Full-bleed screen print, widening fingerboard and logarithmic fret spacing.
+    im=Image.new("RGB",(2048,2048),"#F5D875");d=ImageDraw.Draw(im)
+    d.ellipse((820,530,2360,2070),fill="#CF4326")
+    def xy(u,t):
+        return (int(2440-2220*t+u*(230+345*t)),int(320+1900*t+u*(260+310*t)))
+    def strip(a,b,c,d0,ink):
+        d.polygon([xy(a,c),xy(a,d0),xy(b,d0),xy(b,c)],fill=ink)
+    strip(-1.06,1.06,-.4,1.4,"#B63822")
+    strip(-1,1,-.4,1.4,"#171B26")
+    prev=-.22
+    for n in range(13):
+        t=prev+.063*(1.125**n)
+        if n in (3,5,7,9,12):
+            for u in ((-.35,.35) if n==12 else (0,)):
+                x,y=xy(u,(t+prev)/2);r=14+n
+                d.ellipse((x-r,y-r,x+r,y+r),fill="#ECE2C1")
+        strip(-1,1,t,t+.007,"#928878")
+        prev=t
+    for j in range(6):
+        u=-.8+.32*j
+        d.line([xy(u,-.4),xy(u,1.4)],fill="#F7ECCF",width=4+j*2)
+    return im.resize((1024,1024),Image.Resampling.LANCZOS)
+
 def draw(row,design,fonts):
     require(design in options(row),"foreign design")
     p=row["period"];proof=[];background=[]
@@ -73,6 +97,10 @@ def draw(row,design,fonts):
         im,_,_=original.jazz_year(txt,p)
     elif design=="genre-decade":
         im,_=original.metal_decade(txt,p)
+    elif design=="metal-fretboard":
+        im=fretboard()
+        txt(im,"METAL","border",[(42,60,495,162)],166,96,(typography.BLACK,))
+        txt(im,"Anos "+(str(p)[-2:] if 1950<=p<2000 else str(p)),"strong",[(46,246,440,110),(46,242,382,96)],101,44,(typography.BLACK,))
     elif design in ("metal-amplifier","genre-progressive-metal"):
         era="Anos "+(str(p)[-2:] if 1950<=p<2000 else str(p))
         if design=="metal-amplifier":
@@ -88,14 +116,14 @@ def draw(row,design,fonts):
              "jazz-tranquilo":("a",0),"jazz-improviso":("a",1)}[design]
         im,_=jazz.plate(f"jazz-plates-{group}.png",q);background.append(im.copy())
         if design=="piano-jazz":
-            proof.append(jazz.vertical(im,f"JAZZ EM {p}",fonts["piano"]))
+            proof.append(jazz.vertical(im,(f"JAZZ EM {p}" if p else "DESCOBERTAS DE JAZZ"),fonts["piano"]))
         elif design=="jazz-amanhecer":
-            txt(im,f"Jazz em\n{p}","morning",[(45,45,660,308),(45,80,620,230),(68,112,580,214)],148,70,(typography.BLACK,))
+            txt(im,(f"Jazz em\n{p}" if p else "Panorama\nde Jazz"),"morning",[(45,45,660,308),(45,80,620,230),(68,112,580,214)],148,70,(typography.BLACK,))
         elif design=="jazz-atual":
             txt(im,"JAZZ","headline",[(78,286,910,330),(108,330,840,282),(132,375,800,253)],340,170,(typography.WHITE,),"center")
             txt(im,"panorama","headline",[(555,815,420,137),(445,866,520,100),(590,860,380,110)],100,44,(typography.BLACK,),"center")
         elif design=="jazz-cafe":
-            txt(im,"PANORAMA DE JAZZ","cafe",[(126,708,772,145),(110,756,804,122),(110,810,804,114)],87,46,(typography.BLACK,),"center")
+            txt(im,(f"JAZZ EM {p}" if p else "PANORAMA DE JAZZ"),"cafe",[(126,708,772,145),(110,756,804,122),(110,810,804,114)],87,46,(typography.BLACK,),"center")
         elif design=="jazz-fronteiras":
             txt(im,"JAZZ","border",[(43,70,545,160),(46,95,500,125)],130,86,(typography.BLACK,))
             txt(im,"DESCOBERTAS","border",[(45,340,910,140),(42,388,870,116),(42,405,840,110)],115,65,(typography.WHITE,))
@@ -124,7 +152,7 @@ def main():
             with Image.open(out/files[0]["path"]) as decoded:images.append(decoded.convert("RGB"))
             records.append(dict(id=row["identity"]["id"],design=design,files=files,text=t,logo=m))
             edges.append(edge)
-        require(len(edges)==3,"three options")
+        require(len(edges)==4,"four options")
         for a,b in combinations(edges,2):
             score=separation(a,b);scores.append(round(score,4))
             require(score>.32,"near-duplicate composition "+title)
@@ -143,20 +171,42 @@ def main():
             for i,item in enumerate(plan):
                 require(item["composition"] and item["composition"] not in [a["composition"] for a in plan[max(0,i-2):i]],"neighbor repeat")
                 if order[i]["asset"]:require(item["composition"]==order[i]["asset"]["concept"],"master changed")
+            layouts=[v["composition"] for v in plan]
+            if len(plan)>=6:
+                require(len(set(layouts))>=min(4,len(plan)//2),"insufficient variety in sequence")
+                for cycle in (3,4):
+                    if len(plan)>=cycle*2:
+                        require(any(a!=b for a,b in zip(layouts,layouts[cycle:])),"fixed rotation")
             checked+=len(plan)
         report[tag+"/"+role]=len(seq)
-    for size in (260,120):
+    # Include other verified variants in a separate integrated replay.
+    from aria_artwork_diversity import REPLAY,archive
+    from collections import Counter
+    with archive(REPLAY,64*1024**2) as z:
+        for entry in json.loads(z.read("manifest.json"))["entries"]:
+            r=entry["recipe"]
+            if r is not None:
+                cid=r["identity"]["id"]
+                require(recipes[cid]==r,"foreign pilot")
+                if not candidates[cid]:candidates[cid]=(entry["control"],)
+    full=select_shelf(rows,candidates)
+    counts=dict(Counter(v["state"] for v in full))
+    require(counts.get("needs_alternate",0)==0 and counts["master"]==6,"unresolved composition conflict")
+    require(not any(x.get("conflict") for x in full),"pinned conflict")
+    (out/"selection.json").write_bytes(enc(dict(counts=counts,choices=[x for x in full if x["composition"]])))
+    print("INTEGRATED",counts)
+    for size in (240,120):
         w=size+20;h=size+58
-        sheet=Image.new("RGB",(3*w,4*h),"#121315");d=ImageDraw.Draw(sheet)
+        sheet=Image.new("RGB",(4*w,4*h),"#121315");d=ImageDraw.Draw(sheet)
         for i,(title,pics) in enumerate(samples):
             d.text((10,h*i+7),title,font=typography.font(fonts["neutral"],19),fill="white")
             for j,im in enumerate(pics):sheet.paste(im.resize((size,size),Image.Resampling.LANCZOS),(10+j*w,i*h+40))
         sheet.save(out/f"variantes-{size}.png")
-        if size==260:
+        if size==240:
             buf=io.BytesIO();sheet.save(buf,"JPEG",quality=90)
             s=base64.b64encode(buf.getvalue()).decode()
             for i in range(0,len(s),3200):print("ARIA_PAIR64",s[i:i+3200],flush=True)
-    require(len({f["sha256"] for e in records for f in e["files"]})==24,"duplicate WebP")
+    require(len({f["sha256"] for e in records for f in e["files"]})==32,"duplicate WebP")
     (out/"manifest.json").write_bytes(enc(dict(entries=records,distances=scores,series=report,state="review")))
     print("ARIA_FAMILY",report,"checks",checked,"min_distance",min(scores))
 
