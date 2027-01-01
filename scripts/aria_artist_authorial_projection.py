@@ -182,7 +182,7 @@ def main():
         try:
             require(fmt["snapshot"]==m["components"]["editions"]["edition_snapshot"] and fmt["core_sha256"]==m["components"]["editions"]["core_sha256"],"format lineage")
             db.execute("PRAGMA temp_store=FILE")
-            attach_formats(db,stage,fmt);years=prepare_years(db);coverage=prepare_profiles(db)
+            attach_formats(db,stage,fmt);years=prepare_years(db,keep_formats=a.extended);coverage=prepare_profiles(db)
             observed=collections.Counter()
             from aria_artist_collections import evidence_stream
             extras=evidence_stream(db,m["generation"],read(a.popularity) if a.popularity else None,

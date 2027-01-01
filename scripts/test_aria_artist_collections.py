@@ -1,6 +1,7 @@
 import sqlite3
 import unittest
 from uuid import UUID
+from aria_authorial_bank_projection import prepare_years
 from aria_artist_collections import compile_artist, evidence_stream
 
 
@@ -49,13 +50,13 @@ class ArtistCollectionsTest(unittest.TestCase):
         CREATE TABLE base.disc_artist(id,mbid);
         CREATE TABLE base.disc_recording(id,mbid,title,credit_id,duration_ms,is_video);
         CREATE TABLE base.disc_credit(id,name);
-        CREATE TABLE base.disc_group(id,mbid,primary_type);
+        CREATE TABLE base.disc_group(id,mbid,primary_type,first_year);
+        CREATE TABLE base.disc_group_type(id,name);
+        INSERT INTO base.disc_group_type VALUES(1,'Album');
         CREATE TABLE base.disc_group_recording(recording,release_group);
         CREATE TABLE formats.group_type(group_id,type_id);
         CREATE TABLE formats.type(id,label);
         CREATE TABLE formats.group_identity(id,mbid,primary_type);
-        CREATE TABLE ordinary_group(id,year);
-        CREATE TABLE rec_year(recording,year);
         CREATE TABLE ca(credit,artist);
         CREATE TABLE cs(credit,n);
         INSERT INTO ca VALUES(1,1);
@@ -68,14 +69,12 @@ class ArtistCollectionsTest(unittest.TestCase):
             gid=UUID(int=100+i).bytes
             db.execute("INSERT INTO base.disc_recording VALUES(?,?,?,1,180000,?)",
                        (i,UUID(int=i).bytes,str(i),int(i==20)))
-            db.execute("INSERT INTO base.disc_group VALUES(?,?,1)",(i,gid))
+            db.execute("INSERT INTO base.disc_group VALUES(?,?,1,?)",(i,gid,2000+i))
             db.execute("INSERT INTO base.disc_group_recording VALUES(?,?)",(i,i))
-            if i<=12:
-                db.execute("INSERT INTO rec_year VALUES(?,?)",(i,2000+i))
-                db.execute("INSERT INTO ordinary_group VALUES(?,?)",(i,2000+i))
-            else:
-                db.execute("INSERT INTO formats.group_identity VALUES(?,?,1)",(i,gid))
+            db.execute("INSERT INTO formats.group_identity VALUES(?,?,1)",(i,gid))
+            if i>12:
                 db.execute("INSERT INTO formats.group_type VALUES(?,1)",(i,))
+        self.assertEqual(prepare_years(db, keep_formats=True)["recordings"],12)
         snapshot=dict(generation="g",scope="aria_recording_popularity_v1",
                       rows=[dict(recording_mbid=uid(i),spotify_plays=i) for i in range(1,13)])
         [(seed,pool)]=list(evidence_stream(db,"g",snapshot))

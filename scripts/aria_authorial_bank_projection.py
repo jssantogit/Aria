@@ -27,7 +27,7 @@ def sha(x):return hashlib.sha256(x).hexdigest()
 def identity(kind,id):return {"namespace":kind,"id":id}
 def stable_id(kind,recipe,scope):return str(uuid5(NAMESPACE,enc([kind,recipe,scope]).decode()))
 
-def prepare_years(db):
+def prepare_years(db, *, keep_formats=False):
     # Every recording is considered across its ordinary official release
     # groups; group identity and primary type must match the pinned snapshot.
     # No secondary type and no edition-year substitution.
@@ -49,7 +49,8 @@ def prepare_years(db):
                 recordings=db.execute("SELECT count(*) FROM rec_year").fetchone()[0])
     require(counts["groups"]>0 and counts["recordings"]>0,"ordinary release dates empty")
     db.commit()
-    db.execute("DETACH DATABASE formats")
+    if not keep_formats:
+        db.execute("DETACH DATABASE formats")
     db.execute("PRAGMA query_only=ON")
     print("ARIA_AUTHORIAL_YEARS",json.dumps(counts,sort_keys=True),flush=True)
     return counts
