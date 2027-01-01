@@ -242,6 +242,7 @@ class NativeLibraryRedesignPreviewTest {
                                         DownloadSession.State(if(page.intValue==6)downloads else downloads.filter{it.progress.settled}),
                                         onCancel={calls+="cancel:"+it.videoId},onRetry={calls+="retry:"+it.videoId},
                                         onClear={calls+="clear"},
+                                        artworkModel={it.thumbnailUrl},
                                     )
                                     else -> Column(Modifier.fillMaxSize()) {
                                         MusicExperienceHeader("Ajustes",onBack={})

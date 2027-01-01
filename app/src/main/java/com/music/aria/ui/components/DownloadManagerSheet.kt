@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.aria.R
 import com.music.aria.data.model.ROW_ART_PX
+import com.music.aria.data.model.Song
 import com.music.aria.ui.player.rememberPlaybackArtworkImageModel
 import com.music.aria.download.DownloadProgress
 import com.music.aria.download.DownloadSession
@@ -223,6 +224,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         onCancel={ Downloads.cancel(it.videoId) },
         onRetry={ Downloads.enqueue(context,it.song,it.from) },
         onClear={ DownloadSession.clear();onDismiss() },
+        artworkModel={ song -> rememberPlaybackArtworkImageModel(song, ROW_ART_PX) },
         modifier=modifier,
     )
 }
@@ -234,6 +236,7 @@ internal fun DownloadManagerContent(
     onCancel: (DownloadSession.Item) -> Unit,
     onRetry: (DownloadSession.Item) -> Unit,
     onClear: () -> Unit,
+    artworkModel: @Composable (Song) -> Any?,
     modifier: Modifier = Modifier,
 ) {
     // Newest ask last, the order the queue will actually reach them in.
@@ -311,6 +314,7 @@ internal fun DownloadManagerContent(
             items(items, key = { it.videoId }) { item ->
                 DownloadManagerRow(
                     item = item,
+                    artworkModel = artworkModel(item.song),
                     onCancel = { onCancel(item) },
                     onRetry = { onRetry(item) },
                 )
@@ -329,6 +333,7 @@ internal fun DownloadManagerContent(
 @Composable
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
+    artworkModel: Any?,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -344,7 +349,7 @@ private fun DownloadManagerRow(
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = rememberPlaybackArtworkImageModel(item.song, ROW_ART_PX),
+                model = artworkModel,
                 contentDescription = null,
                 modifier = Modifier
                     .size(ART_SIZE)
