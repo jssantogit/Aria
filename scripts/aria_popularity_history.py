@@ -43,12 +43,21 @@ def growth(previous,current):
     for source,weight in WEIGHTS.items():
         days=elapsed(previous,current,source)
         if days is None:continue
+        old_keys = {k for k, row in before.items() if row.get(source) is not None}
+        new_keys = {k for k, row in after.items() if row.get(source) is not None}
         changes=[]
-        for key in before.keys() & after.keys():
+        for key in old_keys & new_keys:
             d=delta(before[key].get(source),after[key].get(source),source)
             if d is not None:changes.append((d/days,key))
         changes.sort()
-        coverage[source]=dict(comparable=len(changes),rising=sum(v>0 for v,_ in changes),days=days)
+        coverage[source] = dict(
+            previous=len(old_keys), current=len(new_keys),
+            overlap=len(old_keys & new_keys), comparable=len(changes),
+            excluded=len(old_keys & new_keys) - len(changes),
+            rising=sum(v > 0 for v, _ in changes),
+            unchanged=sum(v == 0 for v, _ in changes),
+            falling=sum(v < 0 for v, _ in changes), days=days,
+        )
         if len(changes)<2 or changes[0][0]==changes[-1][0]:continue
         start=0
         for rate,items in groupby(changes,key=lambda p:p[0]):

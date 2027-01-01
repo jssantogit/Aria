@@ -1,8 +1,8 @@
 name: Aria popularity coverage
 on:
   push:
-    branches: [feat/aria-genre-collections-20261229]
-    paths: ['scripts/AriaPopularityCoverageLiveTest.kt','scripts/aria_popularity_coverage.py','.github/workflows/aria-popularity-coverage.yml']
+    branches: [audit/aria-growth-sources-20261231]
+    paths: ['scripts/aria_popularity_history.py','scripts/test_aria_popularity_history.py','scripts/AriaPopularityCoverageLiveTest.kt','scripts/aria_popularity_coverage.py','.github/workflows/aria-popularity-coverage.yml']
 permissions:
   contents: read
   actions: read
@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test source comparisons
+        run: python3 scripts/test_aria_popularity_history.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,6 +27,10 @@ jobs:
           MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
           ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
         run: python3 -u scripts/aria_genre_journey.py
+      - name: Collect fresh ListenBrainz counts
+        env:
+          ARIA_GENRE_SAMPLE: ${{ runner.temp }}/genre-sample.json
+        run: python3 -u scripts/aria_popularity_sample.py
       - name: Authenticate exact link inventory and baseline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,9 +40,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18088048767/zip" > links.zip
           echo "c4c1d1700fa30df1909d03d3b79fbe2772643d118e23018a56de9e40c28a5924  links.zip" | sha256sum -c -
           unzip -p links.zip reference-links-candidate.sqlite > reference-links-candidate.sqlite
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18269847366/zip" > counts.zip
-          echo "4ebc1af16dcc680e8d3919ed7811c823938f1462dbbb0e6224f5ed408fbe8b40  counts.zip" | sha256sum -c -
-          unzip -p counts.zip genre-sample.json.popularity.json > genre-sample.json.popularity.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18278122124/zip" > prior.zip
+          echo "e346dc7e77401978ee3e122faf0e1cb465f968684aee35b305131f0c678975c3  prior.zip" | sha256sum -c -
+          unzip -p prior.zip combined.json > previous.json
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18249060407/zip" > country.zip
           echo "4313c1363035b94eb3df2b097eaacb6e230a9c889ecd194d37153b2e54e0068e  country.zip" | sha256sum -c -
           unzip -p country.zip genre-sample.json.countries > countries.json
@@ -54,3 +60,20 @@ jobs:
           path: ${{ runner.temp }}/combined.json
           retention-days: 14
           if-no-files-found: error
+      - name: Compare per-source measurements against December 30
+        env:
+          PYTHONPATH: scripts
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from aria_popularity_history import growth
+          root = Path(os.environ["RUNNER_TEMP"])
+          old, new = (json.loads((root/name).read_bytes()) for name in ("previous.json", "combined.json"))
+          scores, coverage = growth(old, new)
+          for source, summary in coverage.items():
+              print("SOURCE_GROWTH", source, summary)
+          print("SCORED", len(scores), "POSITIVE", sum(v > 0 for v in scores.values()))
+          if not any(v["comparable"] for v in coverage.values()):
+              raise ValueError("No comparable measurements")
+          PY
