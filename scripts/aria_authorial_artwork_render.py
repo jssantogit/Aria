@@ -1,203 +1,138 @@
-#!/usr/bin/env python3
-"""Bounded original artwork renderer for candidate semantic recipes.
-No mass rasterization, artist likenesses, provider artwork or production writes.
-"""
-import argparse, collections, hashlib, io, json, random, textwrap, tempfile
+"""Review-only catalog variants paired with immutable art direction controls."""
+import argparse, base64, io, json, tempfile, zipfile
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-import aria_editorial_cover_v3 as v3
-import aria_editorial_cover_v5 as v5
-from aria_authorial_composition import archive, unpack_bank, route_rows, ROOT
-from aria_authorial_artwork_bindings import bind, PINS
-from aria_index_paged_catalog import enc, sha
+from PIL import Image, ImageDraw
+from aria_authorial_composition import archive
+from aria_index_paged_catalog import sha, enc
 from aria_source_index import require
+import aria_editorial_closure_pilot as original
+import aria_editorial_crafted_direction as craft
+import aria_editorial_diversity_pilot as jazz
+import aria_editorial_cover_v3 as station
+import aria_editorial_cover_v5 as typography
 
-RENDER="aria-native-artwork-render-v1"
 BINDINGS=(53190813866,"d8deb0340259196d0f1631785debdafbaa3b9bda",18422346124,"49b9c62314fe9b2e603a39f293f39e44e7e05a93c2bf3c8f63e49a9c1cbe758d")
-ROLES=("genre_panorama","genre_discovery","genre_year","genre_decade","genre_station")
-PALETTES=[
-    ("#142D38","#63C7C4","#E7B259","#D5E4CB"),
-    ("#312037","#C47296","#F0AC75","#CFA6D2"),
-    ("#283627","#C7D65C","#EE855E","#CCE1BA"),
-    ("#222647","#7C91EB","#EAC9AC","#B7A1D8"),
-    ("#402B23","#E5A75C","#C35F4A","#F0DAA8"),
-    ("#203738","#B5DDD0","#E97D73","#E9D3A2"),
-]
+PACK=(53190306743,"5d56313233b5636ba8d22172aae4755a6256fdfb",18421442944,"2bc1118ba697584b815fdb6b2886c1507cda7ebaae8c4720c5ef70bb2b28376b")
+VERSION="aria-family-replay-v2"
 
-def palette(r):
-    return PALETTES[int(sha(r["genre_segment"].encode())[:8],16)%len(PALETTES)]
+def inputs(out):
+    with archive(BINDINGS,10*1024**2) as z:
+        raw=z.read("artwork-bindings.json")
+        require(sha(raw)==json.loads(z.read("binding-receipt.json"))["sha256"],"binding manifest")
+        recipes=json.loads(raw)["bindings"]
+    with archive(PACK,48*1024**2) as z:
+        packs={p["family"]:p for p in json.loads(z.read("asset-pack-manifest.json"))["sources"]}
+        refs={};fonts={}
+        for family in ("static-matrix","jazz-and-search","visual-v6","crafted"):
+            pin=packs[family];raw=z.read(pin["archive"])
+            require(sha(raw)==pin["sha256"],"source bytes")
+            with zipfile.ZipFile(io.BytesIO(raw)) as src:
+                meta=json.loads(src.read("jazz-manifest.json" if family=="jazz-and-search" else "manifest.json"))
+                for e in meta["entries"]:
+                    f=max(e["files"],key=lambda f:f["bytes"] if not f.get("size") else max(f["size"]))
+                    data=src.read(f["path"]);require(sha(data)==f["sha256"],"control digest")
+                    refs[e["id"]]=(data,f["sha256"],family)
+                if family in ("static-matrix","jazz-and-search"):
+                    for k,info in meta["fonts"].items():
+                        fontdir=out/"font-licenses"/family;fontdir.mkdir(parents=True,exist_ok=True)
+                        for ext in (".ttf","-OFL.txt"):
+                            (fontdir/(k+ext)).write_bytes(src.read("font-licenses/"+k+ext))
+                        path=fontdir/(k+".ttf")
+                        require(sha(path.read_bytes())==info["font_sha256"],"font bytes")
+                        fonts[k]=dict(info,path=path)
+    return recipes,refs,fonts
 
-def variant(r):
-    return int(r["seed"][8:16],16)%3
+def index(recipes):
+    rows={}
+    for cid,r in recipes.items():
+        require(cid==r["identity"]["id"],"foreign binding")
+        if r["state"]!="recipe_only":continue
+        tag=base64.urlsafe_b64decode(r["genre_segment"]+"==").decode()
+        key=(tag,r["role"],r["period"])
+        require(key not in rows,"duplicate semantic key")
+        rows[key]=r
+    return rows
 
-def font_pack(out):
-    fonts={}
-    with archive(PINS["visual-v6"],20*1024*1024) as z:
-        manifest=json.loads(z.read("manifest.json"))
-        for key in ("discover","metal","period","night"):
-            info=dict(manifest["fonts"][key]);name="font-licenses/"+key+".ttf"
-            raw=z.read(name);require(sha(raw)==info["font_sha256"],"font pin")
-            path=out/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
-            license_name="font-licenses/"+key+"-OFL.txt"
-            (out/license_name).write_bytes(z.read(license_name))
-            fonts[key]=dict(info,path=path)
-    return fonts
-
-def composition(r):
-    base,a,b,c=palette(r);v=variant(r)
-    rng=random.Random(int(r["seed"][:16],16));role=r["role"]
-    if role=="genre_station":
-        coords=[(.12,.18),(.82,.24),(.48,.13)][v]
-        im=v3.field(1024,1024,base,[(a,*coords,.18,.50),(b,.72,.73,.24,.22)])
-        return v3.grain(im,int(r["seed"][:8],16),1)
-    im=Image.new("RGB",(1024,1024),base);d=ImageDraw.Draw(im)
-    # Native negative space above for mark and below for expressive typography.
-    if role=="genre_panorama":
-        if v==0:
-            # Layered printed radial record arcs and off-register accents.
-            for k in range(10):
-                rad=62+k*28;box=(414-rad,325-rad,414+rad,325+rad)
-                d.arc(box,18+8*k,290-4*k,fill=(a,c,b)[k%3],width=14)
-            d.ellipse((360,271,468,379),fill=b)
-        elif v==1:
-            # A deliberately asymmetrical paper-cut composition.
-            for i in range(7):
-                x=50+i*113;y=230+rng.randint(-64,64)
-                d.polygon([(x,y),(x+108,y-65),(x+76,y+280),(x-22,y+235)],fill=(a,b,c)[i%3])
-        else:
-            # Etched signal field: alternating angular strokes, not a stock photo.
-            for i in range(9):
-                x=74+i*95;h=rng.randint(100,265)
-                d.line([(x,475),(x+42,475-h),(x+84,475)],fill=(a,b,c)[i%3],width=17,joint="curve")
-    elif role=="genre_discovery":
-        if v==0:
-            for k in range(6):
-                x=100+k*110
-                d.arc((x,125,x+325,560),205,350,fill=(a,b,c)[k%3],width=26)
-        elif v==1:
-            for i in range(7):
-                x=84+i*118;y=210+rng.randint(-70,70)
-                d.polygon([(x,y),(x+96,y+45),(x+48,y+206),(x-45,y+160)],fill=(c,a,b)[i%3])
-        else:
-            for k in range(8):
-                off=k*37
-                d.ellipse((90+off,145+off//2,720-off//2,535-off//3),outline=(a,b,c)[k%3],width=9)
-    elif role=="genre_year":
-        if v==0:
-            for i in range(6):
-                x=55+i*135
-                d.rectangle((x,135,x+87,415+rng.randint(-40,55)),fill=(a,b,c)[i%3])
-        elif v==1:
-            for i in range(5):
-                x=110+i*136;y=135+i*20
-                d.ellipse((x,y,x+180,y+180),outline=(a,b,c)[i%3],width=22)
-        else:
-            for i in range(9):
-                x=40+i*96
-                d.line([(x,170),(x+180,390)],fill=(a,c,b)[i%3],width=22)
-    elif role=="genre_decade":
-        if v==0:
-            for i in range(6):
-                x=80+i*150
-                d.polygon([(x,150),(x+126,150),(x+65,449),(x-60,449)],fill=(a,b,c)[i%3])
-        elif v==1:
-            for i in range(5):
-                q=50+i*36;d.rectangle((90+q,100+q,750-q,470-q//2),outline=(a,c,b)[i%3],width=13)
-        else:
-            for i in range(9):
-                x=75+i*93;y=150+(i%3)*75
-                d.polygon([(x,y),(x+108,y+95),(x,y+190),(x-75,y+95)],fill=(a,b,c)[i%3])
-    else:
-        raise ValueError(role)
-    return v3.grain(im,int(r["seed"][:8],16),2)
-
-def layout(r,title,fonts):
-    im=composition(r);role=r["role"];v=variant(r);text=[]
-    def place(value,font,rect,size,minsize=42):
-        text.append(v5.type_art(im,value,fonts[font],[rect],size,minsize))
-    if role=="genre_station":
-        label=title.removeprefix("Estação: ")
-        place("\n".join(textwrap.wrap(label,width=16,break_long_words=False)),"discover",(52,630,910,325),116,38)
-    elif role in ("genre_year","genre_decade"):
-        year=str(r["period"]);suffix=(" em " if role=="genre_year" else ": anos ")+year
-        label=title.removesuffix(suffix)
-        place(label,"night" if v==1 else "discover",(48,470,920,165),80,36)
-        place(year,"period" if v!=2 else "metal",(48,655,928,300),265,140)
-    elif v!=2:
-        label=title.split(": ",1)[-1]
-        prefix="Panorama" if role=="genre_panorama" else "Descobertas"
-        place(prefix,"night" if v==1 else "discover",(50,575,920,120),90,42)
-        place("\n".join(textwrap.wrap(label,width=17,break_long_words=False)),"discover",(50,720,920,235),112,38)
-    # v2 of these two editorial roles uses art-only; UI supplies the title.
-    mark=v5.mark(im)
-    boxes=[x["bounds"] for x in text]+[mark["bounds"]]
-    for i,a in enumerate(boxes):
-        for b in boxes[i+1:]:
-            require(a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],"text/mark overlap")
-    return im,text,mark
-
-def encode(im,size):
-    b=io.BytesIO();im.resize((size,size),Image.Resampling.LANCZOS).save(b,format="WEBP",quality=90,method=6,exact=True)
-    raw=b.getvalue()
-    with Image.open(io.BytesIO(raw)) as q:
-        q.load();require(q.size==(size,size) and q.format=="WEBP","render media")
-    require(len(raw)<750000,"render size")
-    return raw
-
-def key(r,title,fonts):
-    logo={p.name:sha(p.read_bytes()) for p in sorted(v5.v2.BRAND.glob("aria-lockup-*.svg"))}
-    return sha(enc([RENDER,r["seed"],r["locale"],title,{k:v["font_sha256"] for k,v in fonts.items()},logo]))
-
-def sample(entries,rows):
-    # One real identity for every role/variant; select distinct genres when possible.
-    grouped=collections.defaultdict(list)
-    for row in rows:
-        r=entries[row["identity"]["id"]]
-        if r["state"]=="recipe_only" and len(row["title"])<=37:
-            grouped[(r["role"],variant(r))].append((r,row["title"]))
-    selected=[];used=set()
-    for role in ROLES:
-        for v in range(3):
-            pairs=sorted(grouped[(role,v)],key=lambda p:p[0]["seed"])
-            require(pairs,"missing sample")
-            pair=next((p for p in pairs if p[0]["genre_segment"] not in used),pairs[0])
-            selected.append(pair);used.add(pair[0]["genre_segment"])
-    return selected
+def gallery(out,pairs,font):
+    for size in (240,120):
+        # Two pairs per row. Labels are measured independently from the art.
+        w=size+24;h=size+64
+        sheet=Image.new("RGB",(4*w,((len(pairs)+1)//2)*h),"#111214")
+        d=ImageDraw.Draw(sheet)
+        for i,(left,right,label) in enumerate(pairs):
+            for col,(im,caption) in enumerate(((left,"Referência"),(right,label))):
+                x=(i%2*2+col)*w+12;y=i//2*h+12
+                sheet.paste(im.resize((size,size),Image.Resampling.LANCZOS),(x,y))
+                for n in range(16,7,-1):
+                    f=typography.font(font,n)
+                    if d.textlength(caption,font=f)<=size:break
+                require(d.textlength(caption,font=f)<=size,"caption overflow")
+                d.text((x,y+size+8),caption,font=f,fill="#aeafb5" if not col else "white")
+        sheet.save(out/f"comparacao-{size}.png")
+        if size==240:
+            b=io.BytesIO();sheet.save(b,"JPEG",quality=87)
+            s=base64.b64encode(b.getvalue()).decode()
+            for i in range(0,len(s),3200):print("ARIA_PAIR64",s[i:i+3200],flush=True)
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True);a=ap.parse_args();out=a.output
-    out.mkdir(exist_ok=False);fonts=font_pack(out)
-    with archive(BINDINGS,20*1024*1024) as z:
-        raw=z.read("artwork-bindings.json");data=json.loads(raw);receipt=json.loads(z.read("binding-receipt.json"))
-        require(sha(raw)==receipt["sha256"] and len(data["bindings"])==20454,"binding pin")
-        entries=data["bindings"]
+    ap=argparse.ArgumentParser();ap.add_argument("--output",type=Path,required=True)
+    out=ap.parse_args().output;out.mkdir()
+    recipes,refs,fonts=inputs(out);rows=index(recipes);pairs=[];records=[]
+    def txt(im,value,key,*args,**kwargs):
+        return jazz.type_art(im,value,fonts[key],*args,**kwargs)
+    def add(control,key,label,im,text=(),proof=None):
+        data,digest,family=refs[control]
+        r=rows[key] if key else None
+        mark=craft.p.mark(im)
+        require(mark["contrast"]>=4.5 and all(t["contrast"]>=4.5 for t in text),"contrast")
+        if control=="dancehall-craft":require(mark["bounds"][0]>=810 and mark["bounds"][1]<70,"Dancehall mark")
+        for t in text:
+            if "bounds" in t:
+                x,y,u,v=t["bounds"];a,b,c,d=mark["bounds"]
+                require(u<=a or c<=x or v<=b or d<=y,"signature collision")
+        files=original.save(im,out,control)
+        cache=sha(enc([VERSION,r["seed"] if r else control,label,digest,files[0]["sha256"]]))
+        records.append(dict(control=control,source=family,reference_sha256=digest,recipe=r,label=label,
+            text=list(text),logo=mark,files=files,cache_key=cache,art=proof))
+        with Image.open(io.BytesIO(data)) as ref,Image.open(out/files[0]["path"]) as new:
+            pairs.append((ref.convert("RGB"),new.convert("RGB"),label))
+        print("ARIA_PAIR",control,label,flush=True)
+    def period(tag,role,target):
+        options=[k for k in rows if k[:2]==(tag,role)]
+        return min(options,key=lambda k:(abs(k[2]-target),k[2]))
+    k=period("jazz","genre_year",1958)
+    im,m,t=original.jazz_year(txt,k[2]);add("genre-year",k,f"Jazz em {k[2]}",im,t,m)
+    k=period("metal","genre_decade",1990)
+    im,t=original.metal_decade(txt,k[2]);add("genre-decade",k,f"Metal · anos {k[2]}",im,t)
+    k=period("k-pop","genre_year",2024)
+    im,m=original.plate("revision-plates.png",0)
+    t=[txt(im,"K-pop","neutral",[(47,580,420,130),(47,625,385,112)],115,77,(typography.WHITE,)),
+       txt(im,str(k[2]),"strong",[(45,752,405,220),(45,790,365,174)],162,105,(typography.WHITE,))]
+    add("genre-hits-year",k,f"K-pop em {k[2]}",im,t,m)
+    im,m=jazz.plate("jazz-plates-b.png",0)
+    t=[txt(im,"JAZZ","headline",[(78,286,910,330),(108,330,840,282),(132,375,800,253)],340,170,(typography.WHITE,),"center"),
+       txt(im,"panorama","headline",[(555,815,420,137),(445,866,520,100),(590,860,380,110)],100,44,(typography.BLACK,),"center")]
+    add("jazz-atual",("jazz","genre_panorama",None),"Panorama de Jazz",im,t,m)
+    im,m=jazz.plate("jazz-plates-b.png",1)
+    t=[txt(im,"JAZZ","border",[(43,70,545,160),(46,95,500,125)],130,86,(typography.BLACK,)),
+       txt(im,"DESCOBERTAS","border",[(45,340,910,140),(42,388,870,116),(42,405,840,110)],115,65,(typography.WHITE,))]
+    add("jazz-fronteiras",("jazz","genre_discovery",None),"Descobertas de Jazz",im,t,m)
+    for tag,label,control,palette in [
+        ("vocal jazz","Vocal Jazz","station-jazz",("#00404E",[("#1295AB",.25,.17,.59,.93),("#077991",.87,.66,.45,.6)])),
+        ("progressive metal","Progressive Metal","station-metal",("#311B2B",[("#B24C5E",.26,.19,.54,.86),("#5A2E52",.88,.78,.45,.6)]))]:
+        im,t=station.station(label,palette)
+        add(control,(tag,"genre_station",None),label,im,t)
+    im,t=craft.dancehall(dict(display=fonts["headline"]))
+    add("dancehall-craft",None,"Dancehall · ajuste de marca",im,t)
     with tempfile.TemporaryDirectory() as tmp:
-        bank=Path(tmp);require(unpack_bank(bank)==data["bank_revision"],"bank revision")
-        root=json.loads((bank/"catalog"/ROOT).read_bytes())
-        rows=[r for route in ("catalog/aria_editorial_playlists","catalog/aria_station_recipes") for r in route_rows(bank/"catalog",root,route)]
-        selected=sample(entries,rows)
-    records=[];previews=[]
-    for r,title in selected:
-        im,text,mark=layout(r,title,fonts);k=key(r,title,fonts)
-        again,_,_=layout(r,title,fonts)
-        variants=[]
-        for size in (1024,512):
-            raw=encode(im,size);require(raw==encode(again,size),"repeatability")
-            path=f"{k}-{size}.webp";(out/path).write_bytes(raw)
-            variants.append(dict(path=path,sha256=sha(raw),size=size,bytes=len(raw)))
-        records.append(dict(recipe=r,title=title,variant=variant(r),cache_key=k,files=variants,text=text,mark=mark))
-        previews.append((title,im))
-    require(len({v["sha256"] for r in records for v in r["files"]})==30,"duplicate outputs")
-    for thumb,name in [(240,"contact.png"),(120,"miniatures.png")]:
-        cellw=thumb+24;cellh=thumb+54
-        sheet=Image.new("RGB",(cellw*3,cellh*5),"#131416");d=ImageDraw.Draw(sheet)
-        for i,(title,im) in enumerate(previews):
-            x=i%3*cellw+12;y=i//3*cellh+10
-            sheet.paste(im.resize((thumb,thumb),Image.Resampling.LANCZOS),(x,y))
-            d.text((x,y+thumb+6),"\n".join(textwrap.wrap(title,width=26)),font=v5.font(fonts["discover"],11),fill="white")
-        sheet.save(out/name)
-    (out/"manifest.json").write_bytes(enc(dict(version=RENDER,state="visual_pilot_not_published",bindings_sha256=receipt["sha256"],entries=records)))
-    print("ARIA_RENDER_COMPLETE concepts=15 assets=30 repeated_exact=30 masters_changed=0",flush=True)
+        font=fonts["headline"]["path"]
+        im=craft.rock(Path(tmp),font,headline="DESCOBERTAS")
+        add("rock-novos-craft",("rock","genre_discovery",None),"Descobertas de Rock",im,proof="Cycles pedal")
+        im=craft.kpop(Path(tmp),font,subtitle="PANORAMA")
+        add("kpop-brilho-craft",("k-pop","genre_panorama",None),"Panorama de K-pop",im,proof="Cycles jewel case")
+    require(len(records)==10 and len({f["sha256"] for e in records for f in e["files"]})==20,"inventory")
+    gallery(out,pairs,fonts["neutral"])
+    (out/"manifest.json").write_bytes(enc(dict(version=VERSION,state="visual_review_only",entries=records)))
+    print("ARIA_FAMILY_REPLAY_COMPLETE pairs=10 bound=9 design_fix=1",flush=True)
 
-if __name__=="__main__":
-    main()
+if __name__=="__main__":main()
