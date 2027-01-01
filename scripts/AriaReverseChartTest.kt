@@ -41,6 +41,7 @@ class AriaReverseChartTest {
                 }
                 kotlinx.coroutines.delay(2000)
             }
+            val observedAt = System.currentTimeMillis() / 1000L
             val details=mutableMapOf<String,AppleMusicWebItem>()
             for(batch in chart.filter{it.isrc.isNullOrBlank() || it.albumName.isNullOrBlank() ||
                     it.durationMillis==null}.map{it.id}.chunked(25)){
@@ -51,9 +52,11 @@ class AriaReverseChartTest {
                 }.orEmpty()
                 for(row in rows)if(row.storefront==market && row.id in batch)details[row.id]=row
             }
-            chart.forEach{song->
+            chart.forEachIndexed { index, song ->
                 val more=details[song.id]
                 output+=buildJsonObject{
+                    put("position", index + 1)
+                    put("observed_at", observedAt)
                     put("market",market);put("id",song.id);put("title",song.title)
                     put("credit",song.artistName?:more?.artistName.orEmpty())
                     put("album",song.albumName?:more?.albumName.orEmpty())
