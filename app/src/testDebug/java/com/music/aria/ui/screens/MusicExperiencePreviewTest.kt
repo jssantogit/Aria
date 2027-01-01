@@ -50,7 +50,46 @@ class MusicExperiencePreviewTest {
             colors.add(bitmap.getPixel(x,y))
         }
         check(colors.size>16) { "Empty frame: $name" }
+        val dark=name.startsWith("dark-")
+        val background=if(dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        val edge=bitmap.getPixel(2,bitmap.height/2)
+        check(contrast(edge,background)<1.12) { "Wrong root background: $name, pixel=${Integer.toHexString(edge)}" }
+        if(name.endsWith("DOWNLOADS") || name.endsWith("ORDER")) {
+            requireInk(bitmap,"music-experience-header-title",background)
+            val group=android.graphics.Color.parseColor(if(dark) "#1C1C1E" else "#F2F2F7")
+            if(name.endsWith("DOWNLOADS")) {
+                requireInk(bitmap,"music-status-Qualidade",group)
+                requireInk(bitmap,"music-status-Destino",group)
+            } else requireInk(bitmap,"music-priority-Spotify",group)
+        }
         target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+    }
+
+    private fun contrast(a:Int,b:Int):Double {
+        fun luminance(c:Int):Double {
+            fun channel(x:Int):Double {
+                val v=x/255.0
+                return if(v<=0.04045) v/12.92 else Math.pow((v+0.055)/1.055,2.4)
+            }
+            return 0.2126*channel(android.graphics.Color.red(c))+
+                0.7152*channel(android.graphics.Color.green(c))+
+                0.0722*channel(android.graphics.Color.blue(c))
+        }
+        val x=luminance(a);val y=luminance(b)
+        return (maxOf(x,y)+0.05)/(minOf(x,y)+0.05)
+    }
+
+    private fun requireInk(bitmap:Bitmap,tag:String,background:Int) {
+        val r=ui.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val x0=r.left.toInt().coerceIn(0,bitmap.width-1)
+        val y0=r.top.toInt().coerceIn(0,bitmap.height-1)
+        val x1=r.right.toInt().coerceIn(x0+1,bitmap.width)
+        val y1=r.bottom.toInt().coerceIn(y0+1,bitmap.height)
+        var count=0
+        for(y in y0 until y1) for(x in x0 until x1) {
+            if(contrast(bitmap.getPixel(x,y),background)>=4.5) count++
+        }
+        check(count>=12) { "Missing legible rendered text: $tag ($count contrast pixels)" }
     }
 
     @Test fun featuresRetainGrantsAndRevokeOnlyAffectedTickets()=runBlocking {

@@ -39,13 +39,13 @@ internal fun MusicExperiencePreview(initial:MusicPanel=MusicPanel.ROOT, exit:()-
     MusicExperienceContent(initial,selected,flip,exit,MusicChoice.entries.toSet(),
         listOf("Busca","Discografia","Capas","Descoberta","Letras","Rankings","Reprodução","Downloads")) { target,back ->
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
-            Column(Modifier.padding(horizontal=GROUP_INSET+4.dp)) {
-                ProviderHeader(title=target,editing=false,saving=false,onBack=back,onOrganize={},
-                    showOrganize=false,onConnections={},onCancel={},onDone={})
-            }
+            MusicExperienceHeader(target,back)
             @Composable fun line() { HorizontalDivider(Modifier.padding(start=ROW_INSET)) }
             @Composable fun status(label:String,state:String) {
-                SettingsRow(title=label,reserveIconSpace=false,trailing={Text(state)})
+                SettingsRow(title=label,reserveIconSpace=false,trailing={
+                    Text(state,color=MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier=Modifier.testTag("music-status-"+label))
+                })
             }
             @Composable fun choices(header:String?,c:MusicChoice) {
                 SettingsGroup(header=header){MusicOption(c,c in selected,flip)}
@@ -109,7 +109,7 @@ internal fun MusicExperiencePreview(initial:MusicPanel=MusicPanel.ROOT, exit:()-
                                     if(i>0) line()
                                     SettingsRow(title=label,reserveIconSpace=false,
                                         onClick={priorities[target]=listOf(label)+(order-label)},
-                                        trailing={ Text((i+1).toString()+"º",color=appleMusicKeyColor()) })
+                                        trailing={ Text((i+1).toString()+"º",color=appleMusicKeyColor(),modifier=Modifier.testTag("music-priority-"+label)) })
                                 }
                             }
                         }

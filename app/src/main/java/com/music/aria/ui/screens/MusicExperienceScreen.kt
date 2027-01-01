@@ -35,10 +35,14 @@ internal fun MusicExperienceScreen(
     val state=session?.state?.collectAsStateWithLifecycle()?.value
     if(session==null || state==null || state.status==ProviderSessionStatus.BOOTING ||
         state.status==ProviderSessionStatus.STORAGE_ERROR) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal=20.dp)){
-            ProviderHeader(MusicPanel.ROOT.title,false,false,onBack,{},false,{},{},{})
-            if(state?.status==ProviderSessionStatus.BOOTING) CircularProgressIndicator()
-            else Text("Não foi possível ler as preferências.")
+        Surface(color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,
+            modifier=Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()){
+                MusicExperienceHeader(MusicPanel.ROOT.title,onBack)
+                if(state?.status==ProviderSessionStatus.BOOTING) CircularProgressIndicator()
+                else Text("Não foi possível ler as preferências.",Modifier.padding(20.dp),
+                    color=MaterialTheme.colorScheme.onBackground)
+            }
         }
         return
     }
@@ -107,9 +111,7 @@ internal fun MusicExperienceScreen(
             val rows=ordered(capability)
             Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                 .padding(bottom=contentPadding.calculateBottomPadding()+24.dp)){
-                Column(Modifier.padding(horizontal=20.dp)){
-                    ProviderHeader(label,false,saving,back,{},false,{},{},{})
-                }
+                MusicExperienceHeader(label,back)
                 if(rows.size<2 || MusicChoice.AUTO in selected) {
                     Text("Não há prioridades para ajustar.",Modifier.padding(20.dp))
                 } else SettingsGroup(topSpacing=10.dp,footer="Toque em uma fonte para movê-la ao topo.") {

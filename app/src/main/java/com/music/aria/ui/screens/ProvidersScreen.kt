@@ -909,6 +909,7 @@ internal fun ProviderHeader(
         }
     }
     Text(title, style = MaterialTheme.typography.headlineLarge,
+        color = MaterialTheme.colorScheme.onBackground,
         fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
 }
 

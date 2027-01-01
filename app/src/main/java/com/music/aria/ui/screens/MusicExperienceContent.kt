@@ -64,6 +64,27 @@ internal fun MusicOption(choice:MusicChoice, checked:Boolean, change:(MusicChoic
     )
 }
 
+/** Explicit surface ink is required even on standalone routes/previews. */
+@Composable
+internal fun MusicExperienceHeader(title: String, onBack: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min=NativeVisualMetrics.settingsHeaderHeight)
+            .padding(horizontal=NativeVisualMetrics.pageInset),
+    ) {
+        Box(Modifier.align(Alignment.CenterStart)) {
+            ArtworkPageBackButton(onClick=onBack,hazeState=null)
+        }
+        Text(
+            text=title,
+            style=MaterialTheme.typography.titleMedium,
+            color=MaterialTheme.colorScheme.onBackground,
+            modifier=Modifier.align(Alignment.Center).padding(horizontal=48.dp)
+                .testTag("music-experience-header-title"),
+            maxLines=1,overflow=TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 internal fun MusicExperienceContent(
     initial:MusicPanel, selected:Set<MusicChoice>, flip:(MusicChoice)->Unit, exit:()->Unit,
@@ -87,25 +108,16 @@ internal fun MusicExperienceContent(
     val rootScroll=rememberScrollState()
     val parentScroll=key(page) { rememberScrollState() }
     if(detail!=null) {
-        child(checkNotNull(detail),back)
+        Surface(
+            color=MaterialTheme.colorScheme.background,
+            contentColor=MaterialTheme.colorScheme.onBackground,
+            modifier=Modifier.fillMaxSize(),
+        ) { child(checkNotNull(detail),back) }
         return
     }
-    Surface(color=MaterialTheme.colorScheme.background,modifier=Modifier.fillMaxSize()) {
+    Surface(color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,modifier=Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(min=NativeVisualMetrics.settingsHeaderHeight)
-                    .padding(horizontal=NativeVisualMetrics.pageInset),
-            ) {
-                Box(Modifier.align(Alignment.CenterStart)) {
-                    ArtworkPageBackButton(onClick=back,hazeState=null)
-                }
-                Text(
-                    text=if(home) MusicPanel.ROOT.title else page.title,
-                    style=MaterialTheme.typography.titleMedium,
-                    modifier=Modifier.align(Alignment.Center).padding(horizontal=48.dp),
-                    maxLines=1,overflow=TextOverflow.Ellipsis,
-                )
-            }
+            MusicExperienceHeader(if(home) MusicPanel.ROOT.title else page.title, back)
             key(if(home) MusicPanel.ROOT else page, detail) {
                 val scroll=when {
                     detail!=null -> rememberScrollState()
