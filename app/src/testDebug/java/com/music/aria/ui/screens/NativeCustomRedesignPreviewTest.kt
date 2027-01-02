@@ -223,7 +223,9 @@ class NativeCustomRedesignPreviewTest {
                                                 Row(Modifier.fillMaxWidth().height(64.dp)
                                                     .longPressMenuClickable(onClick={},onLongClick={held=LongPressOrigin.consume()})
                                                     .testTag("held-fixture-$i"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                                                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Color(palette[i])))
+                                                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))) {
+                                                        SmartPlaylistPreviewArtwork(row,Modifier.fillMaxSize())
+                                                    }
                                                     Spacer(Modifier.width(12.dp))
                                                     Column {
                                                         Text(row.title,style=MaterialTheme.typography.bodyLarge)
@@ -250,6 +252,9 @@ class NativeCustomRedesignPreviewTest {
                 }
             }
             ui.onNodeWithTag("playlist-composer-save").assertIsEnabled()
+            ui.onNodeWithTag("playlist-wizard-large-heading").assertExists()
+            ui.onNodeWithTag("playlist-kind-smart").assertExists()
+            ui.onNodeWithText("Concluir regras").assertDoesNotExist()
             save("$prefix-smart-composer")
             ui.onNodeWithTag("playlist-cover-edit-action").performClick()
             ui.runOnIdle { check(calls.last()=="cover") }
@@ -262,7 +267,7 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("playlist-composer-contents").performClick()
             ui.onNodeWithText("Adicionar músicas").assertExists()
             save("$prefix-normal-selection")
-            ui.onNodeWithText("Concluir seleção").performClick()
+            ui.onNodeWithTag("playlist-commit-Concluir seleção").performClick()
             ui.onNodeWithTag("playlist-composer-save").performClick()
             ui.runOnIdle {check(calls.last()=="normal");page.intValue=2}
             save("$prefix-filter-composer")
@@ -270,7 +275,7 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("playlist-composer-contents").performClick()
             ui.onNodeWithText("Regras do filtro").assertExists()
             save("$prefix-filter-rules")
-            ui.onNodeWithText("Concluir regras").performClick()
+            ui.onNodeWithTag("playlist-commit-Concluir regras").performClick()
             ui.onNodeWithTag("playlist-composer-save").performClick()
             ui.runOnIdle { check(calls.last()=="filter") }
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))

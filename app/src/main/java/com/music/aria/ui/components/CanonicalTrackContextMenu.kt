@@ -87,11 +87,19 @@ internal fun CanonicalTrackContextMenu(
     accent: Color = appleMusicKeyColor(),
 ) {
     val rows: @Composable () -> Unit = {
-        for (entry in entries) {
+        for ((index,entry) in entries.withIndex()) {
+            if(scrollableMenu && index>0 && entry is TrackMenuEntry.Action && entry.id in setOf(
+                ContextualActionId.ADD_TO_PLAYLIST,ContextualActionId.OPEN_ALBUM,ContextualActionId.OPEN_DETAILS,ContextualActionId.SHARE)) {
+                NativeCompactMenuDivider()
+            }
             when (entry) {
                 is TrackMenuEntry.Action -> CanonicalContextActionRow(
                     entry.id, compact = compact, accent = accent, enabled = entry.enabled,
-                    labelOverride = entry.label, iconOverride = entry.icon, onClick = entry.execute,
+                    labelOverride = entry.label, iconOverride = entry.icon ?: if(scrollableMenu) when(entry.id) {
+                        ContextualActionId.SHARE -> PlaylistEditorIcons.Share
+                        ContextualActionId.ADD_TO_QUEUE -> com.music.aria.ui.icons.AriaIcons.Queue
+                        else -> null
+                    } else null, onClick = entry.execute,
                 )
                 is TrackMenuEntry.Content -> entry.render()
             }

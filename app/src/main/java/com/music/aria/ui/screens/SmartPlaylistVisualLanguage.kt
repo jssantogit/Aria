@@ -411,6 +411,7 @@ internal fun PlaylistWizardSearchEntry(
         palette = themeArtworkPalette(),
         placeholder = placeholder,
         horizontalInset = 0.dp,
+        appleLibraryCategoryStyle = true,
     )
 }
 
@@ -731,46 +732,11 @@ private fun PlaylistWizardNavigationSubtitle(
  */
 @Composable
 internal fun PlaylistWizardFieldList(options: List<PlaylistWizardNavOption>) {
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("playlist-field-flat-list"),
-    ) {
+    SettingsGroupSurface(modifier=Modifier.testTag("playlist-field-flat-list")) {
         options.forEachIndexed { index, option ->
-            androidx.compose.material3.Surface(
-                onClick = option.onClick,
-                color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.fillMaxWidth().testTag("playlist-field-row"),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            option.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (option.description.isNotBlank()) {
-                            PlaylistWizardNavigationSubtitle(option.description, maxLines = 2)
-                        }
-                    }
-                }
-            }
-            if (index < options.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 8.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
+            if(index>0) RowDivider(startInset=16.dp)
+            SettingsRow(title=option.title,reserveIconSpace=false,onClick=option.onClick,
+                modifier=Modifier.testTag("playlist-field-row"))
         }
     }
 }
@@ -1030,7 +996,7 @@ private fun PlaylistComposerKind(title:String,selected:Boolean,onClick:(()->Unit
 internal fun PlaylistComposerCategoryList(options:List<PlaylistWizardNavOption>) {
     SettingsGroupSurface(modifier=Modifier.testTag("playlist-composer-category-list")) {
         options.forEachIndexed{index,option->
-            if(index>0)RowDivider()
+            if(index>0)RowDivider(startInset=16.dp)
             SettingsRow(title=option.title,reserveIconSpace=false,onClick=option.onClick)
         }
     }
