@@ -72,11 +72,12 @@ internal fun NativeContextActionPlate(
     /** Already verified album art in a standalone rating Dialog. */
     artworkUrl: String? = null,
     treatment: NativeActionCardTreatment = NativeActionCardTreatment.FROSTED,
+    cornerRadiusOverride:androidx.compose.ui.unit.Dp?=null,
     content: @Composable () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val reduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(nativeContextPlateCornerRadiusDp(treatment).dp)
+    val shape = RoundedCornerShape(cornerRadiusOverride ?: nativeContextPlateCornerRadiusDp(treatment).dp)
     val base = nativeContextPlateColor(dark)
     val palette = rememberArtworkPalette(artworkUrl)
     // Standalone rating and entity dialogs inherit the page's real Haze source

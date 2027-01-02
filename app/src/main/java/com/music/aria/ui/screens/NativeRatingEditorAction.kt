@@ -56,13 +56,14 @@ internal fun NativeRatingEditorAction(
     enabled: Boolean = true,
     loading: Boolean = false,
     tag: String,
+    textOnly:Boolean=false,
 ) {
     val colors = ratingEditorActionColors(darkTheme, emphasized, enabled, loading)
     Box(
         modifier = modifier
             .height(ratingEditorActionHeightDp().dp)
             .clip(RoundedCornerShape(ratingEditorActionCornerRadiusDp().dp))
-            .background(colors.background)
+            .background(if(textOnly)Color.Transparent else colors.background)
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -76,8 +77,8 @@ internal fun NativeRatingEditorAction(
         } else {
             Text(
                 text = label,
-                color = colors.ink,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if(emphasized) FontWeight.Medium else FontWeight.Normal),
+                color = if(textOnly) (if(emphasized)com.music.aria.ui.theme.appleMusicKeyColor() else MaterialTheme.colorScheme.onSurface).copy(alpha=if(enabled)1f else .45f) else colors.ink,
+                style = (if(textOnly)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(fontWeight = if(emphasized) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 10.dp),

@@ -30,13 +30,14 @@ internal fun NativeLibrarySelectionAction(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tag: String = "native-library-selection-action",
+    minimal:Boolean=false,
 ) {
     val neutral = MaterialTheme.colorScheme.onSurface
     Box(
         modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(neutral.copy(alpha = 0.065f))
+            .background(if(minimal)androidx.compose.ui.graphics.Color.Transparent else neutral.copy(alpha = 0.065f))
             .toggleable(
                 value = selected,
                 enabled = enabled,
@@ -46,13 +47,15 @@ internal fun NativeLibrarySelectionAction(
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        if(minimal && selected) Box(Modifier.size(22.dp).clip(CircleShape).background(appleMusicKeyColor()),contentAlignment=Alignment.Center) {
+            Icon(PlaylistEditorIcons.Check,contentDescription=label,tint=com.music.aria.ui.theme.ariaOnAccentColor(),modifier=Modifier.size(14.dp))
+        } else Icon(
             imageVector = if (selected) PlaylistEditorIcons.Selected
                 else PlaylistEditorIcons.Unselected,
             contentDescription = label,
             tint = (if (selected) appleMusicKeyColor() else neutral)
                 .copy(alpha = if (enabled) 1f else 0.42f),
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier.size(if(minimal)22.dp else 23.dp),
         )
     }
 }

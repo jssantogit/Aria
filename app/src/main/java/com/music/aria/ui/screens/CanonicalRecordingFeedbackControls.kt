@@ -373,10 +373,10 @@ internal fun CanonicalRecordingFeedbackPanel(
             modifier = Modifier.fillMaxWidth()
                 .padding(
                     // Wide touch cells; smaller visible star vectors.
-                    start = 14.dp,
-                    end = 14.dp,
-                    top = 24.dp,
-                    bottom = 18.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 18.dp,
+                    bottom = 4.dp,
                 )
                 .testTag("native-rating-modal-content")
                 .semantics { paneTitle = sheetTitle }
@@ -388,15 +388,15 @@ internal fun CanonicalRecordingFeedbackPanel(
                     scaleY = entrance.scale
                     transformOrigin = TransformOrigin.Center
                 },
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = stringResource(Res.string.recording_feedback_dialog_title),
+                text = sheetTitle,
                 modifier = Modifier.fillMaxWidth().testTag("native-rating-modal-title"),
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    lineHeight = 25.sp,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 color = sheetForeground,
@@ -526,9 +526,11 @@ internal fun CanonicalRecordingFeedbackPanel(
                 )
             }
 
+            androidx.compose.material3.HorizontalDivider(thickness=0.5.dp,
+                color=sheetForeground.copy(alpha=.14f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NativeRatingEditorAction(
@@ -538,7 +540,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                     emphasized = false,
                     darkTheme = darkTheme,
                     modifier = Modifier.weight(1f),
-                    tag = "rating-editor-cancel-action",
+                    tag = "rating-editor-cancel-action",textOnly=true,
                 )
                 NativeRatingEditorAction(
                     label = if (selected == 0.0) "Remover avaliação"
@@ -549,7 +551,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                     darkTheme = darkTheme,
                     loading = saving,
                     modifier = Modifier.weight(1f),
-                    tag = "rating-editor-save-action",
+                    tag = "rating-editor-save-action",textOnly=true,
                 )
             }
         }
@@ -570,6 +572,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                 hazeState = effectiveHaze,
                 // Never feed album art into the rating dialog's surface.
                 artworkUrl = null,
+                cornerRadiusOverride=22.dp,
             ) {
                 ratingEditorContent()
             }

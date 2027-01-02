@@ -111,7 +111,7 @@ internal fun CanonicalTrackContextMenu(
                 Modifier.fillMaxWidth()
                     .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
                     .verticalScroll(rememberScrollState()),
-            ) { rows() }
+            ) { NativeCompactHeldRows { rows() } }
         }
     } else rows()
 }

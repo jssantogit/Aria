@@ -283,6 +283,7 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Adicionar grupo"))
             ui.onNodeWithText("Adicionar grupo").performClick()
             ui.onNodeWithTag("playlist-composer-category-list").assertExists()
+            ui.onNodeWithText("Título da música").assertExists()
             save("$prefix-filter-categories")
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
             ui.onNodeWithText("Datas e lançamentos").performClick()

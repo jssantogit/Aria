@@ -379,3 +379,9 @@ fun NativeCompactMenuDivider() {
         color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
+
+/** Reuse the documented compact popup rhythm for an anchored held menu. */
+@Composable
+fun NativeCompactHeldRows(content:@Composable ()->Unit) {
+    CompositionLocalProvider(LocalNativeCompactRows provides true) { content() }
+}

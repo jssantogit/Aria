@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -536,37 +537,15 @@ internal fun PlaylistWizardExpandableSourceSelector(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        SettingsGroupSurface {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onToggle)
-                    .semantics {
-                        contentDescription = "Fonte selecionada: ${choice.title}"
-                        stateDescription = if (expanded) "Expandido" else "Recolhido"
-                    }
-                    .testTag("playlist-source-selector")
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text("Fontes de origem",style=MaterialTheme.typography.bodyLarge,
-                        color=MaterialTheme.colorScheme.onSurface)
-                    Text(choice.title,style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
-                }
-                Icon(
-                    imageVector = if (expanded) PlaylistEditorIcons.ChevronUp
-                        else PlaylistEditorIcons.ChevronDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+        ComposerMusicGroup {
+            ComposerMusicRow(title="Fontes de origem",value=choice.title,onClick=onToggle,
+                modifier=Modifier.testTag("playlist-source-selector").semantics {
+                    contentDescription="Fonte selecionada: ${choice.title}"
+                    stateDescription=if(expanded)"Expandido" else "Recolhido"
+                },trailing={
+                    Icon(if(expanded)PlaylistEditorIcons.ChevronUp else PlaylistEditorIcons.ChevronDown,
+                        contentDescription=null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(16.dp))
+                })
             AnimatedVisibility(
                 visible = expanded,
                 enter = if (reduceMotion) EnterTransition.None else
@@ -685,19 +664,20 @@ internal data class PlaylistWizardRuleAction(
 @Composable
 internal fun PlaylistWizardRuleActions(options: List<PlaylistWizardRuleAction>) {
     if (options.isEmpty()) return
-    SettingsGroupSurface {
+    ComposerMusicGroup {
         options.forEachIndexed { index, option ->
-            SettingsRow(
+            ComposerMusicRow(
                 title = option.label,
                 icon = option.icon,
-                iconTint = MaterialTheme.colorScheme.onSurface,
+                iconTint = appleMusicKeyColor(),
+                accentAction=true,
                 enabled = option.enabled,
                 onClick = option.onClick,
                 reserveIconSpace = false,
                 minHeight = 48.dp,
                 trailing = {}, // Actions do not navigate into another hierarchy.
             )
-            if (index < options.lastIndex) RowDivider()
+            if (index < options.lastIndex) ComposerMusicDivider()
         }
     }
 }
@@ -731,11 +711,10 @@ private fun PlaylistWizardNavigationSubtitle(
  */
 @Composable
 internal fun PlaylistWizardFieldList(options: List<PlaylistWizardNavOption>) {
-    SettingsGroupSurface(modifier=Modifier.testTag("playlist-field-flat-list")) {
+    ComposerMusicGroup(modifier=Modifier.testTag("playlist-field-flat-list")) {
         options.forEachIndexed { index, option ->
-            if(index>0) RowDivider(startInset=16.dp)
-            SettingsRow(title=option.title,reserveIconSpace=false,onClick=option.onClick,
-                modifier=Modifier.testTag("playlist-field-row"))
+            if(index>0) ComposerMusicDivider()
+            ComposerMusicRow(title=option.title,onClick=option.onClick,modifier=Modifier.testTag("playlist-field-row"))
         }
     }
 }
@@ -997,6 +976,74 @@ internal fun PlaylistComposerCategoryList(options:List<PlaylistWizardNavOption>)
         options.forEachIndexed{index,option->
             if(index>0)RowDivider(startInset=16.dp)
             SettingsRow(title=option.title,reserveIconSpace=false,onClick=option.onClick)
+        }
+    }
+}
+
+/** Aria-specific editor content, composed with the native catalog's flat list rhythm. */
+@Composable
+internal fun ComposerMusicGroup(modifier:Modifier=Modifier,content:@Composable ()->Unit) {
+    Column(modifier.fillMaxWidth()) { content() }
+}
+@Composable
+internal fun ComposerMusicDivider(startInset:Dp=0.dp) {
+    HorizontalDivider(Modifier.padding(start=startInset),thickness=0.5.dp,color=MaterialTheme.colorScheme.outlineVariant)
+}
+@Composable
+internal fun ComposerMusicRow(
+    title:String, subtitle:String?=null, subtitleContent:(@Composable ()->Unit)?=null,
+    value:String?=null, reserveIconSpace:Boolean=false, icon:ImageVector?=null,
+    iconTint:Color=MaterialTheme.colorScheme.onSurfaceVariant, enabled:Boolean=true,
+    onClick:(()->Unit)?=null,trailing:(@Composable ()->Unit)?=null,
+    minHeight:Dp=48.dp,modifier:Modifier=Modifier,accentAction:Boolean=false,
+) {
+    val foreground=if(accentAction)appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground
+    Row(modifier.fillMaxWidth()
+        .then(if(onClick!=null)Modifier.clickable(enabled=enabled,onClick=onClick) else Modifier)
+        .heightIn(min=minHeight).padding(vertical=6.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        if(icon!=null)Icon(icon,contentDescription=null,tint=iconTint,modifier=Modifier.size(21.dp))
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Text(title,color=foreground.copy(alpha=if(enabled)1f else .45f),
+                style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+            if(subtitleContent!=null)subtitleContent() else if(!subtitle.isNullOrBlank())Text(subtitle,
+                color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+        }
+        if(value!=null)Text(value,modifier=Modifier.weight(.75f,fill=false),
+            style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign=TextAlign.End,maxLines=2,overflow=TextOverflow.Ellipsis)
+        if(trailing!=null)trailing()
+        else if(onClick!=null)Icon(PlaylistEditorIcons.ChevronDown,contentDescription=null,
+            tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(14.dp).then(
+                if(value==null) Modifier.graphicsLayer { rotationZ=-90f } else Modifier))
+    }
+}
+
+@Composable
+internal fun ComposerSectionHeader(title:String,detail:String?=null,onClick:(()->Unit)?=null,modifier:Modifier=Modifier) {
+    Row(modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClick=onClick) else Modifier)
+        .heightIn(min=38.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        Text(title,style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onBackground,modifier=Modifier.weight(1f))
+        if(detail!=null)Text(detail,style=MaterialTheme.typography.bodyMedium,color=appleMusicKeyColor())
+        if(onClick!=null)Icon(PlaylistEditorIcons.ChevronDown,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier=Modifier.size(16.dp).graphicsLayer{rotationZ=-90f})
+    }
+}
+
+@Composable
+internal fun ComposerPickerTabs(options:List<String>,selectedIndex:Int,onSelect:(Int)->Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        options.forEachIndexed { index,label ->
+            val selected=index==selectedIndex
+            Column(Modifier.weight(1f).clickable(role=Role.Tab){onSelect(index)}
+                .semantics{this.selected=selected},horizontalAlignment=Alignment.CenterHorizontally) {
+                Box(Modifier.height(42.dp),contentAlignment=Alignment.Center) {
+                    Text(label,style=MaterialTheme.typography.bodyMedium,
+                        color=if(selected)appleMusicKeyColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(
+                    if(selected)appleMusicKeyColor() else MaterialTheme.colorScheme.outlineVariant))
+            }
         }
     }
 }
