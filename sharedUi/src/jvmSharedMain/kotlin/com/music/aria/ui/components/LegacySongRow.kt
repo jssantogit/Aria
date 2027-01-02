@@ -180,9 +180,9 @@ fun SongRow(
     activeTint: Color = MaterialTheme.colorScheme.primary,
     /** Search results use artwork bars instead of the usual current-song icon. */
     searchPlayingStyle: Boolean = false,
-    /** Existing source-specific secondary click policy. */
+    /** Legacy parameter for source adapters; never draws a trailing ⋮.
+     * Its only possible effect is a secondary-click callback. */
     showMoreButton: Boolean = false,
-    showDetailMenu: Boolean = false,
     /** True while a Downloads row belongs to the current multi-selection. */
     selected: Boolean = false,
     /**
@@ -195,6 +195,7 @@ fun SongRow(
     albumCredit: String? = null,
     /** Only the search result adapter opts in; compact collections keep their metrics. */
     nativeSearchResultGeometry: Boolean = false,
+    regularDetailTitle: Boolean = false,
 ) {
     NativeDetailTrackSwipeContainer(
         onSwipeToQueue = onSwipeToQueue,
@@ -206,7 +207,6 @@ fun SongRow(
             onClick = onClick,
             onLongPress = onLongPress,
             onMore = if (showMoreButton) onMore ?: onLongPress else null,
-            showDetailMenu = showDetailMenu,
             modifier = rowModifier,
             swipeCover = swipeCover,
             trackNumber = trackNumber,
@@ -220,6 +220,7 @@ fun SongRow(
             showSourceQuality = showSourceQuality,
             albumCredit = albumCredit,
             nativeSearchResultGeometry = nativeSearchResultGeometry,
+            regularDetailTitle = regularDetailTitle,
         )
     }
 }
@@ -231,7 +232,6 @@ private fun SongRowContent(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
     onMore: (() -> Unit)?,
-    showDetailMenu: Boolean,
     modifier: Modifier = Modifier,
     swipeCover: Color = Color.Transparent,
     trackNumber: Int? = null,
@@ -245,6 +245,7 @@ private fun SongRowContent(
     showSourceQuality: Boolean = false,
     albumCredit: String? = null,
     nativeSearchResultGeometry: Boolean = false,
+    regularDetailTitle: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) activeTint else MaterialTheme.colorScheme.onBackground,
@@ -262,7 +263,6 @@ private fun SongRowContent(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = onMore,
-        showHeldMenuButton = showDetailMenu && !unavailable && !matching && !selected,
         modifier = modifier.then(if (nativeSearchResultGeometry) Modifier.testTag("native-local-search-result-row") else Modifier),
         horizontalInset = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchGutter else PAGE_GUTTER,
         verticalInset = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchRowVerticalInset else NativeMediaCardMetrics.detailRowVerticalInset,
@@ -297,7 +297,7 @@ private fun SongRowContent(
         title = {
             ExplicitSongTitle(
                 song = song,
-                style = if (nativeSearchResultGeometry || showDetailMenu) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                style = if (nativeSearchResultGeometry || regularDetailTitle) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                 color = titleColor,
             )
         },

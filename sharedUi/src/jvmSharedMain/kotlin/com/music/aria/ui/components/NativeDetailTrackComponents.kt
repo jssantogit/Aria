@@ -316,7 +316,6 @@ fun NativeDetailTrackRowLayout(
     afterText: @Composable RowScope.() -> Unit = {},
     rating: @Composable ColumnScope.() -> Unit,
     showRatingSlot: Boolean = true,
-    showHeldMenuButton: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     NativeDetailTrackRowFrame(
@@ -335,17 +334,6 @@ fun NativeDetailTrackRowLayout(
         afterText()
         if (showRatingSlot) NativeDetailTrackRatingSlot(content = rating)
         actions()
-        if (showHeldMenuButton && onLongPress != null) {
-            Box(
-                Modifier.hangIntoGutter(ROW_MORE_OUTSET).size(48.dp)
-                    .testTag("native-track-held-more")
-                    .longPressMenuClickable(onClick = null, onLongClick = onLongPress, tapOpensMenu = true),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(nativeRowMoreGlyph(), contentDescription = stringResource(Res.string.more),
-                    tint = androidx.compose.material3.LocalContentColor.current, modifier = Modifier.size(20.dp))
-            }
-        }
     }
 }
 

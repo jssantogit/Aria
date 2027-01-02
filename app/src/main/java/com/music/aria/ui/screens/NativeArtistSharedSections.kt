@@ -276,7 +276,6 @@ internal fun NativeArtistInformationalTrackRow(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = null,
-        showHeldMenuButton = true,
         modifier = modifier,
         horizontalInset = 0.dp,
         leading = { leading() },

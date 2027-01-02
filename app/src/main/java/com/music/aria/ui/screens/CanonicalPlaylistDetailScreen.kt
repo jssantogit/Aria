@@ -484,7 +484,6 @@ internal fun CanonicalPlaylistTrackRow(
             // Even non-playable saved entries must remain accessible for removal.
             onLongPress = if (available || allowUnavailableHold) onHeldActions else null,
             onMore = null,
-            showHeldMenuButton = true,
             // "Sem áudio" is already explicit; do not make the label illegible.
             opacity = 1f,
             leading = {
@@ -1087,7 +1086,7 @@ internal fun CanonicalPlaylistDetailScreen(
                     modifier = if (playable == null) Modifier.alpha(0.45f) else Modifier,
                     onLongPress = playable?.let { { onLegacySongMenu(it) } },
                     onMore = playable?.let { { onLegacySongMenu(it) } },
-                    showDetailMenu = playable != null,
+                    regularDetailTitle = true,
                     onSwipeToQueue = playable?.let { { onLegacySongSwipe(it) } },
                     rowBackground = palette.background,
                     subtitleColor = palette.onBackgroundVariant,

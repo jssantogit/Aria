@@ -1233,7 +1233,6 @@ internal fun DetailScreen(
                             onLongPress = if (hasMetadataActions)
                                 onCanonicalTrackHold?.let { hold -> { hold(row) } } else null,
                             onMore = null,
-                            showHeldMenuButton = true,
                             textGap = PAGE_GUTTER,
                             leading = {
                                 NativeDetailTrackNumber(
@@ -1308,7 +1307,6 @@ internal fun DetailScreen(
                                 (playlist && onMetadataTrackOpenAlbum != null))
                                 onMetadataTrackHold?.let { hold -> { hold(track) } } else null,
                             onMore = null,
-                            showHeldMenuButton = true,
                             modifier = if (playlist) Modifier.heightIn(min = 68.dp) else Modifier,
                             textGap = if (playlist) 14.dp else PAGE_GUTTER,
                             leading = {
@@ -1411,8 +1409,8 @@ internal fun DetailScreen(
                                 onSongClick(queue, position)
                             },
                             onLongPress = { onSongLongPress(song) },
-                            showMoreButton = true,
-                                showDetailMenu = true,
+                            showMoreButton = false,
+                            regularDetailTitle = true,
                             onSwipeToQueue = { onSongSwipe(song) },
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
@@ -2085,7 +2083,6 @@ private fun CompactSongRow(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = null,
-        showHeldMenuButton = true,
         horizontalInset = 0.dp,
         textGap = 12.dp,
         leading = {

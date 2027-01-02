@@ -91,7 +91,6 @@ fun Modifier.longPressMenuClickable(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     suppressTapIndication: Boolean = false,
-    tapOpensMenu: Boolean = false,
 ): Modifier {
     val pressSource = interactionSource ?: remember { MutableInteractionSource() }
     val capture = remember { HoldOriginCoordinates() }
@@ -123,10 +122,6 @@ fun Modifier.longPressMenuClickable(
     }
     // No pressed-ripple bitmap should ever obscure artwork or captions.
     val gesture = when {
-        // The visible More button must supply the same synchronous origin as a hold.
-        tapOpensMenu && longClick != null -> Modifier.combinedClickable(
-            enabled = enabled, onClick = longClick, onLongClick = longClick,
-        )
         onClick != null && longClick != null -> Modifier.combinedClickable(
             interactionSource = pressSource,
             indication = null,
