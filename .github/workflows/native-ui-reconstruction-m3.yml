@@ -80,6 +80,16 @@ jobs:
             test -s "app/build/custom-redesign-preview/$theme-filter-condition-search.png"
             test -s "app/build/custom-redesign-preview/$theme-held-menu-bottom.png"
           done
+      - name: Render listening history, ratings and rediscovery in fresh native process
+        run: |
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeListeningRedesignPreviewTest
+          test "$(find app/build/listening-redesign-preview -name '*.png' | wc -l)" -eq 14
+          for theme in dark light; do
+            test -s "app/build/listening-redesign-preview/$theme-history.png"
+            test -s "app/build/listening-redesign-preview/$theme-ratings.png"
+            test -s "app/build/listening-redesign-preview/$theme-rediscovery-shelf.png"
+            test -s "app/build/listening-redesign-preview/$theme-metadata-detail.png"
+          done
       - name: Identify native runtime dependencies on failure
         if: failure()
         run: |
@@ -100,6 +110,7 @@ jobs:
             app/build/detail-redesign-preview/*.png
             app/build/library-redesign-preview/*.png
             app/build/custom-redesign-preview/*.png
+            app/build/listening-redesign-preview/*.png
             app/build/test-results/testDevDebugUnitTest/*.xml
           if-no-files-found: error
           retention-days: 14
