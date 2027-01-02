@@ -36,20 +36,20 @@ def plate(i,j):
         return im.convert("RGB").crop((x+2,y+2,x+q-2,y+q-2)).resize((N,N),Image.Resampling.LANCZOS),dict(master=str(p),quadrant=j,sha256=v5.sha(p.read_bytes()),original_generated_art=True)
 def mark(im,placement=None):
     if placement=='soca':
-        w=round(im.width*.15);raw=(v2.BRAND/'aria-lockup-black.svg').read_bytes();p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert('RGBA');p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
+        w=round(im.width*.15);raw=v2.brand_bytes('aria-lockup-black.svg');p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert('RGBA');p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
         # Deliberate bottom-left signature on the actual cream art, not floating inside pattern.
         for y in (im.height-44-p.height,im.height-32-p.height,im.height-20-p.height):
             for x in (44,70,95,120,150):
                 c=v5.measured(im,p.getchannel('A'),x,y,v5.BLACK)
                 if c>=4.5:
-                    im.paste(p,(x,y),p);return dict(svg='aria-lockup-black.svg',sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement='bottom_left_deliberate',shadow=False)
+                    im.paste(p,(x,y),p);return dict(svg='aria-lockup-black.svg',sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement='bottom_left_deliberate',shadow=False,**v2.brand_proof('aria-lockup-black.svg',raw))
         raise AssertionError('soca cream signature')
     try:return diversity.mark(im)
     except AssertionError:
         # Search the upper band only, no overlay or backing.
         w=round(im.width*.15)
         for name,ink in [("aria-lockup-light.svg",v5.WHITE),("aria-lockup-black.svg",v5.BLACK)]:
-            raw=(v2.BRAND/name).read_bytes()
+            raw=v2.brand_bytes(name)
             p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert("RGBA")
             p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
             for y in (44,60,80,100,120,150,180,210, im.height-130, im.height-95):
@@ -57,7 +57,7 @@ def mark(im,placement=None):
                     c=v5.measured(im,p.getchannel("A"),x,y,ink)
                     if c>=4.5:
                         im.paste(p,(x,y),p)
-                        return dict(svg=name,sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement="top_band" if y<250 else "bottom_deliberate",shadow=False)
+                        return dict(svg=name,sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement="top_band" if y<250 else "bottom_deliberate",shadow=False,**v2.brand_proof(name,raw))
         raise AssertionError("no contrast-safe brand in top band")
 def compose_3d(fonts):
     # Real extrusion of glyph contours from successive parallel faces;

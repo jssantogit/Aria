@@ -53,9 +53,9 @@ def mark(im):
         import cairosvg
         w=round(im.width*.15);x=y=round(im.width*.044)
         for name,ink in [("aria-lockup-light.svg",v5.WHITE),("aria-lockup-black.svg",v5.BLACK)]:
-            raw=(v2.BRAND/name).read_bytes();p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert("RGBA");p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
+            raw=v2.brand_bytes(name);p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert("RGBA");p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
             c=v5.measured(im,p.getchannel("A"),x,y,ink)
-            if c>=4.5:im.paste(p,(x,y),p);return dict(svg=name,sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement="upper_left_deliberate",shadow=False)
+            if c>=4.5:im.paste(p,(x,y),p);return dict(svg=name,sha256=v5.sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=.15,placement="upper_left_deliberate",shadow=False,**v2.brand_proof(name,raw))
         raise
 def vertical(im,text,info):
     for size in range(94,55,-3):

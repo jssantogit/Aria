@@ -55,7 +55,7 @@ def title_layer(art,text,font,rects,hi,lo,align="left"):
     mask=Image.new("L",(b[2]-b[0],b[3]-b[1]));ImageDraw.Draw(mask).multiline_text((-b[0],-b[1]),text,font=f,fill=255,spacing=round(info["size"]*.05),align=align)
     x,y,x1,y1=info["bounds"];assert mask.size==(x1-x,y1-y)
     logo=diversity.mark(im)
-    raw=(v2.BRAND/logo["svg"]).read_bytes();width=logo["bounds"][2]-logo["bounds"][0]
+    raw=v2.brand_bytes(logo["svg"]);width=logo["bounds"][2]-logo["bounds"][0]
     pict=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=width))).convert("RGBA");pict=pict.crop(pict.getbbox())
     pict=pict.resize((width,logo["bounds"][3]-logo["bounds"][1]),Image.Resampling.LANCZOS)
     assert v5.sha(raw)==logo["sha256"]

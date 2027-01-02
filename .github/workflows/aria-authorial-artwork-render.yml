@@ -6,6 +6,9 @@ on:
       - 'scripts/aria_authorial_artwork_render.py'
       - 'scripts/aria_editorial_crafted_direction.py'
       - 'scripts/aria_editorial_closure_pilot.py'
+      - 'scripts/aria_editorial_cover_v2.py'
+      - 'scripts/test_aria_editorial_brand.py'
+      - 'docs/branding/grafite-1.0/**'
       - '.github/workflows/aria-authorial-artwork-render.yml'
   workflow_dispatch:
 permissions:
@@ -24,6 +27,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y fonts-noto-core libcairo2 libgl1 libxrender1 libxi6 libxkbcommon0 libsm6
           python -m pip install Pillow==11.3.0 fonttools==4.59.0 cairosvg==2.8.2 numpy==1.26.4 bpy==4.3.0
+      - name: Verify Grafite signature and existing placement rules
+        run: python -m unittest discover -s scripts -p 'test_aria_editorial_brand.py' -v
       - name: Compare original controls and catalog variants
         env:
           GH_TOKEN: ${{ github.token }}

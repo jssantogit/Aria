@@ -39,13 +39,13 @@ def mark(im):
     box=(im.width-margin-width,margin,im.width-margin,margin+round(width*.43))
     ink,score=v2.ink_for(im,box)
     f=v2.BRAND/("aria-lockup-black.svg" if ink==(0,0,0) else "aria-lockup-light.svg")
-    raw=f.read_bytes();p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=width))).convert("RGBA")
+    raw=v2.brand_bytes(f.name);p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=width))).convert("RGBA")
     p=p.crop(p.getbbox());p=p.resize((width,round(width*p.height/p.width)),Image.Resampling.LANCZOS)
     x=im.width-margin-width;y=margin;bounds=(x,y,x+width,y+p.height)
     c=min(v2.contrast(ink,k) for k in im.crop(bounds).getdata())
     assert c>=4.5,("brand",c)
     im.paste(p,(x,y),p)
-    return dict(svg=str(f),sha256=sha(raw),bounds=bounds,contrast=round(c,3),width_fraction=round(width/im.width,4))
+    return dict(svg=str(f),sha256=sha(raw),bounds=bounds,contrast=round(c,3),width_fraction=round(width/im.width,4),**v2.brand_proof(f.name,raw))
 def artist(key,photo,color):
     h=294;im=Image.new("RGB",(N,N),color)
     # Real photo fills the lower editorial field, no black letterbox.

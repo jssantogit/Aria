@@ -90,7 +90,7 @@ def mark(im):
     # remains in upper-right zone; small shifts allowed to avoid artwork edge.
     w=round(im.width*.15);margin=round(im.width*.044)
     for variant,ink in [("aria-lockup-light.svg",WHITE),("aria-lockup-black.svg",BLACK)]:
-        raw=(v2.BRAND/variant).read_bytes()
+        raw=v2.brand_bytes(variant)
         p=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=w))).convert("RGBA")
         p=p.crop(p.getbbox());p=p.resize((w,round(w*p.height/p.width)),Image.Resampling.LANCZOS)
         mask=p.getchannel("A")
@@ -99,7 +99,7 @@ def mark(im):
             c=measured(im,mask,x,y,ink)
             if c>=4.5:
                 im.paste(p,(x,y),p)
-                return dict(svg=variant,sha256=sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=round(w/im.width,4),shadow=False)
+                return dict(svg=variant,sha256=sha(raw),bounds=[x,y,x+w,y+p.height],contrast=round(c,3),width_fraction=round(w/im.width,4),shadow=False,**v2.brand_proof(variant,raw))
     raise AssertionError("logo has no contrast-safe position")
 def export(out,id,im,t,m):
     logo=mark(im);rec=dict(id=id,size=list(im.size),text=t,mark=logo,artwork_master=m,shadow=False,files=[])

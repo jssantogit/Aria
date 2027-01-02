@@ -8,6 +8,7 @@ from aria_authorial_artwork_render import inputs, index, original, jazz, typogra
 from aria_artwork_diversity import select_shelf, series, color_key
 from aria_index_paged_catalog import enc,sha
 from aria_source_index import require
+import aria_editorial_cover_v2 as branding
 
 LAYOUTS={
     ("jazz","genre_year"):("genre-year","piano-jazz","jazz-amanhecer","jazz-cafe"),
@@ -130,6 +131,7 @@ def draw(row,design,fonts):
         elif design=="jazz-tranquilo":
             txt(im,"Jazz\nDescobertas","hand",[(563,206,420,338),(566,305,420,290),(580,374,403,245)],148,62,(typography.BLACK,))
     mark=jazz.mark(im)
+    require(mark.get("brand_revision")==branding.BRAND_REVISION,"brand revision")
     for a,b in combinations(proof+[mark],2):
         x,y,u,v=a["bounds"];i,j,k,l=b["bounds"]
         require(u<=i or k<=x or v<=j or l<=y,"collision "+design)
@@ -226,7 +228,7 @@ def main():
     for e in records:
         for f in e["files"]:
             require(sha((out/f["path"]).read_bytes())==f["sha256"],"overwritten variant")
-    (out/"manifest.json").write_bytes(enc(dict(entries=records,distances=scores,series=report,state="review")))
+    (out/"manifest.json").write_bytes(enc(dict(entries=records,distances=scores,series=report,state="review",brand_revision=branding.BRAND_REVISION)))
     print("ARIA_FAMILY",report,"checks",checked,"min_distance",min(scores))
 
 if __name__=="__main__":main()

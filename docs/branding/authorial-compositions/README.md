@@ -17,3 +17,6 @@ As opções livres conservam a regra de duas posições vizinhas e o teste de di
 ![Séries e composições livres](variantes.jpg)
 
 [Grade de revisão e arquivos anteriores](https://github.com/jssantogit/Aria/actions/runs/53196364627/artifacts/18424785517)
+
+## Identidade Grafite (02/01)
+A assinatura passa a usar os contornos oficiais do novo Aria Grafite/Porcelana, com tinta editorial branca ou preta conforme contraste. Veja [contrato Grafite](../grafite-1.0/EDITORIAL.md). As cinco séries fixas, cores por contexto e composições livres continuam exatamente as anteriores. Masters históricos continuam imutáveis.

@@ -8,7 +8,30 @@ from PIL import Image,ImageDraw,ImageFont,ImageColor,ImageOps,ImageFilter
 from fontTools.ttLib import TTFont
 
 N=1024
-BRAND=Path("docs/branding/notation-2.1")
+# The signature is the approved app wordmark, not a newly typeset logo.
+# Pure editorial white/black retain the existing measured-contrast contract.
+BRAND=Path("docs/branding/grafite-1.0")
+BRAND_REVISION="grafite-1.0"
+BRAND_SOURCE_COMMIT="ceb129798d4cdfa409a59b0efbdb26278fcd67ff"
+BRAND_SOURCES={
+    "aria-lockup-light.svg":("aria-wordmark-grafite.svg",b'fill="#F4F4F4"',b'fill="#FFFFFF"'),
+    "aria-lockup-black.svg":("aria-wordmark-porcelana.svg",b'fill="#111111"',b'fill="#000000"'),
+}
+BRAND_SOURCE_SHA256={"aria-wordmark-grafite.svg":"3ad5a75c36ca581da6ebeb58967f775138db549d0665e63a5d55d6f79dc9b74a","aria-wordmark-porcelana.svg":"700a88319570358c51d3e5e151789b1eccd6fd5ec717df177e23ce6ce50ef413"}
+def brand_bytes(variant):
+    source,old,new=BRAND_SOURCES[variant]
+    canonical=(BRAND/source).read_bytes()
+    assert hash256(canonical)==BRAND_SOURCE_SHA256[source],"approved wordmark source drift"
+    raw=(BRAND/variant).read_bytes()
+    assert canonical.count(old)==1 and raw==canonical.replace(old,new,1),"editorial brand contour drift"
+    return raw
+
+def brand_proof(variant,raw):
+    assert raw==brand_bytes(variant),"brand render bytes mismatch"
+    source=BRAND_SOURCES[variant][0]
+    return dict(brand_revision=BRAND_REVISION,brand_source_commit=BRAND_SOURCE_COMMIT,
+                brand_source_svg=source,brand_source_sha256=hash256((BRAND/source).read_bytes()))
+
 FONT=Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf")
 BOLD=Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf")
 CJK=Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")
@@ -83,7 +106,7 @@ def logo(im):
     bbox=(im.width-margin-w,margin,im.width-margin,margin+round(w*.44))
     ink,score=ink_for(im,bbox)
     f=BRAND/("aria-lockup-black.svg" if ink==(0,0,0) else "aria-lockup-light.svg")
-    raw=f.read_bytes();p=cairosvg.svg2png(bytestring=raw,output_width=w)
+    raw=brand_bytes(f.name);p=cairosvg.svg2png(bytestring=raw,output_width=w)
     mark=Image.open(io.BytesIO(p)).convert("RGBA")
     mark=mark.crop(mark.getbbox());mark=mark.resize((w,round(mark.height*w/mark.width)),Image.Resampling.LANCZOS)
     xx=im.width-margin-w;yy=margin
@@ -93,7 +116,7 @@ def logo(im):
     actual=min(contrast(ink,p) for p in im.crop(box).getdata())
     assert actual>=4.5,("logo contrast",actual)
     im.paste(mark,(xx,yy),mark)
-    return dict(svg=str(f),sha256=hash256(raw),bounds=box,contrast=round(actual,3))
+    return dict(svg=str(f),sha256=hash256(raw),bounds=box,contrast=round(actual,3),**brand_proof(f.name,raw))
 def artist(key,photo,color,fit):
     im=Image.new("RGB",(N,N),color);h=318
     region=(N,N-h)
