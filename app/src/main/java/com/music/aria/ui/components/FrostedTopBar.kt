@@ -742,7 +742,8 @@ private fun artworkPageSurface(
     shape: CornerBasedShape,
     hazeState: HazeState?,
 ): Modifier {
-    val container = MaterialTheme.colorScheme.surface
+    val chrome = appleMusicChromePalette(MaterialTheme.colorScheme.background.luminance() < .5f)
+    val container = chrome.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
 
@@ -761,7 +762,8 @@ private fun artworkPageSurface(
         // Keep the same explicit hairline as FloatingBottomBar. Liquid glass
         // also has its refractive highlight, but the navbar retains this edge
         // so these surfaces do as well.
-        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+        .border(if (useLiquidGlass) GLASS_EDGE_WIDTH else 0.5.dp,
+            if (useLiquidGlass) GLASS_EDGE_COLOR else chrome.stroke, shape)
 }
 
 /**

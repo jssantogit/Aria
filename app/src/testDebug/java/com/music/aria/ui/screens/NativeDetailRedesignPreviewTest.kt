@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -29,12 +30,23 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.model.*
+import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.settings.LibrarySort
 import com.music.aria.data.settings.LibraryViewType
 import com.music.aria.data.catalog.metadata.AppleChartSong
 import com.music.aria.data.catalog.metadata.AppleCountryChart
 import com.music.aria.data.catalog.metadata.knownAppleChartTerritory
+import com.music.aria.NativeCollectionOverflowAction
+import com.music.aria.NativeDetailAlbumTopBarActions
+import com.music.aria.CanonicalPlaylistToolbarActions
+import com.music.aria.nativeTopBarBackOffset
+import com.music.aria.nativeTopBarActionsOffset
 import com.music.aria.ui.AppUi
+import com.music.aria.ui.components.FrostedTopBar
+import com.music.aria.ui.components.AppleMusicBottomBar
+import com.music.aria.ui.components.BottomTab
+import com.music.aria.ui.icons.AriaIcons
+import dev.chrisbanes.haze.HazeState
 import com.music.aria.ui.AppUiHost
 import com.music.aria.ui.LocalReduceAnimations
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
@@ -182,6 +194,10 @@ class NativeDetailRedesignPreviewTest {
         val calls=mutableListOf<String>()
         val prefix=if(dark)"dark" else "light"
         var sleeve:Dp=0.dp
+        val oldBlur=AppSettings.reduceDynamicBlur.value
+        val oldMotion=AppSettings.reduceAnimation.value
+        AppSettings.reduceDynamicBlur.value=true
+        AppSettings.reduceAnimation.value=true
         try {
             ui.setContent {
                 host=LocalView.current
@@ -193,11 +209,12 @@ class NativeDetailRedesignPreviewTest {
                         }
                         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,
                             contentColor=MaterialTheme.colorScheme.onBackground) {
+                            Box(Modifier.fillMaxSize()) {
                             key(page.intValue) {
                                 when(page.intValue) {
                                     0 -> NativeArtistDetailFrame(
                                         palette=p,artHeight=270.dp,listState=rememberLazyListState(),
-                                        contentPadding=PaddingValues(0.dp),heroUrl=covers[0],
+                                        contentPadding=PaddingValues(bottom=140.dp),heroUrl=covers[0],
                                     ) {
                                         item {
                                             ArtistHeader("Lumina",p,270.dp,null,null)
@@ -241,8 +258,8 @@ class NativeDetailRedesignPreviewTest {
                                             }
                                             if(playlist) item { NativePlaylistDetailFooter("6 músicas",p) }
                                         }
-                                        if(playlist) NativePlaylistDetailFrame(p,rememberLazyListState(),0.dp,content=content)
-                                        else NativeAlbumDetailFrame(p,rememberLazyListState(),PaddingValues(0.dp),content=content)
+                                        if(playlist) NativePlaylistDetailFrame(p,rememberLazyListState(),140.dp,content=content)
+                                        else NativeAlbumDetailFrame(p,rememberLazyListState(),PaddingValues(bottom=140.dp),content=content)
                                     }
                                     4 -> AppleCountryChartScreen(
                                         territory,UiState.Success(AppleCountryChart(territory,rows,1L,6)),
@@ -256,12 +273,47 @@ class NativeDetailRedesignPreviewTest {
                                         contentPadding=PaddingValues(0.dp),title="Início",leadHero=false,
                                     )
                                 }
+                                if(page.intValue in 0..3) {
+                                    // Mount the same host toolbar and route action functions used by MainActivity.
+                                    // The artist photograph intentionally bleeds under the floating controls.
+                                    FrostedTopBar(title=when(page.intValue){0->"Lumina";1->"Mar aberto";else->"Horizontes"},
+                                        scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
+                                        onBack={calls+="detail-back"},
+                                        rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),
+                                        backButtonOffset=nativeTopBarBackOffset(),
+                                        actions={
+                                            when(page.intValue) {
+                                                0 -> NativeCollectionOverflowAction("Opções do artista",{calls+="artist-toolbar"})
+                                                1 -> NativeDetailAlbumTopBarActions(isReleaseDetail=true,isLocalDetail=false,
+                                                    browseId="catalog:RELEASE:fixture",title="Mar aberto",subtitle="Lumina",
+                                                    thumbnailUrl=null,plateTint=p.elevated,songs=emptyList(),searching=false,
+                                                    onToggleSearch={calls+="album-search"},onSort={calls+="album-sort"},
+                                                    catalogOverflowExpanded=false,onOpenCatalogOverflow={calls+="album-toolbar"},
+                                                    onDismissCatalogOverflow={},onAlbumActions={calls+="album-toolbar"})
+                                                else -> CanonicalPlaylistToolbarActions(hasDetail=true,showCreate=false,
+                                                    searching=false,onCreate={},onSearch={calls+="playlist-search"},
+                                                    onSortOrFilter={calls+="playlist-sort"},onOverflow={calls+="playlist-toolbar"})
+                                            }
+                                        })
+                                    val haze=remember { HazeState() }
+                                    val tabs=listOf(BottomTab("Início",AriaIcons.Home),BottomTab("Explorar",AriaIcons.TabExplore),
+                                        BottomTab("Biblioteca",AriaIcons.TabLibrary),BottomTab("Buscar",AriaIcons.TabSearch))
+                                    Box(Modifier.align(Alignment.BottomCenter)) {
+                                        AppleMusicBottomBar(tabs,selectedIndex=if(page.intValue>=2)2 else 3,
+                                            onTabSelected={calls+="detail-tab:$it"},hazeState=haze)
+                                    }
+                                }
+                            }
                             }
                         }
                     }
                 }
             }
             ui.onNodeWithTag("native-artist-play-action").assertWidthIsEqualTo(72.dp)
+            ui.onNodeWithTag("apple-toolbar-back-button").assertWidthIsEqualTo(40.dp).performClick()
+            ui.onNodeWithContentDescription("Opções do artista").performClick()
+            ui.runOnIdle { check(calls.takeLast(2)==listOf("detail-back","artist-toolbar")) }
+            ui.onAllNodesWithTag("apple-toolbar-action-circle",useUnmergedTree=true).assertCountEquals(1)
             save("$prefix-artist")
             ui.onNodeWithTag("native-artist-play-action").performClick()
             ui.onNodeWithTag("detail-featured-release").performClick()
@@ -269,10 +321,15 @@ class NativeDetailRedesignPreviewTest {
             ui.onNodeWithTag("native-album-detail-frame").assertExists()
             ui.waitForIdle()
             ui.onNodeWithTag("native-release-sleeve").assertWidthIsEqualTo(sleeve)
+            ui.onAllNodesWithTag("apple-toolbar-action-circle",useUnmergedTree=true).assertCountEquals(3)
+            ui.onNodeWithTag("native-bottom-navigation").assertHeightIsEqualTo(62.dp)
             save("$prefix-album")
             ui.onNodeWithTag("native-compact-album-play-pill").performClick()
             ui.runOnIdle { check(calls.last()=="album-play");page.intValue=2 }
             ui.onNodeWithTag("native-playlist-detail-frame").assertExists()
+            ui.onAllNodesWithTag("apple-toolbar-action-circle",useUnmergedTree=true).assertCountEquals(3)
+            ui.onNodeWithContentDescription("Opções da playlist").performClick()
+            ui.runOnIdle { check(calls.last()=="playlist-toolbar") }
             save("$prefix-playlist")
             ui.onNodeWithTag("native-compact-playlist-play-pill").performClick()
             ui.runOnIdle { check(calls.last()=="playlist-play");page.intValue=3 }
@@ -290,6 +347,8 @@ class NativeDetailRedesignPreviewTest {
             ui.onNodeWithText("Jazz").performClick()
             ui.runOnIdle { check(calls.last()=="fixture:station:0") }
         } finally {
+            AppSettings.reduceDynamicBlur.value=oldBlur
+            AppSettings.reduceAnimation.value=oldMotion
             prior?.let(AppUi::install)
         }
     }

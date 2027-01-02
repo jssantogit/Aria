@@ -122,10 +122,18 @@ jobs:
           path: |
             app/build/music-preview/*.png
             app/build/catalog-redesign-preview/*.png
-            app/build/detail-redesign-preview/*.png
             app/build/library-redesign-preview/*.png
             app/build/custom-redesign-preview/*.png
             app/build/settings-routes-preview/*.png
             app/build/test-results/testDevDebugUnitTest/*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-redesign-m3-detail-preview
+          path: |
+            app/build/detail-redesign-preview/*.png
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.ui.screens.NativeDetailRedesignPreviewTest.xml
           if-no-files-found: error
           retention-days: 14

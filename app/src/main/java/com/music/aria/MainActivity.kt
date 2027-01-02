@@ -9900,7 +9900,7 @@ internal fun nativeOwnedPlaylistDetailOverflowIsAnchored(): Boolean = true
 
 /** Native toolbar actions shared by library and canonical playlist details. */
 @Composable
-private fun CanonicalPlaylistToolbarActions(
+internal fun CanonicalPlaylistToolbarActions(
     hasDetail: Boolean,
     showCreate: Boolean,
     ratingTarget: com.music.aria.ui.screens.CanonicalEntityRatingTarget? = null,
@@ -10153,7 +10153,7 @@ internal fun nativeCollectionOverflowActiveFill(expanded: Boolean, ink: Color): 
     Color.Transparent
 
 @Composable
-private fun NativeCollectionOverflowAction(
+internal fun NativeCollectionOverflowAction(
     contentDescription: String,
     onClick: () -> Unit,
     expanded: Boolean = false,
@@ -11467,7 +11467,7 @@ internal fun NativePublicPlaylistTopBarActions(
 /** Provider-neutral album toolbar. Keep Compose icon/menu groups out of the
  * oversized AriaApp bytecode method, while preserving its callbacks. */
 @Composable
-private fun NativeDetailAlbumTopBarActions(
+internal fun NativeDetailAlbumTopBarActions(
     isReleaseDetail: Boolean,
     isLocalDetail: Boolean,
     browseId: String,
