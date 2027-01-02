@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import com.music.aria.R
 import com.music.aria.auth.AuthStore
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.data.settings.DownloadQuality
+import com.music.aria.data.settings.AutomixPerformanceMode
+import androidx.compose.ui.semantics.SemanticsActions
 import com.music.aria.ui.LocalReduceAnimations
 import com.music.aria.ui.components.FrostedTopBar
 import com.music.aria.ui.components.topBarContentPadding
@@ -84,18 +87,65 @@ class NativeSettingsRoutesPreviewTest {
             ui.onNodeWithTag("native-settings-centered-title").assertTextEquals(context.getString(destination.titleRes))
             ui.onNodeWithTag("native-settings-detail-title").assertDoesNotExist()
             save("$prefix-settings-${destination.name.lowercase(java.util.Locale.ROOT)}")
+            if(destination==SettingsSection.DOWNLOADS || destination==SettingsSection.PLAYBACK) {
+                val quality=destination==SettingsSection.DOWNLOADS
+                val trigger=context.getString(if(quality)R.string.download_quality else R.string.automix_performance)
+                val initial=if(quality)AppSettings.downloadQuality.value.name else AppSettings.automixPerformanceMode.value.name
+                val target=if(quality)DownloadQuality.entries.first { it.name!=initial }.name
+                    else AutomixPerformanceMode.entries.first { it.name!=initial }.name
+                ui.onNodeWithText(trigger).performScrollTo().performClick()
+                ui.onNodeWithTag("native-settings-choice-sheet").assertExists()
+                ui.onNodeWithTag("native-settings-choice-$initial").assertIsSelected()
+                ui.onNodeWithTag("native-settings-choice-$target").assertIsNotSelected()
+                ui.onNodeWithTag("native-settings-radio-$initial",useUnmergedTree=true)
+                    .assertHeightIsEqualTo(20.dp).assertWidthIsEqualTo(20.dp)
+                save("$prefix-settings-${if(quality)"quality-picker" else "automix-picker"}",fromDialog=true)
+                ui.onNodeWithTag("native-settings-choice-$target").performSemanticsAction(SemanticsActions.OnClick)
+                ui.onNodeWithTag("native-settings-choice-sheet").assertDoesNotExist()
+                ui.runOnIdle {
+                    check((if(quality)AppSettings.downloadQuality.value.name else AppSettings.automixPerformanceMode.value.name)==target)
+                    // Restore test-local preferences before navigating away.
+                    if(quality) AppSettings.setDownloadQuality(DownloadQuality.valueOf(initial))
+                    else AppSettings.setAutomixPerformanceMode(AutomixPerformanceMode.valueOf(initial))
+                }
+            }
             ui.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
             ui.onNodeWithTag("native-settings-root-title").assertExists()
         }
     }
 
-    private fun save(name:String) {
+    private fun save(name:String,fromDialog:Boolean=false) {
         ui.waitForIdle()
         val target=File("build/settings-routes-preview/$name.png")
         checkNotNull(target.parentFile).mkdirs()
         val bitmap=ui.runOnIdle {
             check(host.isLaidOut && host.width>0 && host.height>0)
-            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { image ->
+                val canvas=Canvas(image)
+                host.draw(canvas)
+                if(fromDialog) {
+                    val dialog=checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                    val window=checkNotNull(dialog.window)
+                    val decor=window.decorView
+                    check(decor.isLaidOut && decor.width>0 && decor.height>0)
+                    val basePosition=IntArray(2).also(host::getLocationOnScreen)
+                    val dialogPosition=IntArray(2).also(decor::getLocationOnScreen)
+                    if((window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)!=0) {
+                        canvas.drawColor(android.graphics.Color.argb((window.attributes.dimAmount.coerceIn(0f,1f)*255).toInt(),0,0,0))
+                    }
+                    val samples=buildList {
+                        for(y in image.height/2 until image.height step 12)
+                            for(x in image.width/8 until image.width*7/8 step 12) add(Triple(x,y,image.getPixel(x,y)))
+                    }
+                    canvas.save()
+                    canvas.translate((dialogPosition[0]-basePosition[0]).toFloat(),(dialogPosition[1]-basePosition[1]).toFloat())
+                    decor.draw(canvas)
+                    canvas.restore()
+                    check(samples.count { (x,y,pixel)->image.getPixel(x,y)!=pixel }>32) {
+                        "Settings choice modal did not paint into its window"
+                    }
+                }
+            }
         }
         val colors=mutableSetOf<Int>()
         for(y in 0 until bitmap.height step 8) for(x in 0 until bitmap.width step 8) colors.add(bitmap.getPixel(x,y))

@@ -193,6 +193,8 @@ fun SongRow(
     showSourceQuality: Boolean = false,
     /** Only numbered album pages pass a verified header credit. */
     albumCredit: String? = null,
+    /** Only the search result adapter opts in; compact collections keep their metrics. */
+    nativeSearchResultGeometry: Boolean = false,
 ) {
     NativeDetailTrackSwipeContainer(
         onSwipeToQueue = onSwipeToQueue,
@@ -216,6 +218,7 @@ fun SongRow(
             selected = selected,
             showSourceQuality = showSourceQuality,
             albumCredit = albumCredit,
+            nativeSearchResultGeometry = nativeSearchResultGeometry,
         )
     }
 }
@@ -239,6 +242,7 @@ private fun SongRowContent(
     selected: Boolean = false,
     showSourceQuality: Boolean = false,
     albumCredit: String? = null,
+    nativeSearchResultGeometry: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) activeTint else MaterialTheme.colorScheme.onBackground,
@@ -256,10 +260,13 @@ private fun SongRowContent(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = onMore,
-        modifier = modifier,
+        modifier = modifier.then(if (nativeSearchResultGeometry) Modifier.testTag("native-local-search-result-row") else Modifier),
+        horizontalInset = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchGutter else PAGE_GUTTER,
+        verticalInset = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchRowVerticalInset else NativeMediaCardMetrics.detailRowVerticalInset,
         opacity = if (unavailable) 0.45f else 1f,
         background = nativeCapturedSwipeRowBackground(swipeCover, activeBackground),
-        textGap = if (trackNumber == null) 14.dp else PAGE_GUTTER,
+        textGap = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchTitleGap
+            else if (trackNumber == null) NativeMediaCardMetrics.detailTitleGap else PAGE_GUTTER,
         leading = {
             if (trackNumber != null) {
                 NativeDetailTrackNumber(
@@ -269,6 +276,7 @@ private fun SongRowContent(
                 )
             } else {
                 NativeDetailTrackArtwork(
+                    artworkSize = if (nativeSearchResultGeometry) NativeMediaCardMetrics.searchArtwork else NativeMediaCardMetrics.detailArtwork,
                     showPlayingBars = searchPlayingStyle && isCurrent && isPlaying,
                 ) {
                     AsyncImage(
@@ -286,7 +294,7 @@ private fun SongRowContent(
         title = {
             ExplicitSongTitle(
                 song = song,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (nativeSearchResultGeometry) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                 color = titleColor,
             )
         },

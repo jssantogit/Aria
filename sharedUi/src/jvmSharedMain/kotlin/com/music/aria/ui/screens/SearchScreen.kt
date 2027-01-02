@@ -2110,8 +2110,18 @@ private fun LazyListScope.librarySearchResults(
                     showMoreButton = false,
                     activeTint = appleMusicKeyColor(),
                     showSourceQuality = addons,
+                    nativeSearchResultGeometry = appleStyle,
                 )
-                if (!appleStyle && index < tracks.lastIndex) {
+                if (appleStyle) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(
+                            start = NativeMediaCardMetrics.searchDividerStart(NativeMediaCardMetrics.searchGutter, false),
+                            end = NativeMediaCardMetrics.searchGutter,
+                        ).testTag("native-local-search-row-divider"),
+                        thickness = NativeMediaCardMetrics.searchRowSeparator,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                } else if (index < tracks.lastIndex) {
                     HorizontalDivider(
                         modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
                         thickness = 0.5.dp,

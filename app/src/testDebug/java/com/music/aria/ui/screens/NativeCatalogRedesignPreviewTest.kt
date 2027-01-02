@@ -442,6 +442,10 @@ class NativeCatalogRedesignPreviewTest {
             save("$prefix-search-editing",dark)
             ui.onNodeWithTag("native-search-origin-1").performClick().assertIsSelected()
             ui.onNodeWithText("Brisa local").assertExists()
+            ui.onNodeWithTag("native-local-search-result-row").assertHeightIsEqualTo(76.dp)
+            ui.onNodeWithTag("native-detail-track-artwork",useUnmergedTree=true).assertWidthIsEqualTo(56.dp)
+                .assertLeftPositionInRootIsEqualTo(20.dp)
+            ui.onNodeWithTag("native-local-search-row-divider",useUnmergedTree=true).assertExists()
             ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertDoesNotExist()
             save("$prefix-search-local",dark)
         } finally {

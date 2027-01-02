@@ -44,6 +44,10 @@ internal object NativeVisualMetrics {
     val switchOffThumb = 16.dp
     val switchOnThumb = 24.dp
     val switchBorder = 2.dp
+    // Compose selector (1635 I4h/P2h/M2h), distinct from a checkmark.
+    val settingsRadioDiameter = 20.dp
+    val settingsRadioStroke = 2.dp
+    val settingsRadioDot = 10.dp
     val navigationHeight = 62.dp
     val navigationIcon = 30.dp
     val navigationLabel = 11.sp
@@ -96,5 +100,19 @@ internal fun NativeSettingsToggle(
         contentAlignment=Alignment.Center,
     ) {
         NativeSettingsSwitchIndicator(checked=checked)
+    }
+}
+
+
+/** Visual only: the enclosing selectable row owns RadioButton semantics and touch. */
+@Composable
+internal fun NativeSettingsRadioIndicator(selected: Boolean, modifier: Modifier = Modifier) {
+    val tint = if (selected) ariaAccentColor() else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)
+    Box(modifier.size(NativeVisualMetrics.settingsRadioDiameter)
+        .border(NativeVisualMetrics.settingsRadioStroke, tint, CircleShape),
+        contentAlignment = Alignment.Center) {
+        if (selected) {
+            Box(Modifier.size(NativeVisualMetrics.settingsRadioDot).background(tint, CircleShape))
+        }
     }
 }

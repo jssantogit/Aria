@@ -1,6 +1,13 @@
 package com.music.aria.ui.screens
 
 import com.music.aria.ui.components.NativeSettingsToggle
+import com.music.aria.ui.components.NativeSettingsRadioIndicator
+import com.music.aria.ui.components.NativeTypographyMetrics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.music.aria.ui.components.NativePageHeaderMetrics
 import com.music.aria.ui.components.appleSettingsSliderColors
 import com.music.aria.ui.theme.appleSelectionAccentColor
@@ -1483,10 +1490,7 @@ internal fun SettingsScreen(
     }
 
     if (pickingDownloadQuality) {
-        ModalBottomSheet(
-            onDismissRequest = { pickingDownloadQuality = false },
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
+        NativeSettingsChoiceSheet(onDismiss = { pickingDownloadQuality = false }) {
             DownloadQualitySheet(
                 selected = downloadQuality,
                 onSelect = { quality ->
@@ -1498,10 +1502,7 @@ internal fun SettingsScreen(
     }
 
     if (pickingAutomixPerformance) {
-        ModalBottomSheet(
-            onDismissRequest = { pickingAutomixPerformance = false },
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
+        NativeSettingsChoiceSheet(onDismiss = { pickingAutomixPerformance = false }) {
             AutomixPerformanceSheet(
                 selected = automixPerformance,
                 onSelect = { mode ->
@@ -1855,170 +1856,122 @@ private fun QualitySheet(
     }
 }
 
-/** CPU budget picker for the background models that prepare Automix. */
+/** Short settings selectors use the same bottom-anchored surface as the creator.
+ * Retain modal Back/dismiss/drag ownership, no new navigation destination. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NativeSettingsChoiceSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = if (dark) Color(0xFF1C1C1E) else Color.White,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        dragHandle = {
+            Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 32.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)))
+            }
+        },
+    ) { content() }
+}
+
+/** The observed 1635 Compose preference radio is a 20dp ring with a 10dp dot,
+ * not the separate checkmark used by multi-selection. Selection remains a
+ * single full-row action, with the caller owning persistence and dismissal. */
+@Composable
+private fun <T> NativeSettingsChoiceContent(
+    title: String,
+    footer: String,
+    values: List<T>,
+    selected: T,
+    key: (T) -> String,
+    label: @Composable (T) -> String,
+    detail: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
+        .testTag("native-settings-choice-sheet")) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .padding(horizontal = NativeVisualMetrics.pageInset), contentAlignment = Alignment.Center) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                fontWeight = NativeTypographyMetrics.semibold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = NativeVisualMetrics.pageInset)
+            .selectableGroup()) {
+            values.forEachIndexed { index, value ->
+                val chosen = value == selected
+                if (index > 0) RowDivider(startInset = 0.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = chosen, role = Role.RadioButton, onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(value)
+                        })
+                        .heightIn(min = NativeVisualMetrics.settingsRowHeight)
+                        .padding(vertical = NativeVisualMetrics.settingsRowVerticalInset)
+                        .testTag("native-settings-choice-${key(value)}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label(value), style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground)
+                        Spacer(Modifier.height(4.dp))
+                        Text(detail(value), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    NativeSettingsRadioIndicator(chosen,
+                        Modifier.testTag("native-settings-radio-${key(value)}"))
+                }
+            }
+        }
+        Text(footer, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = NativeVisualMetrics.pageInset).padding(top = 12.dp))
+    }
+}
+
 @Composable
 private fun AutomixPerformanceSheet(
     selected: AutomixPerformanceMode,
     onSelect: (AutomixPerformanceMode) -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Row(
-            modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.automix_performance),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = stringResource(R.string.automix_performance_warning),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-        AutomixPerformanceMode.entries.forEach { mode ->
-            val chosen = mode == selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(mode)
-                    }
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = mode.localizedLabel(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(
-                            when (mode) {
-                                AutomixPerformanceMode.EFFICIENT -> R.string.automix_mode_efficient_subtitle
-                                AutomixPerformanceMode.BALANCED -> R.string.automix_mode_balanced_subtitle
-                                AutomixPerformanceMode.PERFORMANCE -> R.string.automix_mode_performance_subtitle
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (chosen) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        AriaIcons.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = appleSelectionAccentColor(
-                            selected = true,
-                            neutral = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-        }
-    }
-}
+) = NativeSettingsChoiceContent(
+    title = stringResource(R.string.automix_performance),
+    footer = stringResource(R.string.automix_performance_warning),
+    values = AutomixPerformanceMode.entries,
+    selected = selected,
+    key = { it.name },
+    label = { it.localizedLabel() },
+    detail = { mode ->
+        stringResource(when (mode) {
+            AutomixPerformanceMode.EFFICIENT -> R.string.automix_mode_efficient_subtitle
+            AutomixPerformanceMode.BALANCED -> R.string.automix_mode_balanced_subtitle
+            AutomixPerformanceMode.PERFORMANCE -> R.string.automix_mode_performance_subtitle
+        })
+    },
+    onSelect = onSelect,
+)
 
-/**
- * What to keep when a track is saved, with what each rung costs on disk.
- *
- * Priced per track rather than per hour, the way [QualitySheet] is. That sheet
- * is answering "what will listening cost me this hour", because a stream is
- * spent again on every replay; this one is answering "what will keeping this
- * cost me", and the answer is charged once. Same widget, different question, so
- * the numbers beside the options are in different units on purpose.
- */
+/** Downloads are priced per track, not per hour; preserve quality ordering. */
 @Composable
 private fun DownloadQualitySheet(
     selected: DownloadQuality,
     onSelect: (DownloadQuality) -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Row(
-            modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = AriaIcons.Download,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.download_quality),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = stringResource(R.string.download_quality_dialog_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-
-        // Best first, matching [QualitySheet] — and here the best rung is also
-        // the default, so the checkmark starts where the eye does.
-        DownloadQuality.entries.reversed().forEach { quality ->
-            val chosen = quality == selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(quality)
-                    }
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = quality.localizedLabel(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(R.string.quality_per_track, quality.detail, quality.perTrack),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (chosen) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        AriaIcons.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = appleSelectionAccentColor(
-                            selected = true,
-                            neutral = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-        }
-    }
-}
+) = NativeSettingsChoiceContent(
+    title = stringResource(R.string.download_quality),
+    footer = stringResource(R.string.download_quality_dialog_subtitle),
+    values = DownloadQuality.entries.reversed(),
+    selected = selected,
+    key = { it.name },
+    label = { it.localizedLabel() },
+    detail = { quality -> stringResource(R.string.quality_per_track, quality.detail, quality.perTrack) },
+    onSelect = onSelect,
+)
 
 // ---- Building blocks --------------------------------------------------------
 
