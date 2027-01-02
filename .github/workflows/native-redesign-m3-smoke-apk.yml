@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           req=.github/native-redesign-m3/smoke-apk-request.json
-          jq -e '.schema==1 and (.source_head|test("^[0-9a-f]{40}$")) and (.visual_run|type=="number") and .gate_checked==true and .reviewed_pngs==174' "$req" >/dev/null
+          jq -e '.schema==1 and (.source_head|test("^[0-9a-f]{40}$")) and (.visual_run|type=="number") and .gate_checked==true and .reviewed_pngs==174 and .android_regressions>=240 and .shared_ui_regressions>=203' "$req" >/dev/null
           approved="$(jq -r .source_head "$req")"
           test "$(git rev-parse HEAD^)" = "$approved"
           diff -u <(printf '%s\n' "$req" .github/workflows/native-redesign-m3-smoke-apk.yml docs/design/native-visual-system-m3.md | sort) <(git diff --name-only "$approved" HEAD | sort)
