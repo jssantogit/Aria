@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -911,12 +912,12 @@ internal fun SmartPlaylistV2BuilderScreen(
         // Haze only samples within this Dialog, never the Activity beneath.
         val savedFilterHaze = remember { HazeState() }
         Box(
-            modifier = if (embeddedInLibrary) Modifier
+            modifier = (if (!showWizard && embeddedInLibrary) Modifier
                 .fillMaxWidth(0.95f).fillMaxHeight(0.90f)
                 .clip(playlistLibraryCreatorModalShape)
                 .background(MaterialTheme.colorScheme.background)
-                .graphicsLayer { alpha = dialogEntrance.value }
-            else Modifier.fillMaxSize().graphicsLayer { alpha = dialogEntrance.value },
+            else Modifier.fillMaxSize()).graphicsLayer { alpha = dialogEntrance.value },
+            contentAlignment = if (showWizard) Alignment.BottomCenter else Alignment.Center,
         ) {
         if (showWizard) {
             androidx.compose.runtime.key(editorEpoch) {

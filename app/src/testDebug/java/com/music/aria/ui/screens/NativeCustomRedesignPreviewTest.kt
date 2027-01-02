@@ -15,11 +15,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -208,7 +210,23 @@ class NativeCustomRedesignPreviewTest {
                                     var description by remember { mutableStateOf("Para ouvir com calma.") }
                                     var sort by remember { mutableStateOf(SmartPlaylistV2Sort.TITLE_ASC) }
                                     var limit by remember { mutableStateOf("100") }
-                                    SmartPlaylistV2WizardUi(name=name,rule=rule,sort=sort,limit=limit,seed="0",
+                                    Box(Modifier.fillMaxSize()) {
+                                        // The real Dialog leaves its originating library mounted.
+                                        // Reproduce that context in this in-process capture; do
+                                        // not expose duplicate accessibility nodes in the fixture.
+                                        Column(Modifier.fillMaxSize().clearAndSetSemantics {}
+                                            .padding(horizontal=20.dp,vertical=44.dp),
+                                            verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                            Text("Biblioteca", style=MaterialTheme.typography.headlineLarge)
+                                            contextRows.forEach { row ->
+                                                Box(Modifier.fillMaxWidth().height(60.dp)) {
+                                                    LibraryRow(title=row.title,subtitle=row.artist,imageUrl=null,horizontalPadding=0.dp,
+                                                        artwork={SmartPlaylistPreviewArtwork(row,Modifier.fillMaxSize())})
+                                                }
+                                            }
+                                        }
+                                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=.40f)))
+                                        SmartPlaylistV2WizardUi(name=name,rule=rule,sort=sort,limit=limit,seed="0",
                                         preview=rows,loading=false,error=null,
                                         editingId=null,editingFilterId=if(page.intValue==2)"fixture-filter" else null,
                                         savedDefinitions=emptyList(),description=description,
@@ -221,6 +239,7 @@ class NativeCustomRedesignPreviewTest {
                                         onSaveNormal={calls+="normal"},availableSourceKeys=listOf("local-mediastore"),
                                         onPreviewAction=null,currentPreviewQuery=if(page.intValue==2)null else SmartPlaylistV2Query(rule,sort,limit.toInt()),
                                         onManage={calls+="manage"},onBack={calls+="back"})
+                                    }
                                 } else {
                                     val haze=remember { HazeState() }
                                     var held by remember { mutableStateOf<HeldItem?>(null) }
@@ -297,9 +316,25 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithContentDescription("Voltar").performClick()
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
             ui.onNodeWithText("Datas e lançamentos").performClick()
+            fun assertCompactSheet() {
+                val viewport=ui.onNodeWithTag("playlist-sheet-viewport",useUnmergedTree=true)
+                    .fetchSemanticsNode().boundsInRoot
+                val panel=ui.onNodeWithTag("playlist-adaptive-sheet",useUnmergedTree=true)
+                    .fetchSemanticsNode().boundsInRoot
+                check(panel.height < viewport.height * .72f) { "Short sheet filled viewport: $panel / $viewport" }
+                check(kotlin.math.abs(panel.bottom-viewport.bottom) < 4f) { "Sheet not anchored: $panel / $viewport" }
+            }
+            assertCompactSheet()
             save("$prefix-filter-fields")
+            ui.onNodeWithTag("playlist-sheet-drag-handle").performTouchInput {
+                swipe(center, center + Offset(0f, 320f))
+            }
+            ui.onNodeWithTag("playlist-composer-category-list").assertExists()
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
+            ui.onNodeWithText("Datas e lançamentos").performClick()
             ui.onNodeWithText("Ano da edição").performClick()
             ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
+            assertCompactSheet()
             save("$prefix-filter-condition")
             ui.onNodeWithTag("composer-condition-value").performTextInput("2024")
             ui.onNodeWithTag("playlist-commit-Adicionar condição").assertIsEnabled()
@@ -313,6 +348,7 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("playlist-wizard-search").performTextInput("gênero")
             ui.onNodeWithText("Gênero musical").assertExists()
             ui.onNodeWithText("Gênero do arquivo local").assertExists()
+            assertCompactSheet()
             save("$prefix-filter-condition-search")
             ui.onNodeWithText("Gênero musical").performClick()
             ui.onNodeWithText("Jazz").performClick()

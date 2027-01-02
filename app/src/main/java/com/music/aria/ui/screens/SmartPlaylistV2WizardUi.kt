@@ -8,6 +8,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -777,16 +782,43 @@ internal fun SmartPlaylistV2WizardUi(
         style = com.music.aria.ui.components.RouteArrivalStyle.STATIONARY_SOFT_FADE,
     )
 
-    // Do not mix the editor with the app's own scrollable library screen.
-    // The caller hosts this in a full-width Dialog over the library tab bar.
+    // One modal flow, anchored to the bottom of its Dialog. Only the main
+    // playlist composition needs the large presentation. Short rules, fields,
+    // and search results measure to content; long lists use the available
+    // height and remain scrollable. The originating screen stays mounted.
     val darkSheet = MaterialTheme.colorScheme.background.luminance() < .5f
     val sheet = if (darkSheet) Color(0xFF1C1C1E) else Color.White
-    Surface(modifier = Modifier.fillMaxSize().then(if (embeddedInLibrary) Modifier else
-        Modifier.statusBarsPadding().padding(top=32.dp)),
+    val largeComposer = rootComposer && !filterMode
+    val leftAlignedHeader = !rootComposer && header.length > 24
+    val returnFromSheet by rememberUpdatedState(newValue = ::back)
+    var sheetDrag by remember(page) { mutableStateOf(0f) }
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)
+        .imePadding().testTag("playlist-sheet-viewport"), contentAlignment = Alignment.BottomCenter) {
+    Surface(modifier = Modifier.fillMaxWidth().testTag("playlist-adaptive-sheet")
+        .graphicsLayer { translationY = sheetDrag },
         shape = RoundedCornerShape(topStart=16.dp, topEnd=16.dp), color = sheet) {
-        Column(
-            Modifier.fillMaxSize().imePadding(),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
+            if (!largeComposer) {
+                Box(Modifier.fillMaxWidth().height(20.dp)
+                    .testTag("playlist-sheet-drag-handle")
+                    .pointerInput(page) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                val shouldReturn = sheetDrag >= 64.dp.toPx()
+                                sheetDrag = 0f
+                                if (shouldReturn) returnFromSheet()
+                            },
+                            onDragCancel = { sheetDrag = 0f },
+                        ) { change, amount ->
+                            change.consume()
+                            sheetDrag = (sheetDrag + amount).coerceAtLeast(0f)
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 32.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)))
+                }
+            }
             if(rootComposer) {
                 val chooseKind = page==WizardStep.IDENTITY && !normalOnlyCreation && editingId==null && !filterMode && editingNormalId==null
                 Row(Modifier.fillMaxWidth().heightIn(min=32.dp).padding(top=7.dp)
@@ -809,15 +841,20 @@ internal fun SmartPlaylistV2WizardUi(
                         modifier=Modifier.size(22.dp).then(if(rootComposer || page==WizardStep.SONGS) Modifier else Modifier.rotate(90f)))
                 }
                 val chooseKind = page==WizardStep.IDENTITY && !normalOnlyCreation && editingId==null && !filterMode && editingNormalId==null
-                if(!rootComposer) Row(Modifier.align(Alignment.Center).padding(horizontal=50.dp)
+                if(!rootComposer) Row(Modifier
+                    .align(if(leftAlignedHeader) Alignment.CenterStart else Alignment.Center)
+                    .padding(horizontal=48.dp)
+                    .then(if(leftAlignedHeader) Modifier.fillMaxWidth() else Modifier)
                     .then(if(chooseKind) Modifier.clickable { picker="playlist-kind" } else Modifier)
                     .then(if(page==WizardStep.IDENTITY) Modifier.testTag(if(normalMode)"playlist-kind-normal" else "playlist-kind-smart") else Modifier)
                     .heightIn(min=44.dp),
-                    verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.Center) {
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=if(leftAlignedHeader) Arrangement.Start else Arrangement.Center) {
                     Text(if (chooseKind && !normalMode) "Playlist Inteligente" else header,
                         modifier=Modifier.testTag("playlist-wizard-large-heading").weight(1f,fill=false),
                         style=MaterialTheme.typography.titleMedium.copy(fontSize=if(rootComposer)15.sp else 17.sp),
-                        color=MaterialTheme.colorScheme.onSurface, textAlign=TextAlign.Center,
+                        color=MaterialTheme.colorScheme.onSurface,
+                        textAlign=if(leftAlignedHeader) TextAlign.Start else TextAlign.Center,
                         maxLines=2,overflow=TextOverflow.Ellipsis)
                     if(chooseKind) Icon(PlaylistEditorIcons.ChevronDown,"Tipo de playlist",modifier=Modifier.size(15.dp))
                 }
@@ -899,7 +936,7 @@ internal fun SmartPlaylistV2WizardUi(
             }
             LazyColumn(
                 state = pageListState,
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier.weight(1f, fill = largeComposer).fillMaxWidth()
                     .then(wizardStepArrival)
                     .testTag("smart-playlist-wizard-list"),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -1863,8 +1900,9 @@ internal fun SmartPlaylistV2WizardUi(
             }
         }
     }
+    }
 
-    // The full-screen editor captures back itself; an open native alert must
+    // The modal editor captures back itself; an open native alert must
     // dismiss before that back action attempts to leave the draft.
     BackHandler(enabled = confirmDiscard || confirmDeleteNormal || confirmDeleteSmart) {
         confirmDiscard = false
