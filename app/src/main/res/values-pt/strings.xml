@@ -305,6 +305,9 @@
     <string name="done">Concluído</string>
     <string name="download">Baixar</string>
     <string name="download_quality_dialog_subtitle">Para arquivos mantidos neste dispositivo</string>
+    <string name="download_quality_lossless_detail">Bit a bit se a fonte oferecer; senão, melhor Opus</string>
+    <string name="download_quality_high_detail">Melhor áudio disponível; prioridade à qualidade da fonte</string>
+    <string name="download_quality_standard_detail">Opus ~128 kbps; economiza espaço no dispositivo</string>
     <string name="downloaded">Baixado</string>
     <string name="drag_to_reorder">Arraste para reordenar</string>
     <string name="enabled">Ativado</string>

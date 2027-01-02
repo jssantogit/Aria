@@ -166,6 +166,7 @@ internal fun PlaylistLibrarySearchField(
         onFocused = {},
         palette = themeArtworkPalette(),
         placeholder = stringResource(R.string.apple_library_search_in_category, stringResource(R.string.playlists)),
+        horizontalInset = PAGE_GUTTER + 4.dp,
         appleLibraryCategoryStyle = true,
     )
 }
@@ -328,12 +329,11 @@ internal fun UnifiedPlaylistLibraryShelf(
         item(key = "playlist-category-title") {
             Text(
                 stringResource(R.string.playlists),
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                ),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(
-                    start = PAGE_GUTTER + 16.dp,
+                    start = PAGE_GUTTER + 4.dp,
                     end = PAGE_GUTTER,
                     // The global bar owns the floating action lane. Do not
                     // apply Home's 34dp button offset a second time to this title.

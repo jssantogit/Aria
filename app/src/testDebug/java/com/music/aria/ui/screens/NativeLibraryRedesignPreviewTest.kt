@@ -40,6 +40,16 @@ import com.music.aria.ui.components.FrostedTopBar
 import com.music.aria.ui.components.topBarContentPadding
 import dev.chrisbanes.haze.HazeState
 import com.music.aria.data.listening.CanonicalSmartFilterContext
+import com.music.aria.data.listening.CanonicalStaticPlaylistRepository
+import com.music.aria.data.listening.SavedCanonicalStaticPlaylist
+import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
+import com.music.aria.data.catalog.CanonicalBrowseTrack
+import com.music.aria.data.catalog.CanonicalBrowseMediaAsset
+import com.music.aria.data.catalog.ReleaseEntity
+import com.music.aria.data.catalog.provider.opensubsonic.*
+import com.music.aria.data.settings.LocalMusicSort
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
 import com.music.aria.data.model.*
 import com.music.aria.data.settings.LibrarySort
 import com.music.aria.data.settings.LibraryViewType
@@ -176,6 +186,39 @@ class NativeLibraryRedesignPreviewTest {
         val controls=UnifiedLibraryUiControls()
         val prefix=if(dark)"dark" else "light"
         val context=RuntimeEnvironment.getApplication()
+        val tracks=names.mapIndexed { i,n->CanonicalBrowseTrack("fixture-recording-$i",n,"Lumina",180000L,covers[i],
+            listOf(CanonicalBrowseMediaAsset("fixture-asset-$i","local-mediastore"))) }
+        val albums=names.mapIndexed { i,n->ReleaseEntity("fixture-album-$i",n,"Lumina",covers[i]) }
+        val artistNames=listOf("Lumina","Aurora","Horizonte","Sol da manhã","Nuvens","Brisa")
+        val artists=artistNames.mapIndexed { i,n->CanonicalSelectedEntity("fixture-artist-$i",n) }
+        val artMap=albums.mapIndexed { i,e->e.id to tracks[i] }.toMap()+
+            artists.mapIndexed { i,e->e.id to tracks[i] }.toMap()
+        val loader=OpenSubsonicArtworkLoader(
+            OpenSubsonicArtworkAccess(OpenSubsonicArtworkAssetStore { error("Remote artwork not allowed in fixture") },
+                OpenSubsonicAccountRepository(
+                    object:OpenSubsonicAccountPersistence {
+                        override fun read():OpenSubsonicAccountRecord?=error("Unexpected account access")
+                        override fun write(record:OpenSubsonicAccountRecord):Unit=error("Unexpected account access")
+                        override fun clear():Unit=error("Unexpected account access")
+                    },
+                    object:OpenSubsonicCredentialStore {
+                        override fun read(accountId:String):String?=error("Unexpected credential access")
+                        override fun write(accountId:String,credential:String):Unit=error("Unexpected credential access")
+                        override fun clear(accountId:String):Unit=error("Unexpected credential access")
+                    }
+                )),
+            OpenSubsonicArtworkTransport { _,_->error("No network in fixture") },
+            object:OpenSubsonicArtworkCache {
+                override suspend fun read(cacheKey:String):ByteArray?=error("Unexpected remote cache")
+                override suspend fun write(cacheKey:String,bytes:ByteArray):Unit=error("Unexpected remote cache")
+            }
+        )
+        // Real local Room playlist store, with no provider/account or audio.
+        val playlistRepo=CanonicalStaticPlaylistRepository(SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao())
+        runBlocking(Dispatchers.IO) {
+            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-a","Noite de jazz",emptyList()))
+            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-b","Horizontes",emptyList()))
+        }
         try {
             ui.setContent {
                 host=LocalView.current
@@ -190,8 +233,12 @@ class NativeLibraryRedesignPreviewTest {
                                         val links=libraryNavigationLinks(
                                             LibraryCategoryLabels("Playlists","Artistas","Álbuns","Músicas"),
                                             listOf(LibraryLink(ShelfItem("Downloads","",null,null,"local:downloads"),Icons.Rounded.Download)),
-                                            onOpenPlaylists={calls+="playlists"},
-                                            onOpenLocalCategory={calls+="category:"+it.name},
+                                            onOpenPlaylists={calls+="playlists";page.intValue=14},
+                                            onOpenLocalCategory={calls+="category:"+it.name;page.intValue=when(it) {
+                                                LocalFolderTab.SONGS->2
+                                                LocalFolderTab.ALBUMS->1
+                                                LocalFolderTab.ARTISTS->10
+                                            }},
                                         )
                                         LibraryScreen(signedIn=false,
                                             state=UiState.Success(LibraryPage(emptyList(),emptyList(),emptyList())),
@@ -204,30 +251,46 @@ class NativeLibraryRedesignPreviewTest {
                                             },
                                         )
                                     }
-                                    1 -> Column(Modifier.fillMaxSize()) {
+                                    1,2,10,11,12,13 -> {
                                         var q by remember { mutableStateOf("") }
-                                        NativeUnifiedLibraryCategoryHeader("Álbuns",CanonicalSmartFilterContext.ALBUMS,q,{q=it},
-                                            searching=false,palette=themeArtworkPalette(),hasPlayableTracks=false,onPlayAll={})
-                                        LazyVerticalGrid(columns=GridCells.Fixed(2),contentPadding=PaddingValues(horizontal=20.dp),
-                                            horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                            items(names.indices.filter{names[it].contains(q,true)}){i->
-                                                NativeLibraryEntityCard(names[i],"Lumina",covers[i],false,onClick={calls+="album:$i"})
-                                            }
+                                        val category=when(page.intValue) {
+                                            1,12 -> CanonicalSmartFilterContext.ALBUMS
+                                            10,11 -> CanonicalSmartFilterContext.ARTISTS
+                                            else -> CanonicalSmartFilterContext.SONGS
                                         }
+                                        val title=when(category) {
+                                            CanonicalSmartFilterContext.ALBUMS -> "Álbuns"
+                                            CanonicalSmartFilterContext.ARTISTS -> "Artistas"
+                                            CanonicalSmartFilterContext.SONGS -> "Músicas"
+                                        }
+                                        val actualTracks=tracks.filter{it.title.contains(q,true)}
+                                        val entity=if(category==CanonicalSmartFilterContext.ARTISTS)
+                                            CanonicalEntityBrowseState.Artists(artists.filter{it.name.contains(q,true)})
+                                        else CanonicalEntityBrowseState.Albums(albums.filter{it.title.contains(q,true)})
+                                        NativeUnifiedLibraryBody(
+                                            title=title,selectedContext=category,tracks=actualTracks,
+                                            filteredState=CanonicalSongFilterState.Ready(actualTracks),entityState=entity,
+                                            artworkLoader=loader,query=q,onQueryChange={q=it},searching=false,
+                                            viewType=if(page.intValue in listOf(1,11,13))LibraryViewType.GRID else LibraryViewType.LIST,
+                                            sort=LocalMusicSort.TITLE_ASC,sortDates=emptyMap(),entityArtworkById=artMap,entityRatings=emptyMap(),
+                                            onTrackPlay={calls+="track:"+it.recordingId},onTrackEditRating={},onTrackOptions={},
+                                            onAlbumOptions={},onArtistOptions={},selectedItems=emptyList(),canLongPressSelect=true,
+                                            onToggleSelection={},onPlayAll={_,shuffle->calls+=if(shuffle)"shuffle" else "play"},
+                                            onEntitySelect={calls+="entity:"+it.id})
                                     }
-                                    2 -> Column(Modifier.fillMaxSize()) {
+                                    14 -> {
                                         var q by remember { mutableStateOf("") }
-                                        NativeUnifiedLibraryCategoryHeader("Músicas",CanonicalSmartFilterContext.SONGS,q,{q=it},
-                                            searching=false,palette=themeArtworkPalette(),hasPlayableTracks=true,
-                                            onPlayAll={calls+=if(it)"shuffle" else "play"})
-                                        for(i in names.indices) NativeArtistInformationalTrackRow(
-                                            title=names[i],subtitle="Lumina",palette=themeArtworkPalette(),
-                                            leading={com.music.aria.ui.components.NativeDetailTrackArtwork {
-                                                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(palette[i]),Color(0xFF111820)))))
-                                            }},
-                                            onClick={calls+="track:$i"},
-                                            modifier=Modifier.padding(horizontal=20.dp),
-                                        )
+                                        UnifiedPlaylistLibraryShelf(
+                                            normalPlaylists=emptyList(),onNewSmartPlaylist={calls+="create"},
+                                            onOpenSmartPlaylist={},onOpenCanonicalNormalPlaylist={},
+                                            onLegacyPlay={_,_,_->error("Unexpected legacy play")},onLegacyShuffle={_,_->},
+                                            onLegacyQueue={},onLegacyNext={},onLegacySongMenu={},onLegacySongSwipe={},
+                                            onSmartAction={_,_->},onCanonicalNormalAction={_,_->},
+                                            onSmartShuffle={},onCanonicalNormalShuffle={},
+                                            onSmartTrackAction={_,_,_,_->},onCanonicalNormalTrackAction={_,_,_,_->},
+                                            contentPadding=PaddingValues(top=topBarContentPadding(),bottom=112.dp),
+                                            query=q,onQueryChange={q=it},onResetFilters={q=""},
+                                            onSelectedCardChange={calls+="playlist:"+it?.id.orEmpty()})
                                     }
                                     3 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                         Text("Ajustes",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.onBackground,
@@ -299,18 +362,18 @@ class NativeLibraryRedesignPreviewTest {
                                         }
                                     }
                                 }
-                                if(page.intValue in listOf(0,1,2,9)) {
+                                if(page.intValue in listOf(0,1,2,9,10,11,12,13,14)) {
                                     val haze=remember{HazeState()}
                                     FrostedTopBar(title="",scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
-                                        onBack=if(page.intValue==0)null else ({calls+="library-back"}),
+                                        onBack=if(page.intValue==0)null else ({calls+="library-back";page.intValue=0}),
                                         separateActions=true,categoryBackButton=page.intValue!=0,
                                         rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),
                                         backButtonOffset=nativeTopBarBackOffset(),
                                         actions={
                                             AppleLibraryRoundToolbarActions(
                                                 hazeState=haze,showCreate=page.intValue==0,onCreate={calls+="create"},
-                                                showCategoryFilters=page.intValue==1||page.intValue==2,unifiedControls=controls,
-                                                showPlaylistFilters=false,onPlaylistFilters={},
+                                                showCategoryFilters=page.intValue in listOf(1,2,10,11,12,13),unifiedControls=controls,
+                                                showPlaylistFilters=page.intValue==14,onPlaylistFilters={calls+="playlist-filter"},
                                                 showDownloadFilters=page.intValue==9,onDownloadFilters={calls+="offline-filter"},
                                                 onDownloadAnchor={},exploreRoot=false,rootExpanded=false,
                                                 onRootOpen={calls+="options"},onRootAnchor={},
@@ -326,22 +389,49 @@ class NativeLibraryRedesignPreviewTest {
             ui.onAllNodesWithTag("native-library-category-row",useUnmergedTree=true).assertCountEquals(5)
             ui.onNodeWithContentDescription("Criar playlist").assertExists()
             save("$prefix-library-landing")
+            ui.onNodeWithText("Álbuns").performClick()
+            ui.runOnIdle { check(calls.last()=="category:ALBUMS") }
+            ui.onNodeWithTag("native-detail-search-field").assertHeightIsEqualTo(48.dp)
+                .assertLeftPositionInRootIsEqualTo(20.dp)
+            ui.onNodeWithTag("native-detail-search-glyph",useUnmergedTree=true).assertExists()
+            ui.onNodeWithTag("canonical-library-category-play-actions").assertExists()
+            save("$prefix-library-albums")
+            ui.onNodeWithTag("native-unified-library-body").performScrollToNode(hasText("Mar aberto"))
+            ui.onNodeWithText("Mar aberto").performClick()
+            ui.runOnIdle { check(calls.last()=="entity:fixture-album-0");page.intValue=0 }
             ui.onNodeWithText("Músicas").performClick()
             ui.runOnIdle { check(calls.last()=="category:SONGS") }
-            ui.onNodeWithText("Adições Recentes").performClick()
-            ui.runOnIdle { check(calls.last()=="recent-all");page.intValue=1 }
-            ui.onNodeWithTag("native-detail-search-field").assertHeightIsEqualTo(48.dp)
-            ui.onNodeWithTag("native-detail-search-glyph",useUnmergedTree=true).assertExists()
-            save("$prefix-library-albums")
-            ui.onNodeWithText("Mar aberto").performClick()
-            ui.runOnIdle { check(calls.last()=="album:0");page.intValue=2 }
             ui.onNodeWithTag("canonical-library-category-play-actions").assertExists()
             ui.onNodeWithContentDescription("Fonte do catálogo").performClick()
             ui.onNodeWithContentDescription("Filtros da biblioteca").performClick()
             ui.runOnIdle { check(controls.sourceMenuOpen && controls.sortMenuOpen) }
             save("$prefix-library-songs")
             ui.onNodeWithText(context.getString(R.string.play)).performClick()
-            ui.runOnIdle { check(calls.last()=="play");page.intValue=3 }
+            ui.runOnIdle { check(calls.last()=="play");page.intValue=0 }
+            ui.onNodeWithText("Artistas").performClick()
+            ui.runOnIdle {check(calls.last()=="category:ARTISTS")}
+            ui.onNodeWithTag("canonical-library-category-play-actions").assertDoesNotExist()
+            ui.onNodeWithText("Lumina").assertExists()
+            save("$prefix-library-artists-list")
+            ui.onNodeWithText("Lumina").performClick()
+            ui.runOnIdle {check(calls.last()=="entity:fixture-artist-0");page.intValue=11}
+            ui.onNodeWithTag("canonical-library-category-play-actions").assertDoesNotExist()
+            ui.onAllNodesWithTag("native-library-card-title",useUnmergedTree=true).onFirst().assertExists()
+            save("$prefix-library-artists-grid")
+            ui.runOnIdle {page.intValue=12}
+            save("$prefix-library-albums-list")
+            ui.runOnIdle {page.intValue=13}
+            save("$prefix-library-songs-grid")
+            ui.runOnIdle {page.intValue=0}
+            ui.onNodeWithText("Adições Recentes").performClick()
+            ui.runOnIdle {check(calls.last()=="recent-all")}
+            ui.onNodeWithText("Playlists").performClick()
+            ui.runOnIdle {check(calls.last()=="playlists")}
+            ui.waitUntil(10000) {ui.onAllNodesWithText("Noite de jazz").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("native-detail-search-field").assertLeftPositionInRootIsEqualTo(20.dp)
+            save("$prefix-library-playlists")
+            ui.onNodeWithText("Noite de jazz").performClick()
+            ui.runOnIdle {check(calls.last()=="playlist:normal:fixture-playlist-a");page.intValue=3}
             save("$prefix-settings-home")
             ui.onNodeWithTag("settings-category-DOWNLOADS").performScrollTo().performClick()
             ui.runOnIdle { check(calls.last()=="settings:DOWNLOADS");page.intValue=4 }
@@ -377,6 +467,9 @@ class NativeLibraryRedesignPreviewTest {
             ui.onNodeWithText("Artistas").performClick()
             ui.runOnIdle { check(calls.last()=="offline-tab:ARTISTS") }
         } finally {
+            runBlocking(Dispatchers.IO) {
+                playlistRepo.remove("fixture-playlist-a");playlistRepo.remove("fixture-playlist-b")
+            }
             prior?.let(AppUi::install)
         }
     }

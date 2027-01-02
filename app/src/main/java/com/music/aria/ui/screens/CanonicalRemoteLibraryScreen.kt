@@ -170,13 +170,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
-private sealed interface CanonicalSongFilterState {
+internal sealed interface CanonicalSongFilterState {
     data object Loading : CanonicalSongFilterState
     data object Failed : CanonicalSongFilterState
     data class Ready(val tracks: List<CanonicalBrowseTrack>) : CanonicalSongFilterState
 }
 
-private sealed interface CanonicalEntityBrowseState {
+internal sealed interface CanonicalEntityBrowseState {
     data object Loading : CanonicalEntityBrowseState
     data object Failed : CanonicalEntityBrowseState
     data class Albums(val releases: List<ReleaseEntity>) : CanonicalEntityBrowseState
@@ -2055,6 +2055,7 @@ internal fun CanonicalTrackRow(
     albumCredit: String? = null,
     /** Artist-specific supporting line from verified ReleaseTrack membership. */
     artistReleaseSubtitle: String? = null,
+    libraryCategoryRow: Boolean = false,
 ) {
     // Artist pages already identify their artist in the hero. Their song
     // captions must refer to a verified release, not repeat that credit.
@@ -2073,7 +2074,7 @@ internal fun CanonicalTrackRow(
         },
         onLongPress = if (selectionMode) null else onLongPress ?: onOptions,
         onMore = null,
-        horizontalInset = if (compactForArtist) 0.dp else PAGE_GUTTER,
+        horizontalInset = if (compactForArtist) 0.dp else if (libraryCategoryRow) PAGE_GUTTER + 4.dp else PAGE_GUTTER,
         modifier = if (compactForArtist) Modifier
             else Modifier.heightIn(min = if (albumTrackNumber != null) 54.dp else 68.dp),
         textGap = if (albumTrackNumber != null) PAGE_GUTTER
@@ -2320,7 +2321,7 @@ internal fun NativeUnifiedLibraryCategoryHeader(
             Spacer(Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = PAGE_GUTTER)
+                    .padding(horizontal = PAGE_GUTTER + 4.dp)
                     .testTag("canonical-library-category-play-actions"),
                 horizontalArrangement = Arrangement.spacedBy(
                     com.music.aria.ui.components.DetailActionLayoutMetrics.libraryCategoryGap,
@@ -2351,7 +2352,7 @@ internal fun NativeUnifiedLibraryCategoryHeader(
  * IDs; this is intentionally not a conversion into fake local Song/browse IDs.
  */
 @Composable
-private fun NativeUnifiedLibraryBody(
+internal fun NativeUnifiedLibraryBody(
     title: String,
     selectedContext: CanonicalSmartFilterContext,
     tracks: List<CanonicalBrowseTrack>,
@@ -2502,7 +2503,7 @@ private fun NativeUnifiedLibraryBody(
         LazyColumn(
             // Same insets as DetailScreen: the hero itself clears the frosted
             // toolbar. A second 72dp/status inset pushed the artwork too low.
-            modifier = Modifier.fillMaxSize().then(dragModifier),
+            modifier = Modifier.fillMaxSize().then(dragModifier).testTag("native-unified-library-body"),
             state = listState,
             contentPadding = PaddingValues(bottom = 112.dp),
         ) {
@@ -2571,7 +2572,7 @@ private fun NativeUnifiedLibraryBody(
                             onClick = { onTrackPlay(track) },
                             onEditRating = { onTrackEditRating(track) },
                             onOptions = { onTrackOptions(track) },
-                            showInlineOptions = false,
+                            showInlineOptions = false, libraryCategoryRow = true,
                             onLongPress = if (selectedItems.isEmpty()) ({ onTrackOptions(track) }) else null,
                             selectionMode = selectedItems.isNotEmpty(),
                             selected = target in selectedItems,
@@ -2579,7 +2580,7 @@ private fun NativeUnifiedLibraryBody(
                         )
                         if (shouldDrawCanonicalLibraryRowDivider(index, tracks.size)) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = 84.dp),
+                                modifier = Modifier.padding(start = 86.dp,end=20.dp),
                                 thickness = 0.5.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
@@ -2668,11 +2669,11 @@ private fun NativeUnifiedLibraryBody(
                                     }
                                 },
                                 artworkSize = 52.dp,
-                                horizontalPadding = PAGE_GUTTER,
+                                horizontalPadding = PAGE_GUTTER + 4.dp,
                             )
                             if (shouldDrawCanonicalLibraryRowDivider(index, albums.size)) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(start = 84.dp),
+                                    modifier = Modifier.padding(start = 88.dp,end=20.dp),
                                     thickness = 0.5.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )
@@ -2760,11 +2761,11 @@ private fun NativeUnifiedLibraryBody(
                                     }
                                 },
                                 artworkSize = 52.dp,
-                                horizontalPadding = PAGE_GUTTER,
+                                horizontalPadding = PAGE_GUTTER + 4.dp,
                             )
                             if (shouldDrawCanonicalLibraryRowDivider(index, artists.size)) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(start = 84.dp),
+                                    modifier = Modifier.padding(start = 88.dp,end=20.dp),
                                     thickness = 0.5.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )

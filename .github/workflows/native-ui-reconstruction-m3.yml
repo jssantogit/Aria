@@ -76,7 +76,12 @@ jobs:
       - name: Render Library and settings in a fresh native graphics process
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeLibraryRedesignPreviewTest
-          test "$(find app/build/library-redesign-preview -name '*.png' | wc -l)" -eq 20
+          test "$(find app/build/library-redesign-preview -name '*.png' | wc -l)" -eq 30
+          for theme in dark light; do
+            for state in artists-list artists-grid albums-list songs-grid playlists; do
+              test -s "app/build/library-redesign-preview/$theme-library-$state.png"
+            done
+          done
       - name: Render real Settings navigation in a fresh native graphics process
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeSettingsRoutesPreviewTest

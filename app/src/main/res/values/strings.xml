@@ -466,6 +466,9 @@
     <string name="done">Done</string>
     <string name="download">Download</string>
     <string name="download_quality_dialog_subtitle">For files kept on this device</string>
+    <string name="download_quality_lossless_detail">Bit-exact if the source has it; best Opus otherwise</string>
+    <string name="download_quality_high_detail">Best audio on offer; source quality first</string>
+    <string name="download_quality_standard_detail">~128 kbps Opus; fits more on the device</string>
     <string name="downloaded">Downloaded</string>
     <string name="drag_to_reorder">Drag to reorder</string>
     <string name="enabled">Enabled</string>

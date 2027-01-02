@@ -1969,7 +1969,14 @@ private fun DownloadQualitySheet(
     selected = selected,
     key = { it.name },
     label = { it.localizedLabel() },
-    detail = { quality -> stringResource(R.string.quality_per_track, quality.detail, quality.perTrack) },
+    detail = { quality ->
+        val localized = stringResource(when(quality) {
+            DownloadQuality.LOSSLESS -> R.string.download_quality_lossless_detail
+            DownloadQuality.HIGH -> R.string.download_quality_high_detail
+            DownloadQuality.STANDARD -> R.string.download_quality_standard_detail
+        })
+        stringResource(R.string.quality_per_track, localized, quality.perTrack)
+    },
     onSelect = onSelect,
 )
 
