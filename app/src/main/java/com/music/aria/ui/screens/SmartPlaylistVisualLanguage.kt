@@ -401,18 +401,33 @@ internal fun PlaylistWizardSearchEntry(
     onValueChange: (String) -> Unit,
     placeholder: String,
 ) {
-    // Use the real 48dp Library category capsule, not the 46dp detail wrapper.
-    NativeDetailSearchField(
-        query = value,
-        onQueryChange = onValueChange,
-        onClose = { onValueChange("") },
-        autoFocus = false,
-        onFocused = {},
-        palette = themeArtworkPalette(),
-        placeholder = placeholder,
-        horizontalInset = 0.dp,
-        appleLibraryCategoryStyle = true,
-    )
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.09f))
+        .heightIn(min=46.dp).padding(horizontal=14.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        androidx.compose.foundation.text.BasicTextField(
+            value=value, onValueChange=onValueChange, singleLine=true,
+            textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+            cursorBrush=androidx.compose.ui.graphics.SolidColor(appleMusicKeyColor()),
+            modifier=Modifier.weight(1f).padding(vertical=10.dp),
+            decorationBox={ inner ->
+                Box {
+                    if(value.isEmpty()) Text(placeholder,style=MaterialTheme.typography.bodyLarge,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    inner()
+                }
+            })
+        if(value.isNotEmpty()) androidx.compose.material3.IconButton(onClick={onValueChange("")}) {
+            Icon(PlaylistEditorIcons.Close, "Limpar busca", modifier=Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+internal fun PlaylistWizardSegmentedBrowser(type:CanonicalPlaylistBrowseType, select:(CanonicalPlaylistBrowseType)->Unit) {
+    SegmentedControl(options=listOf("Músicas","Álbuns","Artistas"),
+        selectedIndex=CanonicalPlaylistBrowseType.entries.indexOf(type),
+        onSelect={select(CanonicalPlaylistBrowseType.entries[it])})
 }
 
 @Composable

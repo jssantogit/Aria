@@ -180,6 +180,7 @@ internal fun CanonicalSongRatingDialog(
         CanonicalRecordingRatingDialog(
             recordingId = id, onDismiss = onDismiss, anchorBounds = anchorBounds,
             highlightPlayerLauncher = highlightPlayerLauncher,
+            recordingTitle = song.title,
             artworkUrl = artworkUrl,
             hazeState = hazeState,
         )
@@ -206,6 +207,7 @@ internal fun CanonicalRecordingRatingDialog(
     highlightPlayerLauncher: Boolean = false,
     artworkUrl: String? = null,
     hazeState: HazeState? = null,
+    recordingTitle: String? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val store: RecordingRatingStore = remember(context) {
@@ -222,6 +224,7 @@ internal fun CanonicalRecordingRatingDialog(
     val current by observable.collectAsState(initial = null)
     CanonicalRatingEditor(
         identity = recordingId,
+        title = recordingTitle,
         rating = current?.value,
         anchorBounds = anchorBounds,
         highlightPlayerLauncher = highlightPlayerLauncher,
@@ -367,7 +370,7 @@ internal fun CanonicalRecordingFeedbackPanel(
     val modalWidth = modalWidthDp.dp
     // Keep the familiar large stars wherever five slots safely fit. Only
     // narrow multi-window layouts reduce their size.
-    val modalGlyphSize = ratingEditorModalGlyphSizeDp(LocalConfiguration.current.screenWidthDp).coerceAtMost(38).dp
+    val modalGlyphSize = ratingEditorModalGlyphSizeDp(LocalConfiguration.current.screenWidthDp).dp
     val ratingEditorContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth()
@@ -484,7 +487,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                                             starStyle, selected, filled, sheetForeground,
                                         ),
                                         colorBrush = slotBrush,
-                                        outlineTint = sheetForeground,
+                                        outlineTint = sheetForeground.copy(alpha=.68f),
                                         modifier = Modifier.size(glyphSize),
                                     )
                                 }

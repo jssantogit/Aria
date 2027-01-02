@@ -242,7 +242,7 @@ class NativeCustomRedesignPreviewTest {
                                                 onOpen={calls+="open";held=null},openAlbum=true,onShare={calls+="share";held=null}
                                             ),scrollableMenu=true)
                                         }
-                                        if(page.intValue==4) CanonicalRecordingFeedbackPanel(rating=3.5,
+                        if(page.intValue==4) CanonicalRecordingFeedbackPanel(rating=3.5,title=rows.first().title,
                                             onSave={calls+="score:$it"},onDismiss={calls+="dismiss"},hazeState=haze)
                                     }
                                 }
@@ -283,7 +283,7 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Adicionar grupo"))
             ui.onNodeWithText("Adicionar grupo").performClick()
             ui.onNodeWithTag("playlist-composer-category-list").assertExists()
-            ui.onNodeWithText("Título da música").assertExists()
+            ui.onNodeWithText("Adicionar condição").assertExists()
             save("$prefix-filter-categories")
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
             ui.onNodeWithText("Datas e lançamentos").performClick()

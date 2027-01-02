@@ -225,8 +225,8 @@ fun <T : Any> HeldContextMenu(
     val hairline = if (plate.luminance() < 0.5f)
         Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f)
     // Preserve the existing dimming strength; only exclude the source item.
-    val scrimColor = if (dark) Color.Black.copy(alpha = 0.30f)
-        else Color.Black.copy(alpha = 0.18f)
+    val scrimColor = if (dark) Color.Black.copy(alpha = 0.24f)
+        else Color.Black.copy(alpha = 0.14f)
     val menuShape = RoundedCornerShape(16.dp)
     // The source card does not move or get a highlight surface. A spotlight
     // in the backdrop leaves its actual artwork and typography undimmed.
@@ -355,7 +355,7 @@ fun <T : Any> HeldContextMenu(
                     .then(
                         if (heldActionsUseHaze(reduceDynamicBlur)) Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(plate.copy(alpha = 0.76f)),
+                            style = HazeMaterials.regular(plate.copy(alpha = 0.84f)),
                         ) else Modifier,
                     )
                     .border(0.5.dp, hairline, menuShape)

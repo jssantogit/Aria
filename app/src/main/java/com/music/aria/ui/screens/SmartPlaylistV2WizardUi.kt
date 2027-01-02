@@ -1,5 +1,9 @@
 package com.music.aria.ui.screens
-
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.rotate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -373,17 +377,10 @@ private fun WizardReviewHeader(
 
 @Composable
 private fun WizardJoinPicker(value:SmartPlaylistRuleJoin,onChange:(SmartPlaylistRuleJoin)->Unit) {
-    var choosing by remember { mutableStateOf(false) }
-    Box {
-        ComposerMusicRow(title="Corresponder a",value=if(value==SmartPlaylistRuleJoin.ALL)"Todas as condições" else "Qualquer condição",
-            onClick={choosing=true})
-        com.music.aria.ui.components.NativeToolbarOverflowMenu(expanded=choosing,onDismissRequest={choosing=false}) {
-            com.music.aria.ui.components.NativeCompactMenuItem(label="Todas as condições",selected=value==SmartPlaylistRuleJoin.ALL,
-                onClick={choosing=false;onChange(SmartPlaylistRuleJoin.ALL)})
-            com.music.aria.ui.components.NativeCompactMenuItem(label="Qualquer condição",selected=value==SmartPlaylistRuleJoin.ANY,
-                onClick={choosing=false;onChange(SmartPlaylistRuleJoin.ANY)})
-        }
-    }
+    PlaylistWizardSegmented("Todas", "Qualquer uma", value == SmartPlaylistRuleJoin.ALL,
+        { onChange(SmartPlaylistRuleJoin.ALL) }, { onChange(SmartPlaylistRuleJoin.ANY) })
+    Text(if (value == SmartPlaylistRuleJoin.ALL) "Atender a todas as condições." else "Atender a pelo menos uma condição.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun iconForConditionCategory(id: String) = when (id) {
@@ -581,7 +578,7 @@ internal fun SmartPlaylistV2WizardUi(
         })
     }
     var selectedPath by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var expandedGroups by remember { mutableStateOf(setOf<Int>()) }
+    var organizing by remember(page, selectedPath) { mutableStateOf(false) }
     var pendingRuleDeletion by remember { mutableStateOf<List<Int>?>(null) }
     var pendingRuleDeletionIsGroup by remember { mutableStateOf(false) }
     var targetGroupPath by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -677,7 +674,7 @@ internal fun SmartPlaylistV2WizardUi(
         WizardStep.GROUP -> "Editar grupo de regras"
         WizardStep.CATEGORIES -> "Adicionar condição"
         WizardStep.FIELDS -> selectedCategory.title
-        WizardStep.EDITOR -> "Condição"
+        WizardStep.EDITOR -> smartConditionLabel(draft.field)
         WizardStep.REVIEW -> "Prévia"
     }
     // Each logical catalog route owns its scroll position. Going to an editor
@@ -742,40 +739,45 @@ internal fun SmartPlaylistV2WizardUi(
 
     // Do not mix the editor with the app's own scrollable library screen.
     // The caller hosts this in a full-width Dialog over the library tab bar.
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val darkSheet = MaterialTheme.colorScheme.background.luminance() < .5f
+    val sheet = if (darkSheet) Color(0xFF1C1C1E) else Color.White
+    Surface(modifier = Modifier.fillMaxSize().then(if (embeddedInLibrary) Modifier else
+        Modifier.statusBarsPadding().padding(top=12.dp)),
+        shape = RoundedCornerShape(topStart=16.dp, topEnd=16.dp), color = sheet) {
         Column(
-            Modifier.fillMaxSize()
-                .then(if (embeddedInLibrary) Modifier else
-                    Modifier.statusBarsPadding()
-                        .padding(top = standaloneTopControlPadding(56.dp)))
-                .imePadding(),
+            Modifier.fillMaxSize().imePadding(),
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .padding(horizontal = PAGE_GUTTER),
             ) {
-                ArtworkPageBackButton(
-                    onClick = ::back,
-                    hazeState = null,
-                    modifier = Modifier.align(Alignment.CenterStart),
-                )
-                Text(header,modifier=Modifier.align(Alignment.Center)
-                    .padding(horizontal=if(rootComposer)68.dp else 60.dp)
-                    .testTag("playlist-wizard-large-heading"),
-                    style=MaterialTheme.typography.titleMedium,
-                    color=MaterialTheme.colorScheme.onBackground,
-                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,
-                    maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(rootComposer) TextButton(
+                IconButton(onClick = ::back, modifier=Modifier.align(Alignment.CenterStart)) {
+                    Icon(if(rootComposer || page==WizardStep.SONGS) PlaylistEditorIcons.Close else PlaylistEditorIcons.ChevronDown,
+                        contentDescription=if(rootComposer)"Cancelar" else "Voltar",
+                        modifier=Modifier.size(22.dp).then(if(rootComposer || page==WizardStep.SONGS) Modifier else Modifier.rotate(90f)))
+                }
+                val chooseKind = page==WizardStep.IDENTITY && !normalOnlyCreation && editingId==null && !filterMode && editingNormalId==null
+                Row(Modifier.align(Alignment.Center).padding(horizontal=50.dp)
+                    .then(if(chooseKind) Modifier.clickable { picker="playlist-kind" } else Modifier)
+                    .then(if(page==WizardStep.IDENTITY) Modifier.testTag(if(normalMode)"playlist-kind-normal" else "playlist-kind-smart") else Modifier)
+                    .heightIn(min=44.dp),
+                    verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.Center) {
+                    Text(if (chooseKind && !normalMode) "Playlist Inteligente" else header,
+                        modifier=Modifier.testTag("playlist-wizard-large-heading").weight(1f,fill=false),
+                        style=MaterialTheme.typography.titleMedium.copy(fontSize=if(rootComposer)15.sp else 17.sp),
+                        color=MaterialTheme.colorScheme.onSurface, textAlign=TextAlign.Center,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                    if(chooseKind) Icon(PlaylistEditorIcons.ChevronDown,"Tipo de playlist",modifier=Modifier.size(15.dp))
+                }
+                if(rootComposer) IconButton(
                     onClick=if(filterMode)onSaveFilter else if(normalMode)onSaveNormal else onSave,
                     enabled=canCommit,
                     modifier=Modifier.align(Alignment.CenterEnd).testTag("playlist-composer-save"),
                 ) {
-                    Text(if(isEditing)"Salvar" else "Criar",
-                        color=if(canCommit)com.music.aria.ui.theme.appleMusicKeyColor()
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.55f),
-                        style=MaterialTheme.typography.titleMedium)
+                    Icon(PlaylistEditorIcons.Check, if(isEditing)"Salvar" else "Criar",
+                        tint=com.music.aria.ui.theme.appleMusicKeyColor().copy(alpha=if(canCommit)1f else .32f),
+                        modifier=Modifier.size(24.dp))
                 }
                 if(!rootComposer) Box(Modifier.align(Alignment.CenterEnd)) {
                 when (page) {
@@ -861,22 +863,18 @@ internal fun SmartPlaylistV2WizardUi(
                                 }
                             } else {
                                 val automaticCoverRows=if(normalMode)normalSelectedRows else preview.orEmpty()
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp),
-                                    verticalAlignment=Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier.size(128.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(role=Role.Button,onClick=onChooseCover)
-                                            .semantics { contentDescription="Escolher capa" }
-                                            .testTag("playlist-cover-edit-action"),
-                                    ) {
+                                Column(Modifier.fillMaxWidth(), horizontalAlignment=Alignment.CenterHorizontally) {
+                                    Box(Modifier.padding(top=18.dp,bottom=22.dp).size(180.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.09f))
+                                        .clickable(role=Role.Button,onClick=onChooseCover)
+                                        .semantics { contentDescription="Escolher capa" }
+                                        .testTag("playlist-cover-edit-action"),contentAlignment=Alignment.Center) {
                                         if (automaticCoverRows.isNotEmpty()) {
                                             CanonicalPlaylistCoverArt(
                                                 rows = automaticCoverRows,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
-                                        } else {
-                                            PlaylistWizardArtworkPlaceholder(128.dp)
                                         }
                                         if (coverUri != null) {
                                             AsyncImage(
@@ -886,169 +884,47 @@ internal fun SmartPlaylistV2WizardUi(
                                                 contentScale = ContentScale.Crop,
                                             )
                                         }
-                                        Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                                            .size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha=.62f)),
-                                            contentAlignment=Alignment.Center) {
-                                            Icon(PlaylistEditorIcons.Edit,contentDescription=null,tint=Color.White,modifier=Modifier.size(16.dp))
+                                        Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
+                                            .background(Color.Black.copy(alpha=.72f)),contentAlignment=Alignment.Center) {
+                                            Icon(PlaylistEditorIcons.Artwork,contentDescription=null,tint=Color.White,modifier=Modifier.size(27.dp))
                                         }
-
                                     }
-                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                        PlaylistComposerIdentityField(name,onNameChange,"Nome da playlist",true,compact=true)
-                                        PlaylistComposerIdentityField(description,{if(it.length<=5000)onDescriptionChange(it)},
-                                            "Descrição (opcional)",false,compact=true)
+                                    PlaylistComposerIdentityField(name,onNameChange,"Título da Playlist",true,compact=true)
+                                    ComposerMusicDivider()
+                                    PlaylistComposerIdentityField(description,{if(it.length<=5000)onDescriptionChange(it)},
+                                        "Adicionar descrição",false,compact=true)
+                                    ComposerMusicDivider()
                                         if(coverUri!=null)PlaylistWizardInlineAction("Remover capa",onClearCover,subdued=true)
                                     }
-                                }
                             }
                             if(name.length>80)Text("Até 80 caracteres",color=MaterialTheme.colorScheme.error,
                                 style=MaterialTheme.typography.bodySmall)
                         }
-                        item {
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                if(page==WizardStep.IDENTITY) {
-                                    val locked=normalOnlyCreation || editingId!=null || filterMode || editingNormalId!=null
-                                    Row(Modifier.weight(1f).heightIn(min=40.dp)
-                                        .then(if(locked)Modifier else Modifier.clickable{picker="playlist-kind"})
-                                        .testTag(if(normalMode)"playlist-kind-normal" else "playlist-kind-smart")
-                                        .semantics{this.selected=true},
-                                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        Text(if(normalMode)"Normal" else "Inteligente",style=MaterialTheme.typography.bodyMedium,
-                                            color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if(!locked)Icon(PlaylistEditorIcons.ChevronDown,null,
-                                            tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(16.dp))
-                                    }
-                                } else Spacer(Modifier.weight(1f))
-                if (playlistWizardAllowsSmartCreation(normalOnlyCreation)) {
-                    Box(modifier = Modifier.testTag("playlist-creator-overflow")) {
-                        IconButton(onClick={creatorMoreOpen=true},modifier=Modifier.size(40.dp)) {
-                            Icon(PlaylistEditorIcons.More,contentDescription="Mais opções",
-                                tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(22.dp))
-                        }
-                        // Same compact plate as root ⋯ Settings: width, row
-                        // height, corner radius, trailing icons and motion.
-                        // Long explanatory labels made this popup much wider
-                        // than the app's other top-bar menus.
-                        com.music.aria.ui.components.NativeToolbarOverflowMenu(
-                            expanded = creatorMoreOpen,
-                            onDismissRequest = { creatorMoreOpen = false },
-                        ) {
-                            com.music.aria.ui.components.NativeCompactMenuItem(
-                                label = "Seus filtros",
-                                icon = PlaylistEditorIcons.Filters,
-                                onClick = {
-                                    creatorMoreOpen = false
-                                    onManage()
-                                },
-                            )
-                            if (!normalMode && !filterMode) {
-                                com.music.aria.ui.components.NativeCompactMenuItem(
-                                    label = if (hasExportedFilter)
-                                        "Atualizar filtro"
-                                    else "Salvar filtro",
-                                    icon = PlaylistEditorIcons.Add,
-                                    enabled = canReview && !loading,
-                                    onClick = {
-                                        creatorMoreOpen = false
-                                        onSaveFilter()
-                                    },
-                                )
-                            }
-                            if (page == WizardStep.EDIT && !filterMode &&
-                                (editingNormalId != null || editingId != null)) {
-                                com.music.aria.ui.components.NativeCompactMenuDivider()
-                                com.music.aria.ui.components.NativeCompactMenuItem(
-                                    label = "Excluir playlist",
-                                    icon = PlaylistEditorIcons.Delete,
-                                    destructive = true,
-                                    enabled = !loading,
-                                    onClick = {
-                                        creatorMoreOpen = false
-                                        if (normalMode) confirmDeleteNormal = true
-                                        else confirmDeleteSmart = true
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                            }
-                        }
                         item(key="composer-contents") {
                             if(normalMode) {
-                                ComposerSectionHeader("Músicas",detail="${normalSelectedIds.size}",onClick={page=WizardStep.REVIEW})
-                                ComposerMusicRow(title=if(isEditing)"Editar músicas" else "Adicionar músicas",
-                                    icon=PlaylistEditorIcons.Add,iconTint=com.music.aria.ui.theme.appleMusicKeyColor(),accentAction=true,
-                                    modifier=Modifier.testTag("playlist-composer-contents"),onClick={page=WizardStep.SONGS},trailing={})
-                                ComposerMusicDivider(startInset=30.dp)
+                                ComposerMusicRow(title="Adicionar músicas",icon=PlaylistEditorIcons.Add,
+                                    modifier=Modifier.testTag("playlist-composer-contents"),
+                                    onClick={page=WizardStep.SONGS},trailing={})
                             } else {
-                                val root=rule as? SmartPlaylistRule.Group
-                                ComposerSectionHeader("Condições",detail=if(hasConfiguredRules) {
-                                    if(root?.join==SmartPlaylistRuleJoin.ANY)"Qualquer" else "Todas"
-                                } else "Editar",onClick={page=WizardStep.RULES},modifier=Modifier.testTag("playlist-composer-contents"))
-                                if(hasConfiguredRules) (root?.children ?: listOf(rule)).take(4).forEachIndexed { index,child ->
-                                    ComposerClauseRow(child,names,onClick={editAt(if(root==null)emptyList() else listOf(index),WizardStep.RULES)})
-                                    ComposerMusicDivider()
-                                }
-                                ComposerMusicRow(title="Adicionar condição",icon=PlaylistEditorIcons.Add,
-                                    iconTint=com.music.aria.ui.theme.appleMusicKeyColor(),accentAction=true,trailing={},
-                                    onClick={targetGroupPath=emptyList();addingGroup=false;globalSearch="";categorySearch="";
-                                        routeScrollStates.remove(WizardStep.CATEGORIES.name);page=WizardStep.CATEGORIES})
-                            }
-                        }
-                        if(!filterMode && !normalMode && hasConfiguredRules) item {
-                            ComposerSectionHeader("Seleção")
-                            ComposerMusicRow(title="Ordenar por",value=sortUiLabel(sort),onClick={picker="sort"})
-                            ComposerMusicDivider()
-                            ComposerMusicRow(title="Limite",value="$limit músicas",onClick={page=WizardStep.RULES})
-                        }
-                        if(!normalMode) item {
-                            val selected = if (normalMode) normalSourceProviderKey
-                                else if (hasConfiguredRules) smartRuleGlobalSource(rule)
-                                else null
-                            PlaylistWizardExpandableSourceSelector(
-                                choice = playlistWizardSelectedSourceChoice(
-                                    normalMode = normalMode,
-                                    availableSourceKeys = availableSourceKeys,
-                                    selectedValue = selected,
-                                ),
-                                options = playlistWizardSourceChoices(
-                                    normalMode = normalMode,
-                                    availableSourceKeys = availableSourceKeys,
-                                ),
-                                selectedValue = selected,
-                                expanded = sourceExpanded,
-                                onToggle = { sourceExpanded = !sourceExpanded },
-                                onChoose = { source ->
-                                    if (normalMode) onNormalSourceChange(source)
-                                    else onSmartSourceChange(source)
-                                    sourceExpanded = false
-                                },
-                                reduceMotion = com.music.aria.ui.LocalReduceAnimations.current,
-                            )
-                            if (normalMode && selected != null && selected !in availableSourceKeys) {
-                                Text(
-                                    "A fonte salva está desconectada; as músicas continuam na playlist.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (!normalMode && selected == "opensubsonic" &&
-                                availableSourceKeys.none { it.startsWith("opensubsonic:") }) {
-                                Text(
-                                    "Nenhum servidor Navidrome está conectado.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                                val clauses=(rule as? SmartPlaylistRule.Group)?.children ?: listOf(rule)
+                                ComposerMusicRow(title=if(hasConfiguredRules)"Editar Regras" else "Adicionar condição",
+                                    subtitle=if(hasConfiguredRules) clauses.take(3).joinToString("  ·  ") { composerRuleLabel(it,names) }
+                                        else "Escolha quais músicas incluir",
+                                    icon=if(hasConfiguredRules)PlaylistEditorIcons.Filters else PlaylistEditorIcons.Add,
+                                    minHeight=62.dp, modifier=Modifier.testTag("playlist-composer-contents"),
+                                    onClick={
+                                        if(hasConfiguredRules) page=WizardStep.RULES
+                                        else { targetGroupPath=emptyList();addingGroup=false;globalSearch="";categorySearch="";page=WizardStep.CATEGORIES }
+                                    })
+                                ComposerMusicDivider()
                             }
                         }
                         if(!filterMode && (normalMode || hasConfiguredRules)) {
                             val samples=if(normalMode)normalSelectedRows else preview.orEmpty()
-                            if(!normalMode || samples.size>3) item(key="composer-preview-heading") {
+                            if(!normalMode || samples.isNotEmpty()) item(key="composer-preview-heading") {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                     if(!normalMode) Text("Prévia",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-                                    else Spacer(Modifier.weight(1f))
+                                    else Text("Músicas",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
                                     PlaylistWizardInlineAction(label="Ver tudo",onClick={page=WizardStep.REVIEW})
                                 }
                                 if(!normalMode && preview==null) Text(if(canReview)"Buscando músicas…" else
@@ -1059,9 +935,11 @@ internal fun SmartPlaylistV2WizardUi(
                                     color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             item(key="composer-preview-rows") {
-                                samples.take(3).forEachIndexed { index,row ->
-                                    PlaylistReviewRatedRow(row)
-                                    if(index<minOf(samples.size,3)-1)ComposerMusicDivider(startInset=64.dp)
+                                Column {
+                                    samples.take(4).forEachIndexed { index,row ->
+                                        PlaylistReviewRatedRow(row)
+                                        if(index<minOf(samples.size,4)-1)ComposerMusicDivider(startInset=64.dp)
+                                    }
                                 }
                             }
                         }
@@ -1107,6 +985,55 @@ internal fun SmartPlaylistV2WizardUi(
                             }
                         }
 
+                        if (playlistWizardAllowsSmartCreation(normalOnlyCreation)) item {
+                            Box(Modifier.fillMaxWidth()) {
+                                TextButton(onClick={creatorMoreOpen=true},modifier=Modifier.testTag("playlist-creator-overflow")) {
+                                    Text("Opções da playlist".let { if(filterMode)"Opções do filtro" else it },
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                        com.music.aria.ui.components.NativeToolbarOverflowMenu(
+                            expanded = creatorMoreOpen,
+                            onDismissRequest = { creatorMoreOpen = false },
+                        ) {
+                            com.music.aria.ui.components.NativeCompactMenuItem(
+                                label = "Seus filtros",
+                                icon = PlaylistEditorIcons.Filters,
+                                onClick = {
+                                    creatorMoreOpen = false
+                                    onManage()
+                                },
+                            )
+                            if (!normalMode && !filterMode) {
+                                com.music.aria.ui.components.NativeCompactMenuItem(
+                                    label = if (hasExportedFilter)
+                                        "Atualizar filtro"
+                                    else "Salvar filtro",
+                                    icon = PlaylistEditorIcons.Add,
+                                    enabled = canReview && !loading,
+                                    onClick = {
+                                        creatorMoreOpen = false
+                                        onSaveFilter()
+                                    },
+                                )
+                            }
+                            if (page == WizardStep.EDIT && !filterMode &&
+                                (editingNormalId != null || editingId != null)) {
+                                com.music.aria.ui.components.NativeCompactMenuDivider()
+                                com.music.aria.ui.components.NativeCompactMenuItem(
+                                    label = "Excluir playlist",
+                                    icon = PlaylistEditorIcons.Delete,
+                                    destructive = true,
+                                    enabled = !loading,
+                                    onClick = {
+                                        creatorMoreOpen = false
+                                        if (normalMode) confirmDeleteNormal = true
+                                        else confirmDeleteSmart = true
+                                    },
+                                )
+                            }
+                        }
+                            }
+                        }
                     }
                     WizardStep.SONGS -> {
                         item {
@@ -1115,7 +1042,7 @@ internal fun SmartPlaylistV2WizardUi(
                                     value = normalSearch,
                                     onValueChange = onNormalSearchChange,
                                     placeholder = when (normalBrowseType) {
-                                        CanonicalPlaylistBrowseType.TRACKS -> "Buscar músicas ou artistas"
+                                            CanonicalPlaylistBrowseType.TRACKS -> "Buscar músicas ou artistas"
                                         CanonicalPlaylistBrowseType.ALBUMS -> "Buscar álbuns"
                                         CanonicalPlaylistBrowseType.ARTISTS -> "Buscar artistas"
                                     },
@@ -1124,13 +1051,7 @@ internal fun SmartPlaylistV2WizardUi(
                         }
                         item {
                             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                                ComposerPickerTabs(
-                                    options = listOf("Músicas", "Álbuns", "Artistas"),
-                                    selectedIndex = CanonicalPlaylistBrowseType.entries.indexOf(normalBrowseType),
-                                    onSelect = { index ->
-                                        onNormalBrowseTypeChange(CanonicalPlaylistBrowseType.entries[index])
-                                    },
-                                )
+                            PlaylistWizardSegmentedBrowser(normalBrowseType,onNormalBrowseTypeChange)
                             }
                         }
                         item {
@@ -1206,17 +1127,10 @@ internal fun SmartPlaylistV2WizardUi(
                         val root = if (hasConfiguredRules)
                             rule as? SmartPlaylistRule.Group else null
                         item {
-                            if (root != null && root.children.size > 1) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "Condições",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                    )
-                                    WizardJoinPicker(root.join) {
-                                        onRuleChange(root.copy(join = it))
-                                    }
-                                }
+                            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                RuleEditHeading(hasConfiguredRules,organizing) { organizing=!organizing }
+                                if(root!=null && root.children.size>1)
+                                    WizardJoinPicker(root.join) { onRuleChange(root.copy(join=it)) }
                             }
                         }
                         val children = if (!hasConfiguredRules) emptyList()
@@ -1241,59 +1155,26 @@ internal fun SmartPlaylistV2WizardUi(
                             val path = if (root == null) emptyList() else listOf(index)
                             val core = if (child is SmartPlaylistRule.Not) child.child else child
                             val named = (core as? SmartPlaylistRule.Group)?.name.orEmpty()
-                            val expanded = index in expandedGroups
-                                ComposerMusicRow(
-                                    title = named.ifBlank { if(core is SmartPlaylistRule.Group) "Grupo ${index + 1}" else composerRuleLabel(child,names).substringBefore(" · ") },
-                                    value=if(core is SmartPlaylistRule.Group) "${smartRuleLeafCount(child)} condições" else composerRuleLabel(child,names).substringAfter(" · ","").replace(" · "," ").ifBlank{null},
-                                    onClick = { editAt(path, WizardStep.RULES) },
-                                    reserveIconSpace = false,
-                                    trailing = {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if(core is SmartPlaylistRule.Group) ComposerRuleIcon(
-                                                label = if (expanded) "Recolher" else "Expandir",
-                                                icon = if (expanded) PlaylistEditorIcons.ChevronUp
-                                                    else PlaylistEditorIcons.ChevronDown,
-                                                onClick = {
-                                                    expandedGroups = if (expanded) expandedGroups - index
-                                                        else expandedGroups + index
-                                                },
-                                            )
-                                            ComposerRuleIcon(
-                                                label = if (core is SmartPlaylistRule.Group)
-                                                    "Excluir grupo" else "Excluir condição",
-                                                icon = PlaylistEditorIcons.Delete,
-                                                onClick = {
-                                                    pendingRuleDeletion = path
-                                                    pendingRuleDeletionIsGroup =
-                                                        core is SmartPlaylistRule.Group
-                                                },
-                                            )
-                                        }
-                                    },
-                                )
-                                if (expanded) {
-                                    val conditions = (core as? SmartPlaylistRule.Group)?.children
-                                        ?: listOf(child)
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(
-                                            start = ROW_INSET, end = ROW_INSET, bottom = 12.dp,
-                                        ),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        conditions.forEachIndexed { i, condition ->
-                                            Text(
-                                                composerRuleLabel(condition, names),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
+                                    val group=core as? SmartPlaylistRule.Group
+                                    val summary=composerRuleLabel(child,names)
+                                    ComposerMusicRow(
+                                        title=if(group==null) summary.substringBefore(" · ") else
+                                            named.ifBlank { if(group.join==SmartPlaylistRuleJoin.ALL)"Todas" else "Qualquer uma" },
+                                        subtitle=if(group!=null) (if(child is SmartPlaylistRule.Not)"Exceto · " else "") +
+                                            group.children.joinToString(" · ") { composerRuleLabel(it,names) }
+                                            else summary.substringAfter(" · ","").replace(" · "," "),
+                                        icon=if(group!=null)PlaylistEditorIcons.Filters else PlaylistEditorIcons.Music,
+                                        modifier=if(group!=null) Modifier.clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.06f)).padding(horizontal=10.dp)
+                                            else Modifier,
+                                        onClick={editAt(path,WizardStep.RULES)},
+                                        trailing=if(!organizing)null else ({ ComposerRuleIcon(
+                                            if(group==null)"Excluir condição" else "Excluir grupo",
+                                            PlaylistEditorIcons.Delete) {
+                                            pendingRuleDeletion=path
+                                            pendingRuleDeletionIsGroup=group!=null
+                                        } })
+                                    )
                             }
                             if(children.isNotEmpty())ComposerMusicDivider()
                             ComposerMusicRow(title=if(hasConfiguredRules)"Adicionar condição" else "Adicionar primeira condição",
@@ -1354,6 +1235,46 @@ internal fun SmartPlaylistV2WizardUi(
                                 }
                             }
                         }
+                        if(!normalMode) item {
+                            val selected = if (normalMode) normalSourceProviderKey
+                                else if (hasConfiguredRules) smartRuleGlobalSource(rule)
+                                else null
+                            PlaylistWizardExpandableSourceSelector(
+                                choice = playlistWizardSelectedSourceChoice(
+                                    normalMode = normalMode,
+                                    availableSourceKeys = availableSourceKeys,
+                                    selectedValue = selected,
+                                ),
+                                options = playlistWizardSourceChoices(
+                                    normalMode = normalMode,
+                                    availableSourceKeys = availableSourceKeys,
+                                ),
+                                selectedValue = selected,
+                                expanded = sourceExpanded,
+                                onToggle = { sourceExpanded = !sourceExpanded },
+                                onChoose = { source ->
+                                    if (normalMode) onNormalSourceChange(source)
+                                    else onSmartSourceChange(source)
+                                    sourceExpanded = false
+                                },
+                                reduceMotion = com.music.aria.ui.LocalReduceAnimations.current,
+                            )
+                            if (normalMode && selected != null && selected !in availableSourceKeys) {
+                                Text(
+                                    "A fonte salva está desconectada; as músicas continuam na playlist.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (!normalMode && selected == "opensubsonic" &&
+                                availableSourceKeys.none { it.startsWith("opensubsonic:") }) {
+                                Text(
+                                    "Nenhum servidor Navidrome está conectado.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
                     }
                     WizardStep.GROUP -> {
                         val selected = runCatching { smartRuleAtPath(rule, selectedPath) }.getOrNull()
@@ -1381,13 +1302,9 @@ internal fun SmartPlaylistV2WizardUi(
                         }
                         if (group != null) {
                             item {
-                                if (group.children.size > 1) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            "Combinar condições",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                        )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    RuleEditHeading(group.children.isNotEmpty(),organizing) { organizing=!organizing }
+                                    if(group.children.size>1) {
                                         WizardJoinPicker(group.join) {
                                             val nextJoin = it
                                             onRuleChange(smartRuleUpdateGroup(
@@ -1413,10 +1330,11 @@ internal fun SmartPlaylistV2WizardUi(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
+                                                if (organizing) {
                                                 Box {
                                                     PlaylistWizardCompactAction(
                                                         label = "Opções",
-                                                        icon = PlaylistEditorIcons.More,
+                                                        icon = PlaylistEditorIcons.Edit,
                                                         onClick = { actionsOpen = true },
                                                     )
                                                     com.music.aria.ui.components.NativeToolbarOverflowMenu(
@@ -1471,6 +1389,8 @@ internal fun SmartPlaylistV2WizardUi(
                                                             child.child is SmartPlaylistRule.Group
                                                     },
                                                 )
+                                                } else Icon(PlaylistEditorIcons.ChevronDown, null,
+                                                    modifier=Modifier.size(14.dp).rotate(-90f))
                                             }
                                         },
                                     )
@@ -1604,12 +1524,8 @@ internal fun SmartPlaylistV2WizardUi(
                                 }
                                 Column(Modifier.fillMaxWidth().then(if(category==smartConditionCategories.first())
                                     Modifier.testTag("playlist-composer-category-list") else Modifier)) {
-                                    ComposerSectionHeader(category.title,detail=if(category.fields.size>3)"Ver tudo" else null,
-                                        onClick=openCategory)
-                                    category.fields.take(3).forEachIndexed { i,field ->
-                                        ComposerMusicRow(title=smartConditionLabel(field),onClick={selectedCategory=category;openField(field)})
-                                        if(i<minOf(category.fields.size,3)-1)ComposerMusicDivider()
-                                    }
+                                    ComposerMusicRow(title=category.title,
+                                        icon=iconForConditionCategory(category.id),onClick=openCategory)
                                 }
                             }
                         }
@@ -1665,8 +1581,8 @@ internal fun SmartPlaylistV2WizardUi(
                     }
                     WizardStep.EDITOR -> {
                         item {
-                            Text(smartConditionLabel(draft.field),style=MaterialTheme.typography.titleLarge,
-                                color=MaterialTheme.colorScheme.onBackground,modifier=Modifier.padding(top=12.dp,bottom=4.dp))
+                            PlaylistWizardSegmented("Incluir","Excluir",!negated,
+                                { negated=false },{ negated=true })
                         }
                         item {
                             ComposerMusicGroup {
@@ -1728,7 +1644,30 @@ internal fun SmartPlaylistV2WizardUi(
                                                 else -> "Texto a comparar"
                                             },
                                         )
-                                    } else {
+                                        } else if (draft.field == SmartPlaylistRuleField.EXPLICIT_RATING) {
+                                            val score = draft.value ?: 0.0
+                                            val stops = ratingEditorGradientStops(score, com.music.aria.ui.components.CompactRatingStyle.COLOR)
+                                            val gradient = if(stops.size>1) androidx.compose.ui.graphics.Brush.linearGradient(*stops.toTypedArray()) else null
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                                repeat(5) { i ->
+                                                    Box(Modifier.weight(1f), contentAlignment=Alignment.Center) {
+                                                        com.music.aria.ui.components.AppleRatingStarGlyph(
+                                                            fill=com.music.aria.ui.components.appleRatingStarFill(score,i),
+                                                            standalone=true, tint=com.music.aria.ui.theme.appleMusicKeyColor(),
+                                                            colorBrush=if(score>i)gradient else null,
+                                                            outlineTint=MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier=Modifier.size(42.dp))
+                                                        Row(Modifier.fillMaxWidth()) {
+                                                            listOf((i+.5).coerceAtLeast(1.0), i+1.0).forEach { value ->
+                                                                Spacer(Modifier.weight(1f).heightIn(min=56.dp)
+                                                                    .clickable { draft=draft.copy(value=value,textValue=null) }
+                                                                    .semantics { contentDescription="$value estrelas"; selected=score==value })
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
                                         var numericText by remember(draft.field, editingPath) {
                                             val shown = if (draft.field == SmartPlaylistRuleField.DURATION_MS)
                                                 draft.value?.div(1000.0) else draft.value
@@ -1765,21 +1704,6 @@ internal fun SmartPlaylistV2WizardUi(
                                     }
                                 }
                                 }
-                            }
-                        }
-                        item {
-                            ComposerMusicGroup {
-                                ComposerMusicDivider()
-                                ComposerMusicRow(
-                                    title = "Inverter condição",
-                                    onClick = { negated = !negated },
-                                    reserveIconSpace = false,
-                                    trailing = {
-                                        androidx.compose.material3.Switch(
-                                            checked=negated,onCheckedChange={negated=it},
-                                            colors=com.music.aria.ui.components.appleSettingsSwitchColors())
-                                    },
-                                )
                             }
                         }
                         item {
@@ -1962,7 +1886,7 @@ internal fun SmartPlaylistV2WizardUi(
                 pendingRuleDeletion = null
                 if (updated == null) onClearRules() else onRuleChange(updated)
                 selectedPath = emptyList()
-                expandedGroups = emptySet()
+                        organizing=false
                 page = WizardStep.RULES
             },
             onDismiss = { pendingRuleDeletion = null },
@@ -2190,15 +2114,17 @@ private fun NormalPlaylistTrackPickerRow(
 @Composable
 private fun PlaylistComposerIdentityField(value:String,onValueChange:(String)->Unit,label:String,prominent:Boolean,compact:Boolean=false) {
     val tone=MaterialTheme.colorScheme.onSurface
-    val style=if(prominent)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium
-    Box(Modifier.fillMaxWidth().heightIn(min=if(compact)40.dp else if(prominent)56.dp else 52.dp).padding(horizontal=if(compact)0.dp else 16.dp,vertical=if(compact)4.dp else 12.dp),
+    val align=if(compact && prominent)TextAlign.Center else TextAlign.Start
+    val style=if(prominent)MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.Medium,textAlign=align)
+        else MaterialTheme.typography.bodyMedium.copy(fontSize=15.sp)
+    Box(Modifier.fillMaxWidth().heightIn(min=if(prominent)60.dp else 56.dp).padding(vertical=8.dp),
         contentAlignment=Alignment.CenterStart) {
         BasicTextField(value=value,onValueChange=onValueChange,singleLine=prominent,
-            textStyle=style.copy(color=if(prominent)tone else MaterialTheme.colorScheme.onSurfaceVariant),cursorBrush=SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
+            textStyle=style.copy(color=tone),cursorBrush=SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
             modifier=Modifier.fillMaxWidth().semantics { contentDescription=label },
             decorationBox={inner->
                 Box {
-                    if(value.isEmpty())Text(label,style=style,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(value.isEmpty())Text(label,modifier=Modifier.fillMaxWidth(),style=style,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     inner()
                 }
             })
@@ -2208,8 +2134,8 @@ private fun PlaylistComposerIdentityField(value:String,onValueChange:(String)->U
 @Composable
 private fun ComposerToolbarAction(label:String, onClick:()->Unit, enabled:Boolean=true) {
     TextButton(onClick=onClick,enabled=enabled,modifier=Modifier.testTag("playlist-commit-$label").semantics{contentDescription=label}) {
-        Text("OK",style=MaterialTheme.typography.titleMedium,color=if(enabled)com.music.aria.ui.theme.appleMusicKeyColor()
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.55f))
+        Icon(PlaylistEditorIcons.Check,contentDescription=null,modifier=Modifier.size(24.dp),
+            tint=com.music.aria.ui.theme.appleMusicKeyColor().copy(alpha=if(enabled)1f else .32f))
     }
 }
 
@@ -2248,4 +2174,14 @@ private fun ComposerClauseRow(rule:SmartPlaylistRule,names:Map<String,String>,on
     val parts=summary.split(" · ",limit=2)
     val detail=parts.getOrNull(1)?.replace(" · "," ")
     ComposerMusicRow(title=parts.first(),value=detail,onClick=onClick,trailing=trailing)
+}
+
+@Composable
+private fun RuleEditHeading(hasItems:Boolean, editing:Boolean, toggle:()->Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+        Text("Condições",modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.Bold))
+        if(hasItems) TextButton(onClick=toggle) {
+            Text(if(editing)"Concluir" else "Editar",color=com.music.aria.ui.theme.appleMusicKeyColor())
+        }
+    }
 }

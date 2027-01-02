@@ -1,5 +1,5 @@
 package com.music.aria.ui.screens
-
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -49,7 +49,10 @@ internal fun NativeLibrarySelectionAction(
     ) {
         if(minimal && selected) Box(Modifier.size(22.dp).clip(CircleShape).background(appleMusicKeyColor()),contentAlignment=Alignment.Center) {
             Icon(PlaylistEditorIcons.Check,contentDescription=label,tint=com.music.aria.ui.theme.ariaOnAccentColor(),modifier=Modifier.size(14.dp))
-        } else Icon(
+    } else if(minimal) Box(Modifier.size(19.dp).then(Modifier.border(1.6.dp,neutral,CircleShape)),
+        contentAlignment=Alignment.Center) {
+        Icon(PlaylistEditorIcons.Add,contentDescription=label,tint=neutral,modifier=Modifier.size(13.dp))
+    } else Icon(
             imageVector = if (selected) PlaylistEditorIcons.Selected
                 else PlaylistEditorIcons.Unselected,
             contentDescription = label,
