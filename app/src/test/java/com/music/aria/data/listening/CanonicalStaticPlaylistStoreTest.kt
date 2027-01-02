@@ -50,6 +50,7 @@ class CanonicalStaticPlaylistStoreTest {
 
     @Test fun generatedCoverIsReadableAfterSaveAndRetryKeepsOnePlaylist() = runTest {
         val context = RuntimeEnvironment.getApplication()
+        attachPlaylistCoverTestProvider(context)
         val db = Room.inMemoryDatabaseBuilder(context, SmartPlaylistDefinitionDatabase::class.java)
             .allowMainThreadQueries().build()
         try {

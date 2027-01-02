@@ -7,6 +7,10 @@ on:
       - 'sharedUi/src/**/ui/**'
       - 'app/src/main/res/values*/strings.xml'
       - 'app/src/test/java/com/music/aria/LocaleStringsTest.kt'
+      - 'app/src/test/java/com/music/aria/data/listening/PlaylistCoverTestProvider.kt'
+      - 'app/src/test/java/com/music/aria/data/listening/CanonicalStaticPlaylistStoreTest.kt'
+      - 'app/src/test/java/com/music/aria/data/listening/SmartPlaylistV2DefinitionStoreTest.kt'
+      - 'app/src/main/res/xml/file_paths.xml'
       - '.github/workflows/native-ui-reconstruction-m3.yml'
   workflow_dispatch:
 permissions:

@@ -21,6 +21,7 @@ import org.robolectric.annotation.ConscryptMode
 class SmartPlaylistV2DefinitionStoreTest {
     @Test fun nestedQueryRoundTripsWithoutChangingLegacyDefinitions() = runTest {
         val context = RuntimeEnvironment.getApplication()
+        attachPlaylistCoverTestProvider(context)
         val db = Room.inMemoryDatabaseBuilder(context, SmartPlaylistDefinitionDatabase::class.java)
             .allowMainThreadQueries().build()
         try {
