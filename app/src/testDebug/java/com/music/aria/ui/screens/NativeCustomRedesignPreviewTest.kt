@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -116,9 +115,41 @@ class NativeCustomRedesignPreviewTest {
         ui.waitForIdle()
         val target=File("build/custom-redesign-preview/$name.png")
         checkNotNull(target.parentFile).mkdirs()
-        val bitmap=if(fromDialog)ui.onNodeWithTag("native-rating-modal").captureToImage().asAndroidBitmap() else ui.runOnIdle {
+        // WindowCapture waits for a hardware redraw that Robolectric's separate
+        // dialog window does not emit. Draw the actual laid-out Android views,
+        // exactly as the other native M3 fixture captures do. No synthetic card.
+        val bitmap=ui.runOnIdle {
             check(host.isLaidOut && host.width>0 && host.height>0)
-            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+            Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888).also { image ->
+                val canvas=Canvas(image)
+                host.draw(canvas)
+                if(fromDialog) {
+                    val dialog=checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()) {
+                        "Rating dialog must own a real Android window"
+                    }
+                    val window=checkNotNull(dialog.window)
+                    val decor=window.decorView
+                    check(decor.isLaidOut && decor.width>0 && decor.height>0) {
+                        "Rating dialog is not laid out"
+                    }
+                    val rootPosition=IntArray(2).also(host::getLocationOnScreen)
+                    val dialogPosition=IntArray(2).also(decor::getLocationOnScreen)
+                    if((window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {
+                        canvas.drawColor(android.graphics.Color.argb((window.attributes.dimAmount.coerceIn(0f,1f)*255).toInt(),0,0,0))
+                    }
+                    val samples=buildList {
+                        for(y in image.height/3 until image.height*2/3 step 12)
+                            for(x in image.width/8 until image.width*7/8 step 12) add(Triple(x,y,image.getPixel(x,y)))
+                    }
+                    canvas.save()
+                    canvas.translate((dialogPosition[0]-rootPosition[0]).toFloat(),(dialogPosition[1]-rootPosition[1]).toFloat())
+                    decor.draw(canvas)
+                    canvas.restore()
+                    check(samples.count { (x,y,pixel)->image.getPixel(x,y)!=pixel }>32) {
+                        "Rating modal did not paint into its actual window"
+                    }
+                }
+            }
         }
         val colors=mutableSetOf<Int>()
         for(y in 0 until bitmap.height step 8) for(x in 0 until bitmap.width step 8) colors.add(bitmap.getPixel(x,y))
