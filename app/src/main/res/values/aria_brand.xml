@@ -2,4 +2,5 @@
 <resources>
     <!-- Stable product name, independent of app locale. -->
     <string name="aria_launcher_name" translatable="false">Aria</string>
+    <string name="aria_icon_porcelain">Porcelain</string>
 </resources>

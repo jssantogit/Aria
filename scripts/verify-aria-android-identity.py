@@ -45,36 +45,36 @@ for workflow in ("desktop-removal-gate.yml", "tv-wear-removal-gate.yml"):
     require(not (ROOT / ".github/workflows" / workflow).exists(), f"Retired CI gate returned: {workflow}")
 
 approved = marks(RES / "drawable/aria_icon_foreground.xml")
-require(len(approved) == 1, "Notation mark must be one connected compound path")
-BRAND = ROOT / "docs/branding/notation-2.1"
+require(len(approved) == 1, "Grafite mark must be one connected compound path")
+BRAND = ROOT / "docs/branding/grafite-1.0"
 SVG = "{http://www.w3.org/2000/svg}"
-canonical = xml(BRAND / "aria-icon.svg").find(SVG + "path")
+canonical = xml(BRAND / "aria-mark.svg").find(SVG + "path")
 require(canonical is not None and canonical.get("d") in approved and
         canonical.get("fill") == "#FFFFFF" and canonical.get("fill-rule") == "evenodd",
         "Canonical SVG and launcher mark differ")
-def check_mark(path, launcher=False):
+def check_mark(path, launcher=False, expected_fill="#FFFFFF"):
     root = xml(path)
     paths = [node for node in root.iter("path") if node.get(A + "pathData") in approved]
     require(len(paths) == 1, f"Missing or duplicated mark: {path}")
     node = paths[0]
-    require(node.get(A + "fillColor") == "#FFFFFF" and node.get(A + "fillType") == "evenOdd"
-            and len(node) == 0, f"Mark must be a solid white silhouette: {path}")
+    require(node.get(A + "fillColor") == expected_fill and node.get(A + "fillType") == "evenOdd"
+            and len(node) == 0, f"Mark must have the approved solid contrast: {path}")
     require(not any(p.get(A + "pathData", "").startswith(("M 307 356", "M 207 364"))
                     for p in root.iter("path")), f"Legacy mark: {path}")
     if launcher:
         group = next((g for g in root.iter("group") if node in list(g)), None)
-        expected = {"scaleX": 0.08046236, "scaleY": 0.08046236,
-                    "translateX": 24.14846104, "translateY": 28.895740875}
+        expected = {"scaleX": 0.61452290, "scaleY": 0.61452290,
+                    "translateX": 23.27385499, "translateY": 22.37133209}
         require(group is not None and all(abs(float(group.get(A + k, "nan")) - v) < 1e-8
                     for k, v in expected.items()), f"Optical transform mismatch: {path}")
-for path in BRAND.glob("aria-lockup-*.svg"):
+for path in BRAND.glob("aria-wordmark-*.svg"):
     mark = xml(path).find(SVG + "path")
     require(mark is not None and mark.get("d") in approved, f"Lockup mark mismatch: {path}")
 for name in ("Logo.svg", "LogoTransparent.svg"):
-    mark = xml(ROOT / "app/src/main/assets" / name).find(SVG + "path")
-    require(mark is not None and mark.get("d") in approved and mark.get("fill") == "#FFFFFF",
+    mark = next((node for node in xml(ROOT / "app/src/main/assets" / name).iter(SVG + "path") if node.get("d") in approved), None)
+    require(mark is not None and mark.get("fill") == ("#FFFFFF" if name == "LogoTransparent.svg" else "url(#symbol)"),
             f"Packaged SVG mark mismatch: {name}")
-check_mark(RES / "drawable/ic_launcher_foreground.xml", launcher=True)
+check_mark(RES / "drawable/ic_launcher_foreground.xml", launcher=True, expected_fill="#F4F4F4")
 manifest = xml(ROOT / "app/src/main/AndroidManifest.xml")
 aliases = manifest.findall("./application/activity-alias")
 require(len(aliases) == 13, "Launcher alias inventory changed; review all icon choices")
@@ -88,7 +88,18 @@ for icon in icons:
         require(resource is not None, f"Missing {layer}: {icon}")
         kind, name = resource.attrib[A + "drawable"].removeprefix("@").split("/")
         folder = "mipmap-anydpi" if kind == "mipmap" else kind
-        check_mark(RES / folder / (name + ".xml"), launcher=True)
+        expected_fill = "#FFFFFF" if layer == "monochrome" else ("#F4F4F4" if icon.startswith("ic_launcher") or icon.endswith("_dark") else "#111111")
+        check_mark(RES / folder / (name + ".xml"), launcher=True, expected_fill=expected_fill)
+
+for name in ("aria_icon_background.xml", "ic_launcher_background.xml"):
+    gradient = xml(RES / "drawable" / name).find(".//gradient")
+    require(gradient is not None and gradient.get(A + "type") == "radial" and
+            [item.get(A + "color") for item in gradient.findall("item")] == ["#292929", "#101010"],
+            "Primary satin graphite background drift")
+for name in ("ic_glass_background.xml", "ic_liquid_glass_foreground.xml"):
+    gradient = xml(RES / "mipmap-anydpi" / name).find(".//gradient")
+    require(gradient is not None and [item.get(A + "color") for item in gradient.findall("item")] == ["#FFFFFF", "#EDEDED"],
+            "Porcelain background drift")
 
 for path in (RES / "drawable/ic_logo.xml", RES / "drawable/ic_notification_logo.xml",
              ROOT / "sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml"):
@@ -99,7 +110,7 @@ for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
                 f"Legacy raster launcher mark returned: {path.relative_to(ROOT)}")
 require("WearCommandService" not in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8"),
         "Retired Wear command listener returned")
-print("Android-only scope, independent installed IDs, 13 adaptive Notation aliases and UI marks verified.")
+print("Android-only scope, independent installed IDs, 13 adaptive Grafite aliases and UI marks verified.")
 
 
 # Playback must not regain a transport for an unsupported platform.
