@@ -6037,7 +6037,7 @@ private fun AriaApp(
                         SettingsScreen(
                             windowWidth = windowWidth,
                             selectedSection = settingsSection,
-                            compactDetailChrome = settingsSubScreen == null && settingsSection != null,
+                            compactDetailChrome = settingsSubScreen == null,
                             onSelectSection = {
                                 if(it==null) finishMusicSetting()
                                 else if(it==SettingsSection.SOURCES){
@@ -6934,7 +6934,7 @@ private fun AriaApp(
                 // Provedores owns its REA floating controls and large title:
                 // do not paint an empty second toolbar over its header.
                 val settingsDetailChrome = pageRouteKey == "settings" && showSettings &&
-                    settingsSubScreen == null && settingsSection != null
+                    settingsSubScreen == null
                 val shelfChrome = expandedShelfOwnsToolbar(
                     catalogExpanded = catalogExpandedChrome,
                     catalogRole = catalogExpandedShelf?.role,
@@ -6945,6 +6945,7 @@ private fun AriaApp(
                 )
                 if (!showSources) FrostedTopBar(
                     title = when {
+                        settingsDetailChrome -> settingsSection?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings)
                         catalogExpandedChrome -> com.music.aria.ui.screens.localizeShelfTitle(catalogExpandedShelf?.title.orEmpty())
                         shelfChrome -> detailActiveShelf?.title.orEmpty()
                         showSpotify && detail == null -> stringResource(R.string.spotify)
@@ -7634,7 +7635,9 @@ private fun AriaApp(
                             }
                         }
                     }
-                    AppleMusicBottomBar(
+                    if (pageRouteKey == "settings") {
+                        Spacer(Modifier.navigationBarsPadding())
+                    } else AppleMusicBottomBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
                         hazeState = hazeState,

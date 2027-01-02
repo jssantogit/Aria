@@ -16,6 +16,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
@@ -1038,12 +1040,19 @@ internal fun SmartPlaylistV2WizardUi(
                             if(name.length>80)Text("Até 80 caracteres",color=MaterialTheme.colorScheme.error,
                                 style=MaterialTheme.typography.bodySmall)
                         }
-                        item(key="composer-contents") {
-                            if(normalMode) {
+                        if (normalMode) {
+                            itemsIndexed(normalSelectedRows, key = { _, row -> "selected:${row.id}" }) { index, row ->
+                                ComposerSelectedTrack(row, index, normalSelectedRows.size,
+                                    onToggleNormalTrack, onMoveNormalTrack)
+                                ComposerMusicDivider(startInset = 104.dp)
+                            }
+                            item(key = "composer-contents") {
                                 ComposerMusicRow(title="Adicionar músicas",icon=PlaylistEditorIcons.Add,iconTile=true,
                                     modifier=Modifier.testTag("playlist-composer-contents"),
                                     onClick={page=WizardStep.SONGS},trailing={})
-                            } else {
+                            }
+                        } else {
+                            item(key = "composer-contents") {
                                 ComposerMusicRow(title=if(hasConfiguredRules)"Editar Regras" else "Adicionar condição",
                                     subtitle=if(hasConfiguredRules) composerReadableSummary(rule,names)
                                         else "Escolha quais músicas incluir",
@@ -1056,17 +1065,17 @@ internal fun SmartPlaylistV2WizardUi(
                                 ComposerMusicDivider()
                             }
                         }
-                        if(normalMode || hasConfiguredRules) {
-                            val samples=if(normalMode)normalSelectedRows else preview.orEmpty()
-                            if(!normalMode || samples.isNotEmpty()) item(key="composer-preview-heading") {
+                        if(!normalMode && hasConfiguredRules) {
+                            val samples=preview.orEmpty()
+                            item(key="composer-preview-heading") {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                     Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
-                                        Text(if(filterMode)"Resultados" else if(normalMode)"Músicas" else "Prévia",
+                                        Text(if(filterMode)"Resultados" else "Prévia",
                                             style=MaterialTheme.typography.titleLarge)
                                         if(!normalMode && preview!=null)Text(" · ${samples.size}${if(filterMode && samples.size==10000)"+" else ""}",color=MaterialTheme.colorScheme.onSurfaceVariant,
                                             style=MaterialTheme.typography.bodyMedium)
                                     }
-                                    if(samples.size>4 || normalMode)PlaylistWizardInlineAction(label="Ver tudo",onClick={page=WizardStep.REVIEW})
+                                    if(samples.size>4)PlaylistWizardInlineAction(label="Ver tudo",onClick={page=WizardStep.REVIEW})
                                 }
                                 if(!normalMode && preview==null) Text(if(canReview)"Buscando músicas…" else
                                     "Configure as condições para ver a prévia.",
@@ -2031,6 +2040,57 @@ internal fun SmartPlaylistV2WizardUi(
                         SmartPlaylistRule.Reference(saved.id)))
                 }
             }, onClose = { picker = null })
+    }
+}
+
+@Composable
+private fun ComposerSelectedTrack(
+    row: V2DisplayRow, index: Int, count: Int,
+    toggle: (String) -> Unit, move: (String, Boolean) -> Unit,
+) {
+    val moveCurrent by rememberUpdatedState(move)
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        NativeLibrarySelectionAction(
+            selected = true, label = "Remover ${row.title}",
+            onToggle = { toggle(row.id) }, tag = "composer-remove-${row.id}",
+        )
+        Box(Modifier.weight(1f)) { PlaylistReviewRatedRow(row) }
+        if (count > 1) {
+            Box(Modifier.size(48.dp).testTag("composer-move-${row.id}")
+                .semantics {
+                    contentDescription = "Reordenar ${row.title}"
+                    customActions = buildList {
+                        if (index > 0) add(CustomAccessibilityAction("Mover para cima") {
+                            moveCurrent(row.id, true); true
+                        })
+                        if (index < count - 1) add(CustomAccessibilityAction("Mover para baixo") {
+                            moveCurrent(row.id, false); true
+                        })
+                    }
+                }
+                .pointerInput(row.id) {
+                    var delta = 0f
+                    detectVerticalDragGestures(onDragStart = { delta = 0f }) { change, amount ->
+                        change.consume()
+                        delta += amount
+                        val step = 60.dp.toPx()
+                        while (kotlin.math.abs(delta) > step / 2) {
+                            val up = delta < 0
+                            moveCurrent(row.id, up)
+                            delta += if (up) step else -step
+                        }
+                    }
+                }, contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.size(20.dp, 12.dp)) {
+                    for (y in listOf(0.1f, 0.5f, 0.9f)) {
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(0f, size.height * y),
+                            androidx.compose.ui.geometry.Offset(size.width, size.height * y),
+                            strokeWidth = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+            }
+        }
     }
 }
 

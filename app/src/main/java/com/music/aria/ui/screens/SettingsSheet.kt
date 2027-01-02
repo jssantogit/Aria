@@ -415,7 +415,7 @@ internal fun SettingsScreen(
             .padding(contentPadding),
     ) {
         if (selectedSection == null) {
-            Text(
+            if (!compactDetailChrome) Text(
                 text = stringResource(R.string.settings),
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
@@ -1903,9 +1903,8 @@ private fun <T> NativeSettingsChoiceContent(
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = NativeVisualMetrics.pageInset)
             .selectableGroup()) {
-            values.forEachIndexed { index, value ->
+            values.forEach { value ->
                 val chosen = value == selected
-                if (index > 0) RowDivider(startInset = 0.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .selectable(selected = chosen, role = Role.RadioButton, onClick = {
@@ -2153,7 +2152,8 @@ internal fun SettingsGroupSurface(
     Column(
         modifier = modifier.fillMaxWidth()
             .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+                Color(0xFF1C1C1E) else MaterialTheme.colorScheme.surfaceVariant)
             .testTag("native-settings-group-surface"),
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

@@ -90,9 +90,9 @@ jobs:
       - name: Render real Settings navigation in a fresh native graphics process
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeSettingsRoutesPreviewTest
-          test "$(find app/build/settings-routes-preview -name '*.png' | wc -l)" -eq 26
+          test "$(find app/build/settings-routes-preview -name '*.png' | wc -l)" -eq 28
           for theme in dark light; do
-            for section in playback miscellaneous appearance lyrics language downloads storage your_data performance advanced about quality-picker automix-picker; do
+            for section in root playback miscellaneous appearance lyrics language downloads storage your_data performance advanced about quality-picker automix-picker; do
               test -s "app/build/settings-routes-preview/$theme-settings-$section.png"
             done
           done
@@ -189,6 +189,8 @@ jobs:
       - name: Android route, layout, toolbar and interaction regressions
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests com.music.aria.data.listening.CanonicalStaticPlaylistStoreTest \
+            --tests com.music.aria.data.listening.SmartPlaylistV2DefinitionStoreTest.nestedQueryRoundTripsWithoutChangingLegacyDefinitions \
             --tests com.music.aria.AriaHomeFocusTest \
             --tests com.music.aria.ui.screens.NativeArtistSharedSectionsTest \
             --tests com.music.aria.ui.screens.NativeArtistPublicTopSectionTest \

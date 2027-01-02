@@ -66,20 +66,23 @@ class NativeSettingsRoutesPreviewTest {
                         Box(Modifier.fillMaxSize()) {
                             val current=section.value
                             SettingsScreen(windowWidth=LocalConfiguration.current.screenWidthDp.dp,selectedSection=current,
-                                compactDetailChrome=current!=null,onSelectSection={section.value=it},
+                                compactDetailChrome=true,onSelectSection={section.value=it},
                                 onAccountScrobbling={},onEqualizer={},onOpenReplay={},onOpenDiagnostics={},
                                 onLyricsSources={},onTranslationLanguage={},onSources={},onSoulseek={},
                                 onListenTogether={},onSpotifyCanvasAuth={},onAppLanguage={},onEditSignatureApi={},
                                 contentPadding=PaddingValues(top=topBarContentPadding(),bottom=24.dp))
-                            FrostedTopBar(title=current?.let{context.getString(it.titleRes)}.orEmpty(),
+                            FrostedTopBar(title=current?.let{context.getString(it.titleRes)} ?: context.getString(R.string.settings),
                                 scrolled=current!=null,transparentBackdrop=true,artworkPageChrome=true,
                                 onBack=if(current==null)null else ({section.value=null}),
-                                showActions=false,alwaysShowCenteredTitle=current!=null)
+                                showActions=false,alwaysShowCenteredTitle=true)
                         }
                     }
                 }
             }
         }
+        ui.onNodeWithTag("native-settings-centered-title").assertTextEquals(context.getString(R.string.settings))
+        ui.onNodeWithTag("native-settings-root-title").assertDoesNotExist()
+        save("$prefix-settings-root")
         val destinations=SettingsNavigation.groups.flatMap{it.sections}.filter{it!=SettingsSection.SOURCES}
         check(destinations.size==11)
         for(destination in destinations) {
@@ -110,7 +113,7 @@ class NativeSettingsRoutesPreviewTest {
                 }
             }
             ui.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
-            ui.onNodeWithTag("native-settings-root-title").assertExists()
+            ui.onNodeWithTag("native-settings-centered-title").assertTextEquals(context.getString(R.string.settings))
         }
     }
 

@@ -58,10 +58,7 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
         compose.onNodeWithTag("playlist-composer-contents").performClick()
     }
-    private fun openFullPreview() {
-        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ver tudo"))
-        compose.onNodeWithText("Ver tudo").performClick()
-    }
+
 
     @Test fun emptyPlaylistSuggestionsShowFiveDistinctAvailableTracksAndRotateWithoutFabrication() {
         val rows = (1..12).map { index ->
@@ -590,7 +587,9 @@ class SmartPlaylistV2WizardComposeTest {
         compose.runOnIdle { assertEquals(album, expanded.value) }
     }
 
-    @Test fun normalReviewShowsTrackAfterFiftyWithoutArtificialTruncation() {
+    @Test fun normalComposerListsAllTracksBeforeAddAndExposesReorderingAndRemoval() {
+        var moved: Pair<String, Boolean>? = null
+        var removed: String? = null
         val rows = (1..81).map { index ->
             V2DisplayRow("rec-${index}", "Track ${index}", "Artist ${index}")
         }
@@ -607,6 +606,8 @@ class SmartPlaylistV2WizardComposeTest {
                 normalMode = true,
                 normalSelectedIds = rows.map { it.id },
                 normalSelectedRows = rows,
+                onMoveNormalTrack = { id, up -> moved = id to up },
+                onToggleNormalTrack = { removed = it },
                 sort = SmartPlaylistV2Sort.RATING_DESC,
                 limit = "100", seed = "0",
                 preview = null, loading = false, error = null,
@@ -620,10 +621,18 @@ class SmartPlaylistV2WizardComposeTest {
         }
         openContents()
         compose.onNodeWithTag("playlist-commit-Concluir seleção").performClick()
-        openFullPreview()
+        compose.onNodeWithText("Ver tudo").assertDoesNotExist()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Track 81"))
         compose.onNodeWithText("Track 81").assertExists()
         compose.onNodeWithText("Artist 81").assertExists()
+        val actions = compose.onNodeWithTag("composer-move-rec-81")
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle { assertTrue(actions.single().action()) }
+        compose.onNodeWithTag("composer-remove-rec-81").performClick()
+        compose.runOnIdle {
+            assertEquals("rec-81" to true, moved)
+            assertEquals("rec-81", removed)
+        }
     }
 
     @Test fun deletingSavedPlaylistRequiresExplicitConfirmation() {
