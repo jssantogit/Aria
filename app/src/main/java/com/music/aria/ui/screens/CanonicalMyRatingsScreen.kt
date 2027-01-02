@@ -5,12 +5,6 @@ import com.music.aria.ui.components.RatingDisplay
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.draw.rotate
-import com.music.aria.ui.components.PAGE_GUTTER
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -119,17 +113,10 @@ internal fun CanonicalMyRatingsEntry(onOpen: () -> Unit) {
  * window origin, underneath the persistent floating top bar.
  */
 @Composable
-internal fun ListeningLibraryPage(content: @Composable () -> Unit) =
-    ListeningLibraryPage(surfaceColor=MaterialTheme.colorScheme.surface,content=content)
-
-@Composable
-internal fun ListeningLibraryPage(
-    surfaceColor: Color,
-    content: @Composable () -> Unit,
-) {
+internal fun ListeningLibraryPage(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = surfaceColor,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Box(
             Modifier.fillMaxSize()
@@ -282,17 +269,15 @@ internal fun CanonicalMyRatingsContent(
         row.recordingId !in localIds &&
             row.evidence.any { it.numericValue != null || it.starred }
     }
-    ListeningLibraryPage(surfaceColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().padding(horizontal = PAGE_GUTTER)) {
+    ListeningLibraryPage {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     stringResource(Res.string.my_ratings_title),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 MyRatingsInlineAction(
@@ -301,7 +286,7 @@ internal fun CanonicalMyRatingsContent(
                     subdued = true,
                 )
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+            LazyColumn(Modifier.fillMaxSize()) {
                 when (state) {
                     MyRatingsUiState.Loading -> item(key = "loading") {
                         NativeLoadingSpinner()
@@ -318,13 +303,37 @@ internal fun CanonicalMyRatingsContent(
                     }
                     is MyRatingsUiState.Content -> {
                         items(state.items, key = { it.recordingId }) { rating ->
-                            NativeMyRatingRow(
-                                recordingId = rating.recordingId,
-                                title = rating.title, artist = rating.artistDisplay,
-                                localValue = rating.value,
-                                remote = remoteByRecording[rating.recordingId],
-                                onEdit = onEdit,
-                            )
+                            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            rating.title ?: stringResource(Res.string.rediscovery_unavailable),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                        rating.artistDisplay?.let {
+                                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    MyRatingTrailingStars(
+                                        localValue = rating.value,
+                                        remote = remoteByRecording[rating.recordingId],
+                                    )
+                                }
+                                remoteByRecording[rating.recordingId]?.let { remote ->
+                                    RemoteRatingDetails(remote, localValue = rating.value)
+                                }
+                                if (rating.title != null) {
+                                    MyRatingsInlineAction(
+                                        label = stringResource(Res.string.recording_feedback_edit),
+                                        icon = PlaylistEditorIcons.Ratings,
+                                        onClick = { onEdit(rating.recordingId) },
+                                    )
+                                }
+                            }
                         }
                         if (state.hasMore) {
                             item(key = "overflow") {
@@ -338,13 +347,34 @@ internal fun CanonicalMyRatingsContent(
                 }
                 if (remoteOnlyRows.isNotEmpty()) {
                     items(remoteOnlyRows, key = { "remote-" + it.recordingId }) { row ->
-                        // A remote score is evidence only. Tapping edits a separate local
-                        // rating for the verified RecordingId, never the server's score.
-                        NativeMyRatingRow(
-                            recordingId = row.recordingId, title = row.title,
-                            artist = row.artistDisplay, localValue = null,
-                            remote = row, onEdit = onEdit,
-                        )
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        row.title ?: stringResource(Res.string.rediscovery_unavailable),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                    row.artistDisplay?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
+                                MyRatingTrailingStars(localValue = null, remote = row)
+                            }
+                            RemoteRatingDetails(row, localValue = null)
+                            // Remote evidence is read-only; this edits a separate LOCAL
+                            // score for the same verified canonical RecordingId.
+                            if (row.title != null) {
+                                MyRatingsInlineAction(
+                                    label = stringResource(Res.string.recording_feedback_edit),
+                                    icon = PlaylistEditorIcons.Ratings,
+                                    onClick = { onEdit(row.recordingId) },
+                                )
+                            }
+                        }
                     }
                 }
                 when (remoteState) {
@@ -378,45 +408,6 @@ internal fun CanonicalMyRatingsContent(
     }
 }
 
-/** A single native list row replaces the repeated "Edit rating" button.
- * Unknown identities remain readable but never become actionable. */
-@Composable
-private fun NativeMyRatingRow(
-    recordingId: String,
-    title: String?,
-    artist: String?,
-    localValue: Double?,
-    remote: RemoteRatingUiRow?,
-    onEdit: (String) -> Unit,
-) {
-    val editLabel = stringResource(Res.string.recording_feedback_edit)
-    Column(
-        Modifier.fillMaxWidth()
-            .testTag("my-rating-row-$recordingId")
-            .then(if (title != null) Modifier.clickable(
-                role = Role.Button, onClickLabel = editLabel,
-            ) { onEdit(recordingId) } else Modifier)
-            .padding(vertical = 10.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                Text(title ?: stringResource(Res.string.rediscovery_unavailable),
-                    style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
-                artist?.takeIf { it.isNotBlank() }?.let {
-                    Text(it,style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-                remote?.let { RemoteRatingDetails(it,localValue) }
-            }
-            MyRatingTrailingStars(localValue=localValue,remote=remote)
-            if(title!=null) Icon(PlaylistEditorIcons.ChevronDown,contentDescription=null,
-                tint=MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier=Modifier.padding(start=8.dp).size(14.dp).rotate(-90f))
-        }
-    }
-    HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-}
-
 /**
  * Fixed right-side star strip(s), keeping raw local and remote evidence
  * separate when different. Identical remote/local scores display only once.
@@ -443,24 +434,20 @@ private fun MyRatingTrailingStars(localValue: Double?, remote: RemoteRatingUiRow
 private fun RemoteRatingDetails(row: RemoteRatingUiRow, localValue: Double?) {
     val numericValues = row.evidence.mapNotNull { it.numericValue }
     if (row.evidence.any { it.starred }) {
-        Text(stringResource(Res.string.my_ratings_remote_starred),style=MaterialTheme.typography.bodySmall,
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.my_ratings_remote_starred))
     }
     if (row.evidence.any { it.cleared }) {
-        Text(stringResource(Res.string.my_ratings_remote_cleared),style=MaterialTheme.typography.bodySmall,
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.my_ratings_remote_cleared))
     }
     if (numericValues.distinct().size > 1) {
         Text(
             stringResource(Res.string.my_ratings_conflict_remote),
-            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
     }
     if (localValue != null && numericValues.any { it.toDouble() != localValue }) {
         Text(
             stringResource(Res.string.my_ratings_conflict_local),
-            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
     }

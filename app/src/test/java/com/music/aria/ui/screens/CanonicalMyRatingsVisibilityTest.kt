@@ -81,7 +81,7 @@ class CanonicalMyRatingsVisibilityTest {
                 )
             }
         }
-        compose.onNodeWithTag("my-rating-row-canonical-rec-a").performClick()
+        compose.onNodeWithText("Edit rating").performClick()
         compose.runOnIdle { assertEquals("canonical-rec-a", opened) }
     }
 

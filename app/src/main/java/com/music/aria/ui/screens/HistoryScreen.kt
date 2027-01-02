@@ -45,7 +45,6 @@ fun HistoryScreen(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
-    artworkModel: (@Composable (Song) -> Any?)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -65,9 +64,6 @@ fun HistoryScreen(
 
             is UiState.Success -> {
                 val songs = state.data
-                if(songs.isEmpty()) item(key="history:empty") {
-                    MessageState(message=stringResource(R.string.history_empty))
-                }
                 val isCurrentRow = playingRowMatcher(songs, currentSong)
                 // The videoId alone is not a key here: the feed is deduplicated
                 // on it, but a list keyed on something that could repeat is one
@@ -82,7 +78,6 @@ fun HistoryScreen(
                         isPlaying = isCurrentRow(song) && isPlaying,
                         searchPlayingStyle = true,
                         activeTint = PlayingAccent,
-                        artworkModel = artworkModel,
                     )
                     if (index < songs.lastIndex) {
                         HorizontalDivider(

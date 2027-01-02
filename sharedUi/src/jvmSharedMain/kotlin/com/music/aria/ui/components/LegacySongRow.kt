@@ -193,8 +193,6 @@ fun SongRow(
     showSourceQuality: Boolean = false,
     /** Only numbered album pages pass a verified header credit. */
     albumCredit: String? = null,
-    /** Optional rendering adapter for offline visual fixtures; default is the existing resolver. */
-    artworkModel: (@Composable (Song) -> Any?)? = null,
 ) {
     NativeDetailTrackSwipeContainer(
         onSwipeToQueue = onSwipeToQueue,
@@ -218,7 +216,6 @@ fun SongRow(
             selected = selected,
             showSourceQuality = showSourceQuality,
             albumCredit = albumCredit,
-            artworkModel = artworkModel,
         )
     }
 }
@@ -242,7 +239,6 @@ private fun SongRowContent(
     selected: Boolean = false,
     showSourceQuality: Boolean = false,
     albumCredit: String? = null,
-    artworkModel: (@Composable (Song) -> Any?)? = null,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) activeTint else MaterialTheme.colorScheme.onBackground,
@@ -276,8 +272,7 @@ private fun SongRowContent(
                     showPlayingBars = searchPlayingStyle && isCurrent && isPlaying,
                 ) {
                     AsyncImage(
-                        model = if(artworkModel != null) artworkModel(song)
-                            else com.music.aria.ui.player.rememberPlaybackArtworkImageModel(song, ROW_ART_PX),
+                        model = com.music.aria.ui.player.rememberPlaybackArtworkImageModel(song, ROW_ART_PX),
                         contentDescription = null,
                         modifier = Modifier
                             .matchParentSize()

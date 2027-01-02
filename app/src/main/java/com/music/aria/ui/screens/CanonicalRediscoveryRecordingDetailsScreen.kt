@@ -2,13 +2,6 @@ package com.music.aria.ui.screens
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import com.music.aria.ui.components.PAGE_GUTTER
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
@@ -37,7 +30,6 @@ import com.music.aria.sharedui.resources.rediscovery_close
 import com.music.aria.sharedui.resources.rediscovery_loading
 import com.music.aria.sharedui.resources.rediscovery_title
 import com.music.aria.sharedui.resources.rediscovery_unavailable
-import com.music.aria.sharedui.resources.canonical_metadata_only
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -137,58 +129,57 @@ internal fun CanonicalRediscoveryRecordingContent(
     onBack: () -> Unit,
     feedback: (@Composable (String) -> Unit)? = null,
 ) {
-    ListeningLibraryPage(surfaceColor=MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal=PAGE_GUTTER)) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(vertical=8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 RediscoveryBackAction(
                     label = stringResource(Res.string.rediscovery_close),
                     onClick = onBack,
                 )
-                Text(text=stringResource(Res.string.rediscovery_title),
-                    style=MaterialTheme.typography.titleLarge,
-                    modifier=Modifier.padding(start=12.dp))
+                Text(
+                    text = stringResource(Res.string.rediscovery_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
             }
             when (state) {
-                CanonicalRediscoveryRecordingState.Loading -> NativeLoadingSpinner(modifier=Modifier.weight(1f))
+                CanonicalRediscoveryRecordingState.Loading -> NativeLoadingSpinner(modifier = Modifier.weight(1f))
                 CanonicalRediscoveryRecordingState.Unavailable -> Text(
                     stringResource(Res.string.rediscovery_unavailable),
-                    style=MaterialTheme.typography.bodyMedium,
-                    color=MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier=Modifier.padding(top=24.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 )
                 is CanonicalRediscoveryRecordingState.MetadataOnly -> {
-                    RediscoveryIdentity(title=state.title,artist=state.artistDisplay) {
-                        // This is public metadata, not a local RecordingId.
-                        Text(stringResource(Res.string.canonical_metadata_only),
-                            style=MaterialTheme.typography.bodySmall,
-                            color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
+                    Text(
+                        text = state.artistDisplay,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    // Never pass a MusicBrainz ID to native rating, file lookup,
+                    // queue or playback APIs: it is not a local RecordingId.
                 }
                 is CanonicalRediscoveryRecordingState.Ready -> {
-                    RediscoveryIdentity(title=state.title,artist=state.artistDisplay) {
-                        // Rating remains an explicit local action; no audio controls.
-                        feedback?.invoke(state.recordingId)
-                    }
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
+                    Text(
+                        text = state.artistDisplay,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    // Rating is a separate, explicitly tapped control. Rendering
+                    // this read-only destination never emits a preference write.
+                    feedback?.invoke(state.recordingId)
                 }
             }
         }
-    }
-}
-
-/** Identity-only detail: no fabricated album art or play control. */
-@Composable
-private fun RediscoveryIdentity(title:String,artist:String,content:@Composable ()->Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=24.dp,bottom=24.dp),
-        verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text(title,style=MaterialTheme.typography.headlineLarge)
-        if(artist.isNotBlank()) Text(artist,style=MaterialTheme.typography.bodyLarge,
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-        Spacer(Modifier.height(6.dp))
-        content()
     }
 }

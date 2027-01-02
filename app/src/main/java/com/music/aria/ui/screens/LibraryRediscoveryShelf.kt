@@ -5,14 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
-import com.music.aria.ui.icons.PlaylistEditorIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -238,44 +230,48 @@ internal fun LibraryRediscoveryShelf(
         when (state) {
             RediscoveryShelfUiState.Loading -> NativeLoadingSpinner()
             RediscoveryShelfUiState.Empty -> Unit
-            is RediscoveryShelfUiState.Ready -> BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // No artwork is in this verified snapshot. Use a native text
-                // shelf in three-row horizontal pages rather than invented covers
-                // or floating dashboard cards. Keep the five-item source order.
-                val pageWidth = (maxWidth - 52.dp).coerceAtLeast(200.dp)
-                val pages = state.items.take(5).chunked(3)
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(pages, key={it.first().item.recordingId}) { page ->
-                        Column(Modifier.width(pageWidth)) {
-                            page.forEachIndexed { index,row ->
-                                Row(Modifier.fillMaxWidth().heightIn(min=76.dp)
-                                    .clickable { onRecordingClick(row.item.recordingId) }
-                                    .testTag("native-rediscovery-card").padding(vertical=8.dp),
-                                    verticalAlignment=Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                                        Text(row.title,style=MaterialTheme.typography.bodyLarge,
-                                            maxLines=1,overflow=TextOverflow.Ellipsis)
-                                        Text(row.artistDisplay,style=MaterialTheme.typography.bodyMedium,
-                                            color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,
-                                            overflow=TextOverflow.Ellipsis)
-                                        Text("${row.item.daysSinceLastAudible} ${texts.daysSuffix}",
-                                            style=MaterialTheme.typography.bodySmall,
-                                            color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(if(RediscoveryReason.POSITIVE_EXPLICIT_PREFERENCE in row.item.reasonCodes)
-                                            texts.explicitReason else texts.behaviorReason,
-                                            style=MaterialTheme.typography.labelSmall,
-                                            color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Icon(PlaylistEditorIcons.ChevronDown,contentDescription=null,
-                                        tint=MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier=Modifier.padding(start=8.dp).size(14.dp).rotate(-90f))
-                                }
-                                if(index<page.lastIndex) HorizontalDivider(thickness=.5.dp,
-                                    color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-                            }
+            is RediscoveryShelfUiState.Ready -> LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(state.items.take(5), key = { it.item.recordingId }) { row ->
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .width(206.dp)
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                shape,
+                            )
+                            .clickable { onRecordingClick(row.item.recordingId) }
+                            .testTag("native-rediscovery-card"),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                text = row.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = row.artistDisplay,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${row.item.daysSinceLastAudible} ${texts.daysSuffix}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            Text(
+                                text = if (RediscoveryReason.POSITIVE_EXPLICIT_PREFERENCE in row.item.reasonCodes)
+                                    texts.explicitReason else texts.behaviorReason,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
                         }
                     }
                 }
