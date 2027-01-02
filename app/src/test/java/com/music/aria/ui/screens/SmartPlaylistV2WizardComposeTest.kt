@@ -1314,6 +1314,9 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithText("Avaliação em estrelas").assertExists()
         compose.onNodeWithContentDescription("Voltar").performClick()
         compose.onNodeWithContentDescription("Buscar condições").assertExists()
+        // Returning restores the category list scroll position; its first caption
+        // need not be composed until we scroll there.
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-category-list"))
         compose.onNodeWithTag("playlist-composer-category-list").assertExists()
     }
 
@@ -1419,7 +1422,8 @@ class SmartPlaylistV2WizardComposeTest {
             )
         }
         openContents()
-        compose.onNodeWithText("Todas").performClick()
+        // Select the existing group by its rule summary, not the ambiguous source value “Todas”.
+        compose.onNodeWithText("Título · Contém · shy").performClick()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Adicionar condição"))
         compose.onNodeWithText("Adicionar condição").performClick()
         compose.onNodeWithText("Adicionar condição").assertExists()

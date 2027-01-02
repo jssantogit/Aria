@@ -89,7 +89,10 @@ class CanonicalRecordingFeedbackControlsTest {
             .getUnclippedBoundsInRoot()
         val saveBounds = compose.onNodeWithTag("rating-editor-save-action")
             .getUnclippedBoundsInRoot()
-        assertEquals(cancelBounds.right - cancelBounds.left, saveBounds.right - saveBounds.left)
+        // An odd-width modal and a pixel-rounded divider leave one dp of rounding.
+        // Keep the equal-width contract within a single layout pixel at this density.
+        assertEquals((cancelBounds.right - cancelBounds.left).value,
+            (saveBounds.right - saveBounds.left).value, 1.0f)
     }
 
     @Test fun neutralRatingModalDoesNotBorrowTheCurrentAlbumArtworkColor() {
