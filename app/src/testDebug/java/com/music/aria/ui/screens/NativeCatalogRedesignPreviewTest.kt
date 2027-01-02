@@ -17,6 +17,8 @@ import com.music.aria.ui.canonicalGenreBrowseId
 import com.music.aria.ui.canonicalExploreGenreForBrowseId
 import com.music.aria.ui.canonicalExploreGenreRelationsShelf
 import com.music.aria.ui.components.FrostedTopBar
+import com.music.aria.ui.components.HomeFloatingActionRestOffset
+import com.music.aria.ui.components.topBarContentPadding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -192,6 +194,20 @@ class NativeCatalogRedesignPreviewTest {
         val page=mutableIntStateOf(0)
         val expansion=mutableStateOf<CatalogShelfExpansionKey?>(null)
         val prefix=if(dark)"dark" else "light"
+        val selectedFilter=mutableStateOf(SearchFilter.ALL)
+        val searchText=mutableStateOf("Lumina")
+        val committed=mutableStateOf(true)
+        val origin=mutableIntStateOf(0)
+        val searchEmpty=mutableStateOf(false)
+        val artistRow=NativeCatalogSearchUiRow("fixture:artist","Lumina","Artista",null,true){ m ->
+            Box(m.background(Brush.linearGradient(listOf(Color(0xFF517F86),Color(0xFF21354B)))))
+        }
+        val trackRows=names.mapIndexed { i,n->NativeCatalogSearchUiRow(
+            "fixture:recording:$i",n,"Música · Lumina",covers[i],false)
+        }
+        val albumRow=NativeCatalogSearchUiRow("fixture:album","Águas calmas","Álbum · Lumina",covers[1],false)
+        val playlistRow=NativeCatalogSearchUiRow("fixture:playlist","Jazz essencial","Playlist · Aria",covers[2],false)
+        val localSong=Song(videoId="fixture-local",title="Brisa local",artist="Lumina",thumbnailUrl=covers[3])
         try {
             ui.setContent {
                 host=LocalView.current
@@ -253,29 +269,48 @@ class NativeCatalogRedesignPreviewTest {
                                             }
                                         }
                                     }
-                                    else -> Column(Modifier.fillMaxSize()) {
-                                        SearchField(query="Lumina",onQueryChange={},onSubmit={},appleSearchChrome=true,
-                                            modifier=Modifier.padding(horizontal=20.dp))
+                                    else -> Box(Modifier.fillMaxSize()) {
+                                        val filter=selectedFilter.value
+                                        val rows=if(searchEmpty.value) emptyList() else when(filter) {
+                                            SearchFilter.ALL -> listOf(artistRow)+trackRows
+                                            SearchFilter.ARTISTS -> listOf(artistRow)
+                                            SearchFilter.ALBUMS -> listOf(albumRow)
+                                            SearchFilter.SONGS -> trackRows
+                                            SearchFilter.PLAYLISTS -> listOf(playlistRow)
+                                            else -> emptyList()
+                                        }
                                         SearchScreen(
-                                        query="Lumina",onQueryChange={},filter=SearchFilter.ALL,
-                                        currentSong=null,isPlaying=false,onFilterChange={},
-                                        results=null,loadingMore=false,onLoadMore={},listState=rememberLazyListState(),
-                                        scrollResetTrigger=0,focusRequested=false,onFocusHandled={},
-                                        onSongClick={_,_->},onSongLongPress={},onSongSwipe={},
-                                        onTopResultPlay={},onTopResultPlaylist={},onBrowseClick={},
-                                        history=emptyList(),suggestions=emptyList(),typeaheadResults=emptyList(),
-                                        onSubmit={},onSuggestionClick={},onHistoryClick={},onHistoryRemove={},onHistoryClear={},
-                                        contentPadding=PaddingValues(0.dp),topPadding=0.dp,showField=false,
-                                        searchingCanonical=true,searchCommitted=true,appleResultTabs=true,verifiedPublicCatalog=true,
-                                        nativeCatalogSupplement=NativeCatalogSearchSupplement(
-                                            rows=listOf(NativeCatalogSearchUiRow("fixture:artist","Lumina","Artista",null,true){ m ->
-                                                Box(m.background(Brush.linearGradient(listOf(Color(0xFF517F86),Color(0xFF21354B)))))
-                                            })+names.mapIndexed { i,n->NativeCatalogSearchUiRow(
-                                                "fixture:recording:$i",n,"Música · Lumina",covers[i],false,
-                                            ) },
-                                            hasMore=false,loading=false,onOpen={opened+=it},onLoadMore={},
-                                        ),
-                                    )
+                                            query=searchText.value,onQueryChange={searchText.value=it;committed.value=false},
+                                            filter=filter,currentSong=null,isPlaying=false,
+                                            onFilterChange={selectedFilter.value=it},
+                                            results=null,loadingMore=false,onLoadMore={},listState=rememberLazyListState(),
+                                            scrollResetTrigger=filter.ordinal,focusRequested=false,onFocusHandled={},
+                                            onSongClick={_,_->},onSongLongPress={},onSongSwipe={},
+                                            onTopResultPlay={},onTopResultPlaylist={},onBrowseClick={},
+                                            history=emptyList(),suggestions=emptyList(),typeaheadResults=emptyList(),
+                                            onSubmit={committed.value=true},onSuggestionClick={},onHistoryClick={},onHistoryRemove={},onHistoryClear={},
+                                            contentPadding=PaddingValues(bottom=24.dp),topPadding=topBarContentPadding(),showField=false,
+                                            searchingCanonical=origin.intValue==0,searchCommitted=committed.value,
+                                            appleResultTabs=true,verifiedPublicCatalog=origin.intValue==0,
+                                            searchingLibrary=origin.intValue==1,
+                                            libraryResults=if(origin.intValue==1)UiState.Success(listOf(localSong))else null,
+                                            sourceSwitcher={
+                                                AppleSearchOriginTabs(listOf("Catálogo","Local"),origin.intValue,
+                                                    onSelect={origin.intValue=it})
+                                            },
+                                            nativeCatalogSupplement=NativeCatalogSearchSupplement(
+                                                rows=rows,hasMore=false,loading=false,onOpen={opened+=it},onLoadMore={},
+                                            ),
+                                        )
+                                        FrostedTopBar(title="Buscar",scrolled=false,transparentBackdrop=true,
+                                            artworkPageChrome=true,showActions=false,
+                                            rootActionsOffset=HomeFloatingActionRestOffset,
+                                            accessory={
+                                                SearchField(query=searchText.value,
+                                                    onQueryChange={searchText.value=it;committed.value=false},
+                                                    onSubmit={committed.value=true},appleSearchChrome=true,
+                                                    onBack={searchText.value="";committed.value=false})
+                                            })
                                     }
                                 }
                             }
@@ -337,6 +372,7 @@ class NativeCatalogRedesignPreviewTest {
             save("$prefix-subgenre-bebop",dark)
             ui.runOnIdle { genreNavigation.back();check(genreNavigation.current?.tag=="jazz");page.intValue=6 }
             ui.onNodeWithTag("apple-search-field").assertHeightIsEqualTo(56.dp)
+                .assertLeftPositionInRootIsEqualTo(20.dp)
             ui.onNodeWithTag("apple-search-back").assertHeightIsEqualTo(48.dp)
             ui.onAllNodesWithText("Lumina",substring=false).onFirst().assertExists()
             ui.onAllNodesWithTag("native-search-result-row").onFirst().assertHeightIsEqualTo(76.dp)
@@ -345,6 +381,33 @@ class NativeCatalogRedesignPreviewTest {
             save("$prefix-search",dark)
             ui.onNodeWithText("Mar aberto").performClick()
             ui.runOnIdle { check(opened.last()=="fixture:recording:0") }
+            for((filter,title) in listOf(
+                SearchFilter.ARTISTS to "Lumina",
+                SearchFilter.ALBUMS to "Águas calmas",
+                SearchFilter.SONGS to "Mar aberto",
+                SearchFilter.PLAYLISTS to "Jazz essencial",
+            )) {
+                ui.onNodeWithTag("native-search-filter-${filter.name}").performScrollTo().performClick().assertIsSelected()
+                ui.onAllNodesWithText(title).onFirst().assertExists()
+                ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertExists()
+                save("$prefix-search-${filter.name.lowercase(java.util.Locale.ROOT)}",dark)
+                if(filter==SearchFilter.PLAYLISTS) {
+                    ui.onNodeWithText(title).performClick()
+                    ui.runOnIdle { check(opened.last()=="fixture:playlist") }
+                }
+            }
+            ui.runOnIdle { searchEmpty.value=true }
+            ui.onNodeWithText("Nenhum resultado encontrado no catálogo.").assertExists()
+            ui.onNodeWithTag("native-search-filter-PLAYLISTS").assertIsSelected()
+            save("$prefix-search-empty",dark)
+            ui.runOnIdle { selectedFilter.value=SearchFilter.ALL;searchEmpty.value=false;committed.value=false }
+            ui.onNodeWithTag("native-search-origin-0").assertIsSelected()
+            ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertDoesNotExist()
+            save("$prefix-search-editing",dark)
+            ui.onNodeWithTag("native-search-origin-1").performClick().assertIsSelected()
+            ui.onNodeWithText("Brisa local").assertExists()
+            ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertDoesNotExist()
+            save("$prefix-search-local",dark)
         } finally {
             prior?.let(AppUi::install)
         }

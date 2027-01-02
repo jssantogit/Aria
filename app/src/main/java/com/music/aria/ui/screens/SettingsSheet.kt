@@ -2290,19 +2290,7 @@ internal fun SettingsRow(
             Spacer(Modifier.width(ICON_GAP))
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (badge != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Badge(badge)
-                }
-            }
+            SettingsRowTitle(title, badge, maxLines = 2)
             if (textFirst && (subtitleContent != null || subtitle != null)) Spacer(Modifier.height(4.dp))
             if (subtitleContent != null) {
                 subtitleContent()
@@ -2354,19 +2342,7 @@ internal fun SettingsSubRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (badge != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Badge(badge)
-                }
-            }
+            SettingsRowTitle(title, badge, maxLines = 1)
             if (subtitle != null) {
                 Text(
                     text = subtitle,
@@ -2383,11 +2359,35 @@ internal fun SettingsSubRow(
     }
 }
 
+/** The whole status moves to the next line when the available width is tight.
+ * Never split a localized badge in the middle of a word to fit a switch. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsRowTitle(title: String, badge: String?, maxLines: Int) {
+    val label: @Composable () -> Unit = {
+        Text(title, style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    }
+    if (badge == null) {
+        label()
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            label()
+            Badge(badge)
+        }
+    }
+}
+
 /** Marks the connection whose ceiling is actually in force right now. */
 @Composable
 internal fun Badge(text: String) {
     Text(
         text = text.uppercase(Locale.ROOT),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.labelSmall,
         color = appleMusicKeyColor(),
         modifier = Modifier

@@ -2683,7 +2683,8 @@ private fun SearchFilterTabs(
                     modifier = Modifier.width(IntrinsicSize.Max).clickable {
                         if (!selected) haptics.play(Haptic.Select)
                         onFilterChange(entry)
-                    }.semantics { this.selected = selected },
+                    }.semantics { this.selected = selected }
+                        .testTag("native-search-filter-${entry.name}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -2779,7 +2780,8 @@ fun AppleSearchOriginTabs(
                 modifier = Modifier
                     .then(if (options.size <= 2) Modifier.weight(1f) else Modifier.width(IntrinsicSize.Max))
                     .clickable { if (!selected) onSelect(index) }
-                    .semantics { this.selected = selected },
+                    .semantics { this.selected = selected }
+                    .testTag("native-search-origin-$index"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(

@@ -435,7 +435,10 @@ fun FrostedTopBar(
             // their large heading instead (LargePageTitle in :sharedUi).
             // The accessory takes everything from the leading gutter up to the
             // actions, which keep their own width at the trailing end.
-            val edge = if (useFloatingChrome) BAR_GUTTER else 4.dp
+            // The Search capsule itself has the measured 20dp page gutter.
+            // Keep the other floating actions at their own existing inset.
+            val edge = if (useFloatingChrome && accessory != null) NativeVisualMetrics.pageInset
+                else if (useFloatingChrome) BAR_GUTTER else 4.dp
             if (showActions || accessory != null) {
                 Row(
                     modifier = Modifier

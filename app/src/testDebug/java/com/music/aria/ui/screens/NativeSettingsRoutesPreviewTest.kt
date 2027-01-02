@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -61,7 +62,7 @@ class NativeSettingsRoutesPreviewTest {
                     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize()) {
                             val current=section.value
-                            SettingsScreen(windowWidth=393.dp,selectedSection=current,
+                            SettingsScreen(windowWidth=LocalConfiguration.current.screenWidthDp.dp,selectedSection=current,
                                 compactDetailChrome=current!=null,onSelectSection={section.value=it},
                                 onAccountScrobbling={},onEqualizer={},onOpenReplay={},onOpenDiagnostics={},
                                 onLyricsSources={},onTranslationLanguage={},onSources={},onSoulseek={},
