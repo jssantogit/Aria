@@ -216,8 +216,12 @@ internal fun UnifiedPlaylistLibraryShelf(
     onPlaylistCountChange: (Int) -> Unit = {},
     currentCanonicalRecordingId: String? = null,
     isPlaying: Boolean = false,
+    definitionDatabase: SmartPlaylistDefinitionDatabase? = null,
 ) {
     val context = LocalContext.current.applicationContext
+    val database = remember(context, definitionDatabase) {
+        definitionDatabase ?: SmartPlaylistDefinitionDatabase.get(context)
+    }
     val playlistPinRepo = remember(context) { LibraryPlaylistPinRepository.get(context) }
     val pinnedPlaylists by playlistPinRepo.pins.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -229,14 +233,14 @@ internal fun UnifiedPlaylistLibraryShelf(
     var historicalEditSaving by remember { mutableStateOf(false) }
 
     var deleteFailure by remember { mutableStateOf(false) }
-    val repo = remember(context) {
+    val repo = remember(database) {
         SmartPlaylistV2DefinitionRepository(
-            SmartPlaylistDefinitionDatabase.get(context).v2DefinitionDao(),
+            database.v2DefinitionDao(),
         )
     }
-    val normalRepo = remember(context) {
+    val normalRepo = remember(database) {
         CanonicalStaticPlaylistRepository(
-            SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
+            database.staticPlaylistDao(),
         )
     }
     var failed by remember { mutableStateOf(false) }
@@ -715,6 +719,7 @@ internal fun UnifiedPlaylistLibraryShelf(
             listState = detailListState,
             currentCanonicalRecordingId = currentCanonicalRecordingId,
             isPlaying = isPlaying,
+            definitionDatabase = database,
         )
     }
 }

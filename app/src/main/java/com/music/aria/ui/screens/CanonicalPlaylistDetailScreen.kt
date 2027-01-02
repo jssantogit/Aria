@@ -604,6 +604,7 @@ internal fun CanonicalPlaylistDetailScreen(
     listState: LazyListState? = null,
     currentCanonicalRecordingId: String? = null,
     isPlaying: Boolean = false,
+    definitionDatabase: SmartPlaylistDefinitionDatabase? = null,
 ) {
     BackHandler(onBack = onClose)
     val context = LocalContext.current.applicationContext
@@ -627,9 +628,9 @@ internal fun CanonicalPlaylistDetailScreen(
             ?.let { index to it }
     }
     val playableHistoricalSongs = historicalPlayable.map { it.second }
-    val normalRepository = remember(context) {
+    val normalRepository = remember(context, definitionDatabase) {
         CanonicalStaticPlaylistRepository(
-            SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
+            (definitionDatabase ?: SmartPlaylistDefinitionDatabase.get(context)).staticPlaylistDao(),
         )
     }
     val scope = rememberCoroutineScope()

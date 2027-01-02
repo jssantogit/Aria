@@ -415,7 +415,9 @@ internal fun PlaylistWizardSearchEntry(
             value=value, onValueChange=onValueChange, singleLine=true,
             textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
             cursorBrush=androidx.compose.ui.graphics.SolidColor(appleMusicKeyColor()),
-            modifier=Modifier.weight(1f).padding(vertical=10.dp).testTag("playlist-wizard-search"),
+            modifier=Modifier.weight(1f).padding(vertical=10.dp)
+                .semantics { contentDescription = placeholder }
+                .testTag("playlist-wizard-search"),
             decorationBox={ inner ->
                 Box {
                     if(value.isEmpty()) Text(placeholder,style=MaterialTheme.typography.bodyLarge,

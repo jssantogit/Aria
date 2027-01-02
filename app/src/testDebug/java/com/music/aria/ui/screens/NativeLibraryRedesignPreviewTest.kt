@@ -7,6 +7,8 @@ import android.graphics.Paint
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.view.View
+import androidx.room.Room
+import java.util.concurrent.Executors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -213,6 +215,7 @@ class NativeLibraryRedesignPreviewTest {
         val page=mutableIntStateOf(0)
         val selectedPlaylist=mutableStateOf<LibraryPlaylistCard?>(null)
         val detailRows=mutableStateOf<List<V2DisplayRow>?>(null)
+        val playlistCount=mutableIntStateOf(-1)
         val orderedFixtureIds=listOf(2,0,1).map { "fixture-recording-$it" }
         val checked=mutableStateOf(true)
         val calls=mutableListOf<String>()
@@ -247,7 +250,12 @@ class NativeLibraryRedesignPreviewTest {
             }
         )
         // Real local Room playlist store, with no provider/account or audio.
-        val playlistRepo=CanonicalStaticPlaylistRepository(SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao())
+        // Isolate both themes and their invalidation/observer executors.
+        // The actual repository, Room Flow and production screen are unchanged.
+        val playlistExecutor=Executors.newFixedThreadPool(2)
+        val playlistDatabase=Room.inMemoryDatabaseBuilder(context,SmartPlaylistDefinitionDatabase::class.java)
+            .setQueryExecutor(playlistExecutor).setTransactionExecutor(playlistExecutor).build()
+        val playlistRepo=CanonicalStaticPlaylistRepository(playlistDatabase.staticPlaylistDao())
         val catalog=CanonicalCatalogDatabase.get(context).catalogDao()
         val oldBlur=AppSettings.reduceDynamicBlur.value
         val oldMotion=AppSettings.reduceAnimation.value
@@ -267,6 +275,7 @@ class NativeLibraryRedesignPreviewTest {
                 sourceProviderKey="local-mediastore"))
             playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-b","Horizontes",emptyList(),
                 sourceProviderKey="local-mediastore"))
+            check(playlistRepo.list().map { it.id }.toSet()==setOf("fixture-playlist-a","fixture-playlist-b"))
             check(canonicalNormalPlaylistSelectedRows(context,orderedFixtureIds,"local-mediastore").map { it.title }
                 == listOf(names[2],names[0],names[1]))
         }
@@ -343,6 +352,7 @@ class NativeLibraryRedesignPreviewTest {
                                             contentPadding=PaddingValues(top=topBarContentPadding(),bottom=112.dp),
                                             query=q,onQueryChange={q=it},onResetFilters={q=""},
                                             selectedCard=selectedPlaylist.value,
+                                            definitionDatabase=playlistDatabase,onPlaylistCountChange={playlistCount.intValue=it},
                                             onDetailRowsReady={detailRows.value=it},
                                             onSelectedCardChange={detailRows.value=null;selectedPlaylist.value=it;calls+="playlist:"+it?.id.orEmpty()})
                                     }
@@ -488,7 +498,18 @@ class NativeLibraryRedesignPreviewTest {
             ui.runOnIdle {check(calls.last()=="recent-all")}
             ui.onNodeWithText("Playlists").performClick()
             ui.runOnIdle {check(calls.last()=="playlists")}
-            ui.waitUntil(10000) {ui.onAllNodesWithText("Noite de jazz").fetchSemanticsNodes().isNotEmpty()}
+            try {
+                ui.waitUntil(15000) {
+                    ui.runOnIdle { playlistCount.intValue == 2 } &&
+                        ui.onAllNodesWithText("Noite de jazz").fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (failed: androidx.compose.ui.test.ComposeTimeoutException) {
+                // Distinguish missing Room emission, error/empty state and offscreen layout.
+                val observed=ui.runOnIdle {playlistCount.intValue}
+                val persisted=runBlocking(Dispatchers.IO) { playlistRepo.list().map { it.id } }
+                val semantics=ui.onRoot(useUnmergedTree=true).printToString()
+                throw AssertionError("Playlist list timeout: count=$observed persisted=$persisted\n$semantics",failed)
+            }
             ui.onNodeWithTag("native-detail-search-field").assertLeftPositionInRootIsEqualTo(20.dp)
             save("$prefix-library-playlists")
             ui.onNodeWithText("3 faixas").assertExists()
@@ -550,6 +571,8 @@ class NativeLibraryRedesignPreviewTest {
                 playlistRepo.remove("fixture-playlist-a");playlistRepo.remove("fixture-playlist-b")
                 for(i in 0..2) catalog.deleteMediaAsset("local-mediastore","fixture-source-$i")
             }
+            playlistDatabase.close()
+            playlistExecutor.shutdown()
             AppSettings.reduceDynamicBlur.value=oldBlur
             AppSettings.reduceAnimation.value=oldMotion
             prior?.let(AppUi::install)
