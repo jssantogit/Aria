@@ -33,6 +33,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.music.aria.R
 import com.music.aria.AppleLibraryRoundToolbarActions
+import com.music.aria.CanonicalPlaylistToolbarActions
 import com.music.aria.UnifiedLibraryUiControls
 import com.music.aria.nativeTopBarActionsOffset
 import com.music.aria.nativeTopBarBackOffset
@@ -43,10 +44,14 @@ import com.music.aria.data.listening.CanonicalSmartFilterContext
 import com.music.aria.data.listening.CanonicalStaticPlaylistRepository
 import com.music.aria.data.listening.SavedCanonicalStaticPlaylist
 import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.RecordingEntity
+import com.music.aria.data.catalog.MediaAssetEntity
 import com.music.aria.data.catalog.CanonicalBrowseTrack
 import com.music.aria.data.catalog.CanonicalBrowseMediaAsset
 import com.music.aria.data.catalog.ReleaseEntity
 import com.music.aria.data.catalog.provider.opensubsonic.*
+import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.settings.LocalMusicSort
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
@@ -150,7 +155,7 @@ class NativeLibraryRedesignPreviewTest {
         // Compose idle does not mean Coil finished loading the local PNG.
         // Check a painted blue/teal cover before accepting these populated
         // category snapshots, rather than silently capturing placeholders.
-        if(name.contains("-library-") && !name.endsWith("-playlists") &&
+        if(name.contains("-library-") && !name.endsWith("-playlist-empty") &&
             !name.endsWith("-offline")) {
             ui.waitUntil(10000) {
                 ui.runOnIdle {
@@ -206,6 +211,9 @@ class NativeLibraryRedesignPreviewTest {
             p,"Horizontes",i.toLong(),
         ) }
         val page=mutableIntStateOf(0)
+        val selectedPlaylist=mutableStateOf<LibraryPlaylistCard?>(null)
+        val detailRows=mutableStateOf<List<V2DisplayRow>?>(null)
+        val orderedFixtureIds=listOf(2,0,1).map { "fixture-recording-$it" }
         val checked=mutableStateOf(true)
         val calls=mutableListOf<String>()
         val controls=UnifiedLibraryUiControls()
@@ -240,9 +248,27 @@ class NativeLibraryRedesignPreviewTest {
         )
         // Real local Room playlist store, with no provider/account or audio.
         val playlistRepo=CanonicalStaticPlaylistRepository(SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao())
+        val catalog=CanonicalCatalogDatabase.get(context).catalogDao()
+        val oldBlur=AppSettings.reduceDynamicBlur.value
+        val oldMotion=AppSettings.reduceAnimation.value
+        AppSettings.reduceDynamicBlur.value=true
+        AppSettings.reduceAnimation.value=true
         runBlocking(Dispatchers.IO) {
-            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-a","Noite de jazz",emptyList()))
-            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-b","Horizontes",emptyList()))
+            // Isolated Robolectric Room data. No actual audio file or playback.
+            for(i in 0..2) {
+                catalog.upsertRecording(RecordingEntity("fixture-recording-$i",names[i],"Lumina",180000L))
+                catalog.upsertMediaAsset(MediaAssetEntity(
+                    id="fixture-asset-$i",recordingId="fixture-recording-$i",
+                    provider="local-mediastore",sourceKey="fixture-source-$i",
+                    uri="content://media/external/audio/media/"+(910000+i),
+                    path=null,dateAddedSeconds=null,dateModifiedSeconds=null,artworkUri=covers[i]))
+            }
+            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-a","Noite de jazz",orderedFixtureIds,
+                sourceProviderKey="local-mediastore"))
+            playlistRepo.save(SavedCanonicalStaticPlaylist("fixture-playlist-b","Horizontes",emptyList(),
+                sourceProviderKey="local-mediastore"))
+            check(canonicalNormalPlaylistSelectedRows(context,orderedFixtureIds,"local-mediastore").map { it.title }
+                == listOf(names[2],names[0],names[1]))
         }
         try {
             ui.setContent {
@@ -307,15 +333,18 @@ class NativeLibraryRedesignPreviewTest {
                                         var q by remember { mutableStateOf("") }
                                         UnifiedPlaylistLibraryShelf(
                                             normalPlaylists=emptyList(),onNewSmartPlaylist={calls+="create"},
-                                            onOpenSmartPlaylist={},onOpenCanonicalNormalPlaylist={},
+                                            onOpenSmartPlaylist={},onOpenCanonicalNormalPlaylist={calls+="open-normal:$it"},
+                                            onAddSongsToCanonicalNormalPlaylist={calls+="add-songs:$it"},
                                             onLegacyPlay={_,_,_->error("Unexpected legacy play")},onLegacyShuffle={_,_->},
                                             onLegacyQueue={},onLegacyNext={},onLegacySongMenu={},onLegacySongSwipe={},
-                                            onSmartAction={_,_->},onCanonicalNormalAction={_,_->},
+                                            onSmartAction={_,_->},onCanonicalNormalAction={id,intent->calls+="playlist-action:$id:$intent"},
                                             onSmartShuffle={},onCanonicalNormalShuffle={},
-                                            onSmartTrackAction={_,_,_,_->},onCanonicalNormalTrackAction={_,_,_,_->},
+                                            onSmartTrackAction={_,_,_,_->},onCanonicalNormalTrackAction={id,recording,intent,_->calls+="playlist-track:$id:$recording:$intent"},
                                             contentPadding=PaddingValues(top=topBarContentPadding(),bottom=112.dp),
                                             query=q,onQueryChange={q=it},onResetFilters={q=""},
-                                            onSelectedCardChange={calls+="playlist:"+it?.id.orEmpty()})
+                                            selectedCard=selectedPlaylist.value,
+                                            onDetailRowsReady={detailRows.value=it},
+                                            onSelectedCardChange={detailRows.value=null;selectedPlaylist.value=it;calls+="playlist:"+it?.id.orEmpty()})
                                     }
                                     3 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                         Text("Ajustes",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.onBackground,
@@ -390,13 +419,20 @@ class NativeLibraryRedesignPreviewTest {
                                 if(page.intValue in listOf(0,1,2,9,10,11,12,13,14)) {
                                     val haze=remember{HazeState()}
                                     FrostedTopBar(title="",scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
-                                        onBack=if(page.intValue==0)null else ({calls+="library-back";page.intValue=0}),
-                                        separateActions=true,categoryBackButton=page.intValue!=0,
+                                        onBack=if(page.intValue==0)null else ({calls+="library-back";if(selectedPlaylist.value!=null) {
+                                            selectedPlaylist.value=null;detailRows.value=null
+                                        } else page.intValue=0}),
+                                        separateActions=selectedPlaylist.value==null,categoryBackButton=page.intValue!=0&&selectedPlaylist.value==null,
                                         rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),
                                         backButtonOffset=nativeTopBarBackOffset(),
                                         actions={
-                                            AppleLibraryRoundToolbarActions(
-                                                hazeState=haze,showCreate=page.intValue==0,onCreate={calls+="create"},
+                                            if(selectedPlaylist.value!=null) {
+                                                CanonicalPlaylistToolbarActions(hasDetail=true,showCreate=false,
+                                                    ratingTarget=canonicalOwnedPlaylistRatingTarget(selectedPlaylist.value!!.id),
+                                                    searching=false,onCreate={},onSearch={calls+="playlist-search"},
+                                                    onSortOrFilter={calls+="playlist-sort"},onOverflow={calls+="playlist-options"})
+                                            } else AppleLibraryRoundToolbarActions(
+                                                hazeState=haze,showCreate=page.intValue==0||page.intValue==14,onCreate={calls+="create"},
                                                 showCategoryFilters=page.intValue in listOf(1,2,10,11,12,13),unifiedControls=controls,
                                                 showPlaylistFilters=page.intValue==14,onPlaylistFilters={calls+="playlist-filter"},
                                                 showDownloadFilters=page.intValue==9,onDownloadFilters={calls+="offline-filter"},
@@ -455,8 +491,26 @@ class NativeLibraryRedesignPreviewTest {
             ui.waitUntil(10000) {ui.onAllNodesWithText("Noite de jazz").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("native-detail-search-field").assertLeftPositionInRootIsEqualTo(20.dp)
             save("$prefix-library-playlists")
+            ui.onNodeWithText("3 faixas").assertExists()
             ui.onNodeWithText("Noite de jazz").performClick()
-            ui.runOnIdle {check(calls.last()=="playlist:normal:fixture-playlist-a");page.intValue=3}
+            ui.runOnIdle {check(calls.last()=="playlist:normal:fixture-playlist-a")}
+            ui.waitUntil(10000) { ui.runOnIdle { detailRows.value?.map{it.id}==orderedFixtureIds } }
+            ui.onNodeWithTag("native-playlist-detail-frame").assertExists()
+            ui.onNodeWithTag("native-compact-playlist-play-pill").assertIsEnabled()
+            save("$prefix-library-playlist-detail")
+            ui.onNodeWithTag("native-compact-playlist-play-pill").performClick()
+            ui.runOnIdle {check(calls.last()=="playlist-action:fixture-playlist-a:PLAY_NOW")}
+            ui.onNodeWithTag("native-playlist-detail-frame").performScrollToNode(hasText(names[2]))
+            ui.onNodeWithText(names[2]).performClick()
+            ui.runOnIdle {check(calls.last()=="playlist-track:fixture-playlist-a:fixture-recording-2:PLAY_NOW")}
+            ui.onNodeWithTag("apple-toolbar-back-button").performClick()
+            ui.onNodeWithText("Horizontes").performClick()
+            ui.waitUntil(10000) { ui.runOnIdle { detailRows.value?.isEmpty()==true } }
+            ui.onNodeWithTag("native-compact-playlist-play-pill").assertIsNotEnabled()
+            ui.onNodeWithTag("native-playlist-detail-frame").performScrollToNode(hasText("Adicionar músicas"))
+            save("$prefix-library-playlist-empty")
+            ui.onNodeWithText("Adicionar músicas").performClick()
+            ui.runOnIdle {check(calls.last()=="add-songs:fixture-playlist-b");selectedPlaylist.value=null;detailRows.value=null;page.intValue=3}
             save("$prefix-settings-home")
             ui.onNodeWithTag("settings-category-DOWNLOADS").performScrollTo().performClick()
             ui.runOnIdle { check(calls.last()=="settings:DOWNLOADS");page.intValue=4 }
@@ -494,7 +548,10 @@ class NativeLibraryRedesignPreviewTest {
         } finally {
             runBlocking(Dispatchers.IO) {
                 playlistRepo.remove("fixture-playlist-a");playlistRepo.remove("fixture-playlist-b")
+                for(i in 0..2) catalog.deleteMediaAsset("local-mediastore","fixture-source-$i")
             }
+            AppSettings.reduceDynamicBlur.value=oldBlur
+            AppSettings.reduceAnimation.value=oldMotion
             prior?.let(AppUi::install)
         }
     }

@@ -817,7 +817,7 @@ private fun UnifiedPlaylistCompactRow(
         subtitle = when (card) {
             is LibraryPlaylistCard.Smart -> "Playlist inteligente"
             is LibraryPlaylistCard.CanonicalNormal ->
-                "${card.definition.recordingIds.size} músicas · Normal"
+                verifiedPlaylistMemberCountSummary(card.definition.recordingIds.size)
             is LibraryPlaylistCard.Normal -> card.shelfItem.subtitle.ifBlank { "Playlist normal" }
         },
         imageUrl = (card as? LibraryPlaylistCard.Normal)?.shelfItem?.thumbnailUrl,
