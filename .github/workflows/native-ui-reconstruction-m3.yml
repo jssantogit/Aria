@@ -137,3 +137,74 @@ jobs:
             app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.ui.screens.NativeDetailRedesignPreviewTest.xml
           if-no-files-found: error
           retention-days: 14
+
+  presentation-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aria-framework
+          key: aria-preview-android-14-10818077-15-13954326-16-13921718-i7-v2
+      - name: Prepare verified frameworks for Android presentation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aria-framework"
+          cd "$RUNNER_TEMP/aria-framework"
+          for version in 14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            file="android-all-instrumented-$version.jar"
+            verify() {
+              test -s "$file" && test -s "$file.sha512" || return 1
+              local hash
+              hash=$(awk 'NR==1{print $1}' "$file.sha512")
+              [[ $hash =~ ^[0-9a-fA-F]{128}$ ]] || return 1
+              printf '%s  %s\n' "$hash" "$file" | sha512sum --check --strict
+            }
+            if verify; then continue; fi
+            for host in maven-central.storage-download.googleapis.com repo.maven.apache.org repo1.maven.org; do
+              url="https://$host/maven2/org/robolectric/android-all-instrumented/$version/$file"
+              opts=(--fail --silent --show-error --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 45)
+              curl "${opts[@]}" "$url.sha512" -o "$file.sha512" || continue
+              curl "${opts[@]}" "$url" -o "$file" || continue
+              if verify; then break; fi
+            done
+            verify || exit 1
+          done
+      - name: Shared native presentation regressions
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :sharedUi:jvmTest
+      - name: Android route, layout, toolbar and interaction regressions
+        run: |
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests com.music.aria.HomeSettingsOverflowAlignmentTest \
+            --tests com.music.aria.NativeTopBarPlacementPolicyTest \
+            --tests com.music.aria.NativeAlbumPlaylistToolbarTest \
+            --tests com.music.aria.ui.components.GlobalAppleTopBarChromeTest \
+            --tests com.music.aria.ui.screens.HomeHeaderTest \
+            --tests com.music.aria.ui.screens.AppleSearchChromeComposeTest \
+            --tests com.music.aria.ui.screens.CanonicalExploreGridTest \
+            --tests com.music.aria.ui.screens.NativeLibraryLoadingGeometryTest \
+            --tests com.music.aria.ui.screens.NativeCanonicalLibraryFiltersComposeTest \
+            --tests com.music.aria.ui.screens.NativeSearchLongPressComposeTest \
+            --tests com.music.aria.ui.screens.PlaylistLibraryVisualReuseTest \
+            --tests com.music.aria.ui.screens.CanonicalPlaylistTrackMenuComposeTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-redesign-m3-presentation-regression
+          path: |
+            app/build/test-results/testDevDebugUnitTest/*.xml
+            sharedUi/build/test-results/jvmTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14

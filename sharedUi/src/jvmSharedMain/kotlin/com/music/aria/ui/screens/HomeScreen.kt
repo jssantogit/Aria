@@ -501,6 +501,10 @@ fun HomeScreen(
                         onBack = onBack,
                         trailing = headerTrailing,
                         pushedCategory = reserveFloatingBackSpace,
+                        trailingInset = rootLandingTitleTrailingInset(
+                            contentPadding.calculateTopPadding(), PAGE_GUTTER,
+                            if (!reserveFloatingBackSpace && headerActions.isEmpty() && headerTrailing == null) 1 else 0,
+                        ),
                     )
                 }
             }
@@ -1018,13 +1022,14 @@ fun HomeTitle(
     trailing: (@Composable () -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     pushedCategory: Boolean = false,
+    trailingInset: Dp = PAGE_GUTTER,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(
         modifier = modifier.fillMaxWidth()
             .padding(
                 start = PAGE_GUTTER + (if (pushedCategory) homePushedGenreTitleLeadingInset() else 0.dp),
-                end = PAGE_GUTTER,
+                end = trailingInset,
                 top = 8.dp,
                 bottom = 8.dp,
             ),

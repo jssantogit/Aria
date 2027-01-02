@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.aria.CanonicalGenreNavigation
+import com.music.aria.AppleLibraryRoundToolbarActions
+import com.music.aria.UnifiedLibraryUiControls
+import com.music.aria.nativeTopBarBackOffset
+import com.music.aria.nativeTopBarActionsOffset
+import com.music.aria.ui.components.TopBarAccountButton
+import com.music.aria.ui.components.BottomFadeScrim
 import com.music.aria.ui.canonicalAllExploreGenres
 import com.music.aria.ui.canonicalGenreBrowseId
 import com.music.aria.ui.canonicalExploreGenreForBrowseId
@@ -237,6 +243,7 @@ class NativeCatalogRedesignPreviewTest {
         lateinit var genreScope:CoroutineScope
         val page=mutableIntStateOf(0)
         val hostChrome=mutableStateOf(false)
+        val libraryControls=UnifiedLibraryUiControls()
         val miniVisible=mutableStateOf(false)
         val previousBlur=AppSettings.reduceDynamicBlur.value
         val previousMotion=AppSettings.reduceAnimation.value
@@ -265,7 +272,8 @@ class NativeCatalogRedesignPreviewTest {
                         Surface(Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background,
                             contentColor=MaterialTheme.colorScheme.onBackground) {
                             Box(Modifier.fillMaxSize()) {
-                            val bottom=if(hostChrome.value) (if(miniVisible.value)136.dp else 80.dp) else 0.dp
+                            val bottom=if(hostChrome.value) (if(miniVisible.value)210.dp else 140.dp) else 0.dp
+                            val top=if(hostChrome.value) topBarContentPadding() else 0.dp
                             key(page.intValue) {
                                 when(page.intValue) {
                                     in 0..4 -> HomeScreen(
@@ -273,7 +281,7 @@ class NativeCatalogRedesignPreviewTest {
                                         listState=rememberLazyListState(),onItemClick={i,_->opened+=i.title},
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),
-                                        contentPadding=PaddingValues(bottom=bottom),title="Início",leadHero=true,
+                                        contentPadding=PaddingValues(top=top,bottom=bottom),title="Início",leadHero=true,
                                         expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                     )
                                     5 -> ExploreScreen(
@@ -286,7 +294,7 @@ class NativeCatalogRedesignPreviewTest {
                                         },
                                         listState=rememberLazyListState(),onCategoryClick={},
                                         onRetry={},refreshing=false,onRefresh={},
-                                        pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(bottom=bottom),
+                                        pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(top=top,bottom=bottom),
                                     )
                                     7 -> {
                                         val current=checkNotNull(genreNavigation.current)
@@ -306,13 +314,19 @@ class NativeCatalogRedesignPreviewTest {
                                                     listState=genreList,onItemClick=openGenreOrItem,
                                                     onRetry={},refreshing=false,onRefresh={},
                                                     pullState=rememberPullToRefreshState(),
-                                                    contentPadding=PaddingValues(top=88.dp,bottom=24.dp),
+                                                    contentPadding=PaddingValues(top=topBarContentPadding(),bottom=24.dp),
                                                     title=current.title,leadHero=true,reserveFloatingBackSpace=true,
                                                     shelfIdentityScope=current.tag,categoryNavigationShelf=relation,
                                                     expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                                 )
                                                 FrostedTopBar(title=expansion.value?.title.orEmpty(),scrolled=expansion.value!=null,
-                                                    transparentBackdrop=true,artworkPageChrome=true,categoryBackButton=true,showActions=false,
+                                                    transparentBackdrop=true,artworkPageChrome=true,categoryBackButton=true,separateActions=true,
+                                                    rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),backButtonOffset=nativeTopBarBackOffset(),
+                                                    actions={AppleLibraryRoundToolbarActions(
+                                                        hazeState=remember{HazeState()},showCreate=false,onCreate={},showCategoryFilters=false,
+                                                        unifiedControls=libraryControls,showPlaylistFilters=false,onPlaylistFilters={},
+                                                        showDownloadFilters=false,onDownloadFilters={},onDownloadAnchor={},exploreRoot=true,
+                                                        rootExpanded=false,onRootOpen={opened+="genre-options"},onRootAnchor={})},
                                                     onBack={
                                                         if(expansion.value!=null) expansion.value=null
                                                         else { genreNavigation.back();if(genreNavigation.current==null)page.intValue=5 }
@@ -325,7 +339,7 @@ class NativeCatalogRedesignPreviewTest {
                                         listState=rememberLazyListState(),onShelfItemClick={opened+=it.browseId.orEmpty()},
                                         onShelfItemLongPress={},onNewPlaylist={},onShowAll={},replay={},onSignIn={},
                                         onRetry={},refreshing=false,onRefresh={},pullState=rememberPullToRefreshState(),
-                                        contentPadding=PaddingValues(bottom=bottom),deviceItems=emptyList(),
+                                        contentPadding=PaddingValues(top=top,bottom=bottom),deviceItems=emptyList(),
                                         links=libraryNavigationLinks(
                                             LibraryCategoryLabels("Playlists","Artistas","Álbuns","Músicas"),
                                             listOf(LibraryLink(ShelfItem("Downloads","",null,null,"local:downloads"),Icons.Rounded.Download)),
@@ -378,6 +392,23 @@ class NativeCatalogRedesignPreviewTest {
                             }
                             if(hostChrome.value) {
                                 val haze=remember { HazeState() }
+                                // Real root route actions and page insets, in the same overlay as persistent chrome.
+                                if(page.intValue in 0..5 || page.intValue==8) {
+                                    FrostedTopBar(title="",scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
+                                        rootActionsOffset=nativeTopBarActionsOffset(page.intValue in 0..4,HomeFloatingActionRestOffset),
+                                        separateActions=page.intValue==5||page.intValue==8,
+                                        actions={
+                                            if(page.intValue in 0..4) TopBarAccountButton(account=null,onClick={},
+                                                hostedExpanded=false,onShowHostedMenu={opened+="home-options"})
+                                            else AppleLibraryRoundToolbarActions(hazeState=haze,
+                                                showCreate=page.intValue==8,onCreate={opened+="create-playlist"},
+                                                showCategoryFilters=false,unifiedControls=libraryControls,showPlaylistFilters=false,
+                                                onPlaylistFilters={},showDownloadFilters=false,onDownloadFilters={},onDownloadAnchor={},
+                                                exploreRoot=page.intValue==5,rootExpanded=false,
+                                                onRootOpen={opened+="root-options:"+page.intValue},onRootAnchor={})
+                                        })
+                                }
+                                BottomFadeScrim(Modifier.align(Alignment.BottomCenter),withMiniPlayer=miniVisible.value)
                                 val tabs=listOf(BottomTab("Início",AriaIcons.Home),BottomTab("Explorar",AriaIcons.TabExplore),
                                     BottomTab("Biblioteca",AriaIcons.TabLibrary),BottomTab("Buscar",AriaIcons.TabSearch))
                                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -502,12 +533,21 @@ class NativeCatalogRedesignPreviewTest {
                 .assertLeftPositionInRootIsEqualTo(20.dp)
             ui.onNodeWithTag("native-bottom-tab-2").assertIsNotEnabled()
             ui.onNodeWithTag("native-bottom-tab-0").assertIsSelected()
+            ui.onNodeWithTag("apple-global-more-options").assertWidthIsEqualTo(40.dp).performClick()
+            ui.runOnIdle { check(opened.last()=="home-options") }
+            val homeTitleBounds=ui.onNodeWithTag("home-title").fetchSemanticsNode().boundsInRoot
+            val homeActionBounds=ui.onNodeWithTag("apple-global-more-options").fetchSemanticsNode().boundsInRoot
+            check(homeTitleBounds.right<=homeActionBounds.left) { "Root title overlaps global overflow" }
             save("$prefix-host-home",dark)
             ui.onNodeWithTag("native-bottom-tab-1").performClick().assertIsSelected()
             ui.onNodeWithText("Jazz").assertExists()
+            ui.onNodeWithContentDescription("Mais opções de Explorar").performClick()
+            ui.runOnIdle {check(opened.last()=="root-options:5")}
             save("$prefix-host-explore",dark)
             ui.onNodeWithTag("native-bottom-tab-3").performClick().assertIsSelected()
             ui.onNodeWithText("Playlists").assertExists()
+            ui.onNodeWithContentDescription("Criar playlist").performClick()
+            ui.runOnIdle {check(opened.last()=="create-playlist")}
             save("$prefix-host-library",dark)
             ui.onNodeWithTag("native-bottom-tab-4").performClick().assertIsSelected()
             ui.onNodeWithTag("apple-search-field").assertExists()

@@ -16,3 +16,14 @@ internal fun rootLandingTitleListTopInset(
     safeContentTop: Dp,
     titleInnerTop: Dp,
 ): Dp = (safeContentTop - 52.dp - titleInnerTop).coerceAtLeast(0.dp)
+
+/** Root titles deliberately share the Y of floating actions. Reserve their
+ * actual 40dp circles, 12dp inter-circle gap and an 8dp text clearance.
+ * This is an Aria collision guard, not a claim of recovered Apple padding.
+ * A standalone/desktop heading consumes only its ordinary page gutter. */
+internal fun rootLandingTitleTrailingInset(
+    safeContentTop: Dp, pageGutter: Dp, floatingActions: Int,
+): Dp {
+    if (safeContentTop <= 0.dp || floatingActions <= 0) return pageGutter
+    return pageGutter + 40.dp * floatingActions + 12.dp * (floatingActions - 1) + 8.dp
+}

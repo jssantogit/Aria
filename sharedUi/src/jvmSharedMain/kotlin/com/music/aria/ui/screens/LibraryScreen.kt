@@ -164,9 +164,11 @@ fun LibraryScreen(
                             MaterialTheme.typography.headlineLarge,
                         ) else MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = if (navigationHome) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(
                             start = PAGE_GUTTER,
-                            end = PAGE_GUTTER,
+                            end = rootLandingTitleTrailingInset(contentPadding.calculateTopPadding(), PAGE_GUTTER, if (navigationHome) 2 else 0),
                             top = if (navigationHome) 4.dp else 8.dp,
                             bottom = if (navigationHome) 0.dp else 8.dp,
                         ),
