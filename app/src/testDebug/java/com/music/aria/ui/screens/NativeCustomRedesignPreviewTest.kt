@@ -164,6 +164,12 @@ class NativeCustomRedesignPreviewTest {
 
     private fun screens(dark:Boolean) {
         primeNativeArtworkDecoder()
+        // Every condition remains reachable through exactly one category section.
+        for(category in smartConditionCategories) {
+            val actual=composerConditionSections(category).flatMap{it.fields}
+            check(actual.size==category.fields.size && actual.toSet()==category.fields.toSet())
+        }
+        check(smartConditionCategories.flatMap{it.fields}.toSet()==SmartPlaylistRuleField.entries.toSet())
         val prior=AppUi.hostOrNull
         AppUi.install(object:AppUiHost {
             override val swipeToPlayNext=MutableStateFlow(false)
@@ -283,10 +289,16 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithTag("playlist-composer-category-list").assertExists()
             ui.onNodeWithText("Adicionar condição").assertExists()
             save("$prefix-filter-categories")
+            ui.onNodeWithText("Músicas e metadados").performClick()
+            ui.onNodeWithText("Identidade").assertExists() 
+            save("$prefix-filter-music-category")
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Tipo de lançamento"))
+            ui.onNodeWithText("Tipo de lançamento").assertExists()
+            ui.onNodeWithContentDescription("Voltar").performClick()
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
+            ui.onNodeWithText("Datas e lançamentos").performClick()
             save("$prefix-filter-fields")
-            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ano de lançamento da edição"))
-            ui.onNodeWithText("Ano de lançamento da edição").performClick()
+            ui.onNodeWithText("Ano da edição").performClick()
             ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
             save("$prefix-filter-condition")
             ui.onNodeWithTag("composer-condition-value").performTextInput("2024")
@@ -294,7 +306,14 @@ class NativeCustomRedesignPreviewTest {
             ui.waitUntil(timeoutMillis=5000) { ui.onAllNodesWithText("3 músicas para esta condição").fetchSemanticsNodes().isNotEmpty() }
             save("$prefix-filter-condition-filled")
             ui.onNodeWithContentDescription("Voltar").performClick()
-            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Gênero musical"))
+            ui.onNodeWithContentDescription("Voltar").performClick()
+            ui.onNodeWithTag("playlist-wizard-search").performTextInput("zxyzz")
+            ui.onNodeWithText("Nenhuma condição encontrada").assertExists()
+            ui.onNodeWithContentDescription("Limpar busca").performClick()
+            ui.onNodeWithTag("playlist-wizard-search").performTextInput("gênero")
+            ui.onNodeWithText("Gênero musical").assertExists()
+            ui.onNodeWithText("Gênero do arquivo local").assertExists()
+            save("$prefix-filter-condition-search")
             ui.onNodeWithText("Gênero musical").performClick()
             ui.onNodeWithText("Jazz").performClick()
             ui.onNodeWithText("Pop").performClick()

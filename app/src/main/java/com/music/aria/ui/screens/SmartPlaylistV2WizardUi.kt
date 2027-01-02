@@ -906,7 +906,7 @@ internal fun SmartPlaylistV2WizardUi(
                     start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 28.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(
-                    if (page == WizardStep.CATEGORIES) 0.dp else if (page == WizardStep.SONGS) 4.dp else 7.dp,
+                    if (page == WizardStep.CATEGORIES || page==WizardStep.FIELDS) 0.dp else if (page == WizardStep.SONGS) 4.dp else 7.dp,
                 ),
             ) {
 
@@ -941,9 +941,8 @@ internal fun SmartPlaylistV2WizardUi(
                                     modifier=Modifier.testTag("playlist-composer-contents"),
                                     onClick={page=WizardStep.SONGS},trailing={})
                             } else {
-                                val clauses=(rule as? SmartPlaylistRule.Group)?.children ?: listOf(rule)
                                 ComposerMusicRow(title=if(hasConfiguredRules)"Editar Regras" else "Adicionar condição",
-                                    subtitle=if(hasConfiguredRules) clauses.take(3).joinToString("  ·  ") { composerRuleLabel(it,names) }
+                                    subtitle=if(hasConfiguredRules) composerReadableSummary(rule,names)
                                         else "Escolha quais músicas incluir",
                                     icon=if(hasConfiguredRules)PlaylistEditorIcons.Filters else PlaylistEditorIcons.Add,
                                     minHeight=62.dp, modifier=Modifier.testTag("playlist-composer-contents"),iconTile=true,
@@ -1027,7 +1026,7 @@ internal fun SmartPlaylistV2WizardUi(
                             Box(Modifier.fillMaxWidth()) {
                                 TextButton(onClick={creatorMoreOpen=true},modifier=Modifier.testTag("playlist-creator-overflow")) {
                                     Text("Opções da playlist".let { if(filterMode)"Opções do filtro" else it },
-                                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                        color=com.music.aria.ui.theme.appleMusicKeyColor())
                                 }
                         com.music.aria.ui.components.NativeToolbarOverflowMenu(
                             expanded = creatorMoreOpen,
@@ -1523,73 +1522,53 @@ internal fun SmartPlaylistV2WizardUi(
                         }
                     }
                     WizardStep.CATEGORIES -> {
-                        val visible = smartConditionSearch(globalSearch).toSet()
-                        if(visible.isEmpty()) item {
-                            Text("Nenhuma condição encontrada.",style=MaterialTheme.typography.bodyMedium)
-                        }
-                        smartConditionCategories.forEach { category ->
-                            val fields=category.fields.filter { it in visible }
-                            if(fields.isNotEmpty()) {
-                                item(key="category-${category.id}") {
-                                    Text(category.title,style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight(590)),
-                                        modifier=Modifier.padding(top=15.dp,bottom=5.dp)
-                                            .then(if(category==smartConditionCategories.first())Modifier.testTag("playlist-composer-category-list") else Modifier))
+                        if(globalSearch.isBlank()) {
+                            item(key="suggested-conditions") {
+                                ConditionPickerCaption("Sugestões",Modifier.testTag("playlist-composer-category-list"))
+                            }
+                            items(composerSuggestedConditions,key={"suggested-"+it.name}) { field ->
+                                ConditionPickerRow(title=composerConditionPickerLabel(field),
+                                    icon=conditionFieldGlyph(field),onClick={openField(field)})
+                                ComposerMusicDivider(startInset=32.dp)
+                            }
+                            item(key="condition-categories-title") { ConditionPickerCaption("Categorias") }
+                            items(smartConditionCategories,key={"category-"+it.id}) { category ->
+                                ConditionPickerRow(title=category.title,icon=iconForConditionCategory(category.id),onClick={
+                                    selectedCategory=category
+                                    selectedFieldTab="all"
+                                    categorySearch=""
+                                    routeScrollStates.remove("FIELDS:${category.id}")
+                                    page=WizardStep.FIELDS
+                                })
+                                ComposerMusicDivider(startInset=32.dp)
+                            }
+                        } else {
+                            val matches=smartConditionSearch(globalSearch)
+                            if(matches.isEmpty()) item {
+                                Column(Modifier.fillMaxWidth().padding(vertical=28.dp),
+                                    horizontalAlignment=Alignment.CenterHorizontally,
+                                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                    Text("Nenhuma condição encontrada",style=MaterialTheme.typography.titleMedium)
+                                    Text("Tente buscar por outro termo.",style=MaterialTheme.typography.bodyMedium,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                items(fields,key={category.id+"-"+it.name}) { field ->
-                                    ComposerMusicRow(title=smartConditionLabel(field),icon=conditionFieldGlyph(field),
-                                        reserveIconSpace=true,dense=true,onClick={openField(field)})
-                                    ComposerMusicDivider(startInset=29.dp)
+                            } else {
+                                items(matches,key={"match-"+it.name}) { field ->
+                                    val category=smartConditionCategories.first { field in it.fields }
+                                    ConditionPickerRow(title=composerConditionPickerLabel(field),
+                                        subtitle=category.title, onClick={openField(field)})
+                                    ComposerMusicDivider()
                                 }
                             }
                         }
                     }
                     WizardStep.FIELDS -> {
-                        item {
-                            PlaylistWizardSearchEntry(
-                                categorySearch, {
-                                    categorySearch = it
-                                    // The search entry says "nesta categoria": it must
-                                    // search across all sub-tabs, not just the last tab
-                                    // selected while browsing the catalog.
-                                    if (it.isNotBlank()) selectedFieldTab = "all"
-                                }, "Buscar nesta categoria")
-                        }
-                        val tabs = smartConditionFieldTabs(selectedCategory)
-                        if (tabs.isNotEmpty()) item {
-                            PlaylistWizardFieldTabs(
-                                tabs = tabs,
-                                selectedKey = selectedFieldTab,
-                                onSelect = { selectedFieldTab = it },
-                            )
-                        }
-                        val selectedFields = tabs.firstOrNull { it.key == selectedFieldTab }?.fields
-                        val matches = smartConditionSearch(categorySearch, selectedCategory)
-                            .filter { selectedFields == null || it in selectedFields }
-                        if (matches.isNotEmpty()) item {
-                            PlaylistWizardFieldList(matches.map { field ->
-                                PlaylistWizardNavOption(
-                                    title = smartConditionLabel(field),
-                                    description = if (smartConditionDescription(field).startsWith(
-                                        "A condição usa somente")) "" else smartConditionDescription(field),
-                                    icon = iconForConditionCategory(selectedCategory.id),
-                                    onClick = { openField(field) },
-                                )
-                            })
-                        }
-                        if (matches.isEmpty()) item {
-                            Text(
-                                "Nenhuma condição encontrada.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 16.dp),
-                            )
-                        }
-                        if (selectedCategory.id == "library") item {
-                            Text(
-                                "Pastas e caminhos exigem arquivos locais com localização verificada.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        composerConditionSections(selectedCategory).forEachIndexed { index,section ->
+                            if(section.title!=null)item(key="section-$index") { ConditionPickerCaption(section.title) }
+                            items(section.fields,key={it.name}) { field ->
+                                ConditionPickerRow(title=composerConditionPickerLabel(field),onClick={openField(field)})
+                                ComposerMusicDivider()
+                            }
                         }
                     }
                     WizardStep.EDITOR -> {
@@ -1602,6 +1581,7 @@ internal fun SmartPlaylistV2WizardUi(
                                 ComposerMusicRow(
                                     title = composerComparisonLabel(draft.field),
                                     value = composerOperatorLabel(draft.field,draft.operator),
+                                    valueColor=com.music.aria.ui.theme.appleMusicKeyColor(),
                                     onClick = { picker = "operator" },
                                     reserveIconSpace = false,
 
@@ -1757,7 +1737,11 @@ internal fun SmartPlaylistV2WizardUi(
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         item {
-                            Text(smartConditionDescription(draft.field),style=MaterialTheme.typography.bodySmall,
+                            Text(when(draft.field) {
+                                SmartPlaylistRuleField.RELEASE_YEAR -> "Ano desta edição no MusicBrainz. Pode diferir do lançamento original."
+                                SmartPlaylistRuleField.GENRE -> "Gêneros informados pelas fontes locais ou remotas disponíveis."
+                                else -> smartConditionDescription(draft.field)
+                            },style=MaterialTheme.typography.bodySmall,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp))
                         }
                     }
@@ -2210,6 +2194,7 @@ private fun ComposerConditionEntry(value:String,onValueChange:(String)->Unit,lab
                 cursorBrush=SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
                 decorationBox={inner -> Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd,propagateMinConstraints=true) {
                     if(value.isEmpty())Text(if(label.contains("ano",ignoreCase=true))"2024" else "0",
+                        modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.End,
                         style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.72f))
                     inner()
                 }})
@@ -2306,4 +2291,64 @@ private fun conditionFieldGlyph(field:SmartPlaylistRuleField):androidx.compose.u
     SmartPlaylistRuleField.FOLDER_PATH,SmartPlaylistRuleField.LOCAL_FOLDER -> PlaylistEditorIcons.Folder
     SmartPlaylistRuleField.RELEASE_ARTWORK_REFERENCE -> PlaylistEditorIcons.Artwork
     else -> null
+}
+
+@Composable
+private fun ConditionPickerCaption(title:String,modifier:Modifier=Modifier) {
+    Text(title,modifier=modifier.fillMaxWidth().padding(top=15.dp,bottom=5.dp),
+        style=MaterialTheme.typography.bodyMedium.copy(fontSize=13.sp,fontWeight=FontWeight(590)),
+        color=MaterialTheme.colorScheme.onSurfaceVariant)
+}
+@Composable
+private fun ConditionPickerRow(title:String,
+    icon:androidx.compose.ui.graphics.vector.ImageVector?=null,subtitle:String?=null,onClick:()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button,onClick=onClick)
+        .padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+        if(icon!=null) Box(Modifier.size(21.dp),contentAlignment=Alignment.Center) {
+            Icon(icon,null,tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title,style=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,fontWeight=FontWeight.Normal),
+                color=MaterialTheme.colorScheme.onSurface)
+            if(subtitle!=null)Text(subtitle,style=MaterialTheme.typography.bodySmall,
+                color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(PlaylistEditorIcons.ChevronDown,null,
+            tint=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.8f),
+            modifier=Modifier.size(14.dp).rotate(-90f))
+    }
+}
+
+private fun composerReadableSummary(rule:SmartPlaylistRule,names:Map<String,String>):String=when(rule) {
+    is SmartPlaylistRule.Group -> {
+        val join=if(rule.join==SmartPlaylistRuleJoin.ANY) " ou " else " · "
+        val parts=rule.children.take(3).map { child ->
+            val label=composerReadableSummary(child,names)
+            if(child is SmartPlaylistRule.Group) "($label)" else label
+        }
+        parts.joinToString(join)+(if(rule.children.size>3)" · +${rule.children.size-3}" else "")
+    }
+    is SmartPlaylistRule.Not -> "Exceto ${composerReadableSummary(rule.child,names)}"
+    is SmartPlaylistRule.Comparison -> {
+        val label=when(rule.field) {
+            SmartPlaylistRuleField.GENRE -> "Gênero"
+            SmartPlaylistRuleField.TITLE -> "Título"
+            else -> composerConditionPickerLabel(rule.field)
+        }
+        val operand=rule.textValue ?: rule.value?.let { number ->
+            when(rule.field) {
+                SmartPlaylistRuleField.DURATION_MS -> (number/1000).toString().removeSuffix(".0")+" s"
+                SmartPlaylistRuleField.EXPLICIT_RATING -> number.toString().removeSuffix(".0").replace('.',',')+" ★"
+                else -> number.toString().removeSuffix(".0")
+            }
+        }.orEmpty()
+        when(rule.operator) {
+            SmartPlaylistRuleOperator.IS_PRESENT -> "$label informado"
+            SmartPlaylistRuleOperator.IS_MISSING -> "$label não informado"
+            SmartPlaylistRuleOperator.EQUAL -> "$label: $operand"
+            else -> ("$label "+operatorUiLabel(rule.operator).lowercase()+" "+operand).trim()
+        }
+    }
+    is SmartPlaylistRule.Reference -> names[rule.playlistId] ?: "Playlist indisponível"
 }

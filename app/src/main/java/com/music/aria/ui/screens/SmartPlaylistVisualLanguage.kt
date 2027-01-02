@@ -415,7 +415,7 @@ internal fun PlaylistWizardSearchEntry(
             value=value, onValueChange=onValueChange, singleLine=true,
             textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
             cursorBrush=androidx.compose.ui.graphics.SolidColor(appleMusicKeyColor()),
-            modifier=Modifier.weight(1f).padding(vertical=10.dp),
+            modifier=Modifier.weight(1f).padding(vertical=10.dp).testTag("playlist-wizard-search"),
             decorationBox={ inner ->
                 Box {
                     if(value.isEmpty()) Text(placeholder,style=MaterialTheme.typography.bodyLarge,
@@ -1016,6 +1016,7 @@ internal fun ComposerMusicRow(
     onClick:(()->Unit)?=null,trailing:(@Composable ()->Unit)?=null,
     minHeight:Dp=48.dp,modifier:Modifier=Modifier,accentAction:Boolean=false,iconTile:Boolean=false,
     dense:Boolean=false,
+    valueColor:Color=MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val foreground=if(accentAction)appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground
     Row(modifier.fillMaxWidth()
@@ -1034,8 +1035,8 @@ internal fun ComposerMusicRow(
             if(subtitleContent!=null)subtitleContent() else if(!subtitle.isNullOrBlank())Text(subtitle,
                 color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
-        if(value!=null)Text(value,modifier=Modifier.weight(.75f,fill=false),
-            style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,
+        if(value!=null)Text(value,modifier=Modifier.weight(.75f,fill=true),
+            style=MaterialTheme.typography.bodyMedium,color=valueColor,
             textAlign=TextAlign.End,maxLines=2,overflow=TextOverflow.Ellipsis)
         if(trailing!=null)trailing()
         else if(onClick!=null)Icon(PlaylistEditorIcons.ChevronDown,contentDescription=null,

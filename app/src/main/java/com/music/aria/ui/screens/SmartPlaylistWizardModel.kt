@@ -531,3 +531,57 @@ internal fun smartRuleLeafCount(rule: SmartPlaylistRule): Int = when (rule) {
 
 internal fun smartRuleJoinLabel(join: SmartPlaylistRuleJoin): String =
     if (join == SmartPlaylistRuleJoin.ALL) "Todas as condições" else "Qualquer condição"
+
+// A compact entry point, not an inferred usage ranking. All fields still
+// belong to exactly one category and global search searches the full catalog.
+internal val composerSuggestedConditions = listOf(
+    SmartPlaylistRuleField.GENRE,
+    SmartPlaylistRuleField.ARTIST_DISPLAY,
+    SmartPlaylistRuleField.EXPLICIT_RATING,
+)
+
+internal data class ComposerConditionSection(val title:String?,val fields:List<SmartPlaylistRuleField>)
+
+internal fun composerConditionSections(category:SmartConditionCategory):List<ComposerConditionSection> {
+    fun group(title:String, vararg fields:SmartPlaylistRuleField)=ComposerConditionSection(
+        title, category.fields.filter { it in fields })
+    val groups=when(category.id) {
+        "music" -> listOf(
+            group("Identidade",SmartPlaylistRuleField.TITLE,SmartPlaylistRuleField.ARTIST_DISPLAY,SmartPlaylistRuleField.RELEASE_TITLE,
+                SmartPlaylistRuleField.ALBUM_ARTIST,SmartPlaylistRuleField.TRACK_ARTIST,SmartPlaylistRuleField.COMPOSER,SmartPlaylistRuleField.ARTIST_COUNTRY),
+            group("Características musicais",SmartPlaylistRuleField.GENRE,SmartPlaylistRuleField.LOCAL_GENRE,
+                SmartPlaylistRuleField.MOOD,SmartPlaylistRuleField.STYLE,SmartPlaylistRuleField.BPM),
+            group("Organização",SmartPlaylistRuleField.TRACK_NUMBER,SmartPlaylistRuleField.DISC_NUMBER,SmartPlaylistRuleField.RELEASE_GROUP_TYPE),
+        )
+        "history" -> listOf(
+            group("Reproduções",SmartPlaylistRuleField.AUDIBLE_COMPLETIONS,SmartPlaylistRuleField.DAYS_SINCE_LAST_AUDIBLE),
+            group("Pulos",SmartPlaylistRuleField.EARLY_SKIPS,SmartPlaylistRuleField.LATE_SKIPS,
+                SmartPlaylistRuleField.TOTAL_SKIPS,SmartPlaylistRuleField.DAYS_SINCE_LAST_SKIP),
+        )
+        "library" -> listOf(
+            group("Origem",SmartPlaylistRuleField.SOURCE_KIND),
+            group("Arquivos e pastas",SmartPlaylistRuleField.FILE_PATH,SmartPlaylistRuleField.FOLDER_PATH,
+                SmartPlaylistRuleField.LOCAL_FOLDER,SmartPlaylistRuleField.LOCAL_FILE_PATH),
+        )
+        else -> listOf(ComposerConditionSection(null,category.fields))
+    }
+    // Future engine fields cannot silently disappear from the selector.
+    val remaining=category.fields.filter { field -> groups.none { field in it.fields } }
+    return (groups+if(remaining.isEmpty())emptyList() else listOf(ComposerConditionSection("Outras",remaining)))
+        .filter{it.fields.isNotEmpty()}
+}
+internal fun composerConditionPickerLabel(field:SmartPlaylistRuleField):String=when(field) {
+    SmartPlaylistRuleField.RELEASE_TITLE -> "Álbum ou lançamento"
+    SmartPlaylistRuleField.TRACK_ARTIST -> "Artistas da faixa"
+    SmartPlaylistRuleField.RELEASE_GROUP_TYPE -> "Tipo de lançamento"
+    SmartPlaylistRuleField.DAYS_SINCE_LOCAL_RATING -> "Dias desde a última avaliação"
+    SmartPlaylistRuleField.DAYS_SINCE_LAST_AUDIBLE -> "Dias desde reprodução concluída"
+    SmartPlaylistRuleField.DAYS_SINCE_LAST_SKIP -> "Dias desde o último pulo"
+    SmartPlaylistRuleField.TOTAL_SKIPS -> "Total de pulos"
+    SmartPlaylistRuleField.RELEASE_YEAR -> "Ano da edição"
+    SmartPlaylistRuleField.ORIGINAL_RELEASE_YEAR -> "Ano original"
+    SmartPlaylistRuleField.DAYS_SINCE_LOCAL_FILE_ADDED -> "Dias desde a adição local"
+    SmartPlaylistRuleField.LOCAL_FILE_EXTENSION -> "Extensão do arquivo local"
+    SmartPlaylistRuleField.LOCAL_BITRATE_KBPS -> "Bitrate local (kbps)"
+    else -> smartConditionLabel(field)
+}

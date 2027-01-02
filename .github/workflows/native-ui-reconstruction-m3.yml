@@ -72,10 +72,12 @@ jobs:
       - name: Render creator, filters and interaction components in fresh native process
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeCustomRedesignPreviewTest
-          test "$(find app/build/custom-redesign-preview -name '*.png' | wc -l)" -eq 28
+          test "$(find app/build/custom-redesign-preview -name '*.png' | wc -l)" -eq 32
           for theme in dark light; do
             test -s "app/build/custom-redesign-preview/$theme-filter-condition-filled.png"
             test -s "app/build/custom-redesign-preview/$theme-filter-genre-choices.png"
+            test -s "app/build/custom-redesign-preview/$theme-filter-music-category.png"
+            test -s "app/build/custom-redesign-preview/$theme-filter-condition-search.png"
             test -s "app/build/custom-redesign-preview/$theme-held-menu-bottom.png"
           done
       - name: Identify native runtime dependencies on failure
