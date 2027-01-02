@@ -101,7 +101,7 @@ internal fun AriaAboutContent(
     }
     SettingsGroup(topSpacing = 20.dp) {
         SettingsRow(
-            icon = Icons.Rounded.Info,
+            reserveIconSpace = false,
             title = stringResource(R.string.about_android_app_info),
             subtitle = packageName,
             onClick = onAppInfo,

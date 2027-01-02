@@ -187,10 +187,11 @@ internal fun SettingsDetailHeader(
     section: SettingsSection,
     filteredQuery: String,
     onClearFilter: () -> Unit,
+    showTitle: Boolean = true,
 ) {
     // MainActivity owns the floating top-bar back button for both hierarchy levels.
     // Rendering another arrow here would duplicate that navigation control.
-    Text(
+    if (showTitle) Text(
         text = stringResource(section.titleRes),
         // The global Back circle occupies the previous title band.
         // Match Library category headings rather than drawing behind it.

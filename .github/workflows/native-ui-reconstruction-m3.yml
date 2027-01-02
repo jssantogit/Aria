@@ -74,6 +74,15 @@ jobs:
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeLibraryRedesignPreviewTest
           test "$(find app/build/library-redesign-preview -name '*.png' | wc -l)" -eq 20
+      - name: Render real Settings navigation in a fresh native graphics process
+        run: |
+          ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeSettingsRoutesPreviewTest
+          test "$(find app/build/settings-routes-preview -name '*.png' | wc -l)" -eq 22
+          for theme in dark light; do
+            for section in playback miscellaneous appearance lyrics language downloads storage your_data performance advanced about; do
+              test -s "app/build/settings-routes-preview/$theme-settings-$section.png"
+            done
+          done
       - name: Render creator, filters and interaction components in fresh native process
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeCustomRedesignPreviewTest
@@ -105,6 +114,7 @@ jobs:
             app/build/detail-redesign-preview/*.png
             app/build/library-redesign-preview/*.png
             app/build/custom-redesign-preview/*.png
+            app/build/settings-routes-preview/*.png
             app/build/test-results/testDevDebugUnitTest/*.xml
           if-no-files-found: error
           retention-days: 14

@@ -248,6 +248,8 @@ fun FrostedTopBar(
     backButtonOffset: Dp = 0.dp,
     /** Only Home opts in: other pages retain their own large page headings. */
     showScrolledTitle: Boolean = false,
+    /** Settings detail only: reference uses one centered compact title and Back. */
+    alwaysShowCenteredTitle: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -360,7 +362,20 @@ fun FrostedTopBar(
             // Home alone opts into it as its large heading leaves the viewport.
             // This keeps the Apple Music-style hierarchy without duplicating
             // titles at the top of the unscrolled screen.
-            if (showScrolledTitle && scrolled) {
+            if (alwaysShowCenteredTitle) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center)
+                        .padding(horizontal = 64.dp)
+                        .offset(y = topChromeChildOffset(backButtonOffset))
+                        .testTag("native-settings-centered-title"),
+                )
+            } else if (showScrolledTitle && scrolled) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,

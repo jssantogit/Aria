@@ -106,6 +106,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -212,6 +213,7 @@ internal fun SettingsScreen(
     onEditSignatureApi: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    compactDetailChrome: Boolean = false,
 ) {
     val context = LocalContext.current
 
@@ -441,6 +443,7 @@ internal fun SettingsScreen(
                 section = selectedSection,
                 filteredQuery = searchQuery,
                 onClearFilter = { searchQuery = "" },
+                showTitle = !compactDetailChrome,
             )
         }
 
@@ -565,7 +568,7 @@ internal fun SettingsScreen(
                     options = OutputPcmMode.entries.map(OutputPcmMode::label),
                     selectedIndex = OutputPcmMode.entries.indexOf(outputPcmMode),
                     onSelect = { AppSettings.setOutputPcmMode(OutputPcmMode.entries[it]) },
-                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
             val preferUsbDacTitle = stringResource(R.string.prefer_usb_dac)
@@ -1067,7 +1070,7 @@ internal fun SettingsScreen(
                             AppSettings.setPerformanceRefreshRate(supportedRefreshRates[index])
                         },
                         modifier = Modifier.padding(
-                            start = TEXT_INSET,
+                            start = ROW_INSET,
                             end = ROW_INSET,
                             bottom = 14.dp,
                         ),
@@ -1156,7 +1159,7 @@ internal fun SettingsScreen(
                         AppSettings.setVisualRetentionMode(VisualRetentionMode.entries[index])
                     },
                     modifier = Modifier.padding(
-                        start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp,
+                        start = ROW_INSET, end = ROW_INSET, bottom = 14.dp,
                     ),
                 )
             }
@@ -1168,7 +1171,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(
-                        start = TEXT_INSET, end = ROW_INSET,
+                        start = ROW_INSET, end = ROW_INSET,
                         top = 14.dp, bottom = 6.dp,
                     ),
                 )
@@ -1221,7 +1224,7 @@ internal fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(
-                            start = TEXT_INSET, end = ROW_INSET,
+                            start = ROW_INSET, end = ROW_INSET,
                             top = 14.dp, bottom = 6.dp,
                         ),
                     )
@@ -2020,7 +2023,10 @@ private fun DownloadQualitySheet(
 // ---- Building blocks --------------------------------------------------------
 
 internal val GroupShape = RoundedCornerShape(NativeVisualMetrics.settingsGroupRadius)
-internal val GROUP_INSET = 16.dp
+internal val GROUP_INSET = NativeVisualMetrics.pageInset
+// The observed 1635 Settings renderer has text-first rows. Only real Settings
+// groups opt in; playlist/provider editors keep their explicit artwork slots.
+private val LocalPlainSettingsRows = staticCompositionLocalOf { false }
 internal val ROW_INSET = NativeVisualMetrics.settingsRowHorizontalInset
 internal val ICON_SIZE = 22.dp
 internal val ICON_GAP = 14.dp
@@ -2111,20 +2117,22 @@ private fun SearchableSettingsGroup(
     ) {
         scope.entries.forEachIndexed { index, entry ->
             when {
-                index > 0 && entry.divided -> RowDivider()
+                index > 0 && entry.divided -> RowDivider(startInset = ROW_INSET)
                 // An undivided row is drawn tight to the top because something
                 // it belongs to is usually above it. Filtered down to itself it
                 // has nothing to sit under, so it is given that room back.
                 index == 0 && !entry.divided -> Spacer(Modifier.height(10.dp))
             }
-            if (onSearchNavigate == null) {
-                entry.content()
-            } else {
-                SettingsSearchDestination(
-                    section = destination,
-                    title = entry.title,
-                    onNavigate = { _, title -> onSearchNavigate(title) },
-                )
+            CompositionLocalProvider(LocalPlainSettingsRows provides true) {
+                if (onSearchNavigate == null) {
+                    entry.content()
+                } else {
+                    SettingsSearchDestination(
+                        section = destination,
+                        title = entry.title,
+                        onNavigate = { _, title -> onSearchNavigate(title) },
+                    )
+                }
             }
         }
     }
@@ -2148,7 +2156,7 @@ internal fun SettingsGroup(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(
-                start = GROUP_INSET + 4.dp,
+                start = GROUP_INSET + 16.dp,
                 end = GROUP_INSET,
                 top = 26.dp,
                 bottom = 8.dp,
@@ -2166,8 +2174,8 @@ internal fun SettingsGroup(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(
-                start = GROUP_INSET + 4.dp,
-                end = GROUP_INSET + 4.dp,
+                start = GROUP_INSET + 16.dp,
+                end = GROUP_INSET + 16.dp,
                 top = 8.dp,
             ),
         )
@@ -2175,7 +2183,7 @@ internal fun SettingsGroup(
 }
 
 /** Canonical Settings card surface, also used by first-party editors.
- * The caller owns external margins; SettingsGroup keeps its 16dp inset.
+ * The caller owns external margins; SettingsGroup uses the calibrated 20dp outer inset.
  */
 @Composable
 internal fun SettingsGroupSurface(
@@ -2240,6 +2248,7 @@ internal fun SettingsRow(
     minHeight: Dp = if (subtitle != null || subtitleContent != null) 66.dp else 52.dp,
     modifier: Modifier = Modifier,
 ) {
+    val textFirst = LocalPlainSettingsRows.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -2255,21 +2264,21 @@ internal fun SettingsRow(
                 }
             )
             .alpha(if (enabled) 1f else 0.45f)
-            .heightIn(min = minHeight)
+            .heightIn(min = if (textFirst) minHeight.coerceAtLeast(NativeVisualMetrics.settingsRowHeight) else minHeight)
             .padding(horizontal = ROW_INSET, vertical = if (trailing != null)
                 NativeVisualMetrics.settingsControlRowVerticalInset else NativeVisualMetrics.settingsRowVerticalInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
             leading()
-        } else if (iconPainter != null) {
+        } else if (!textFirst && iconPainter != null) {
             Icon(
                 painter = iconPainter,
                 contentDescription = null,
                 tint = iconTint,
                 modifier = Modifier.size(ICON_SIZE),
             )
-        } else if (icon != null) {
+        } else if (!textFirst && icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
@@ -2277,7 +2286,7 @@ internal fun SettingsRow(
                 modifier = Modifier.size(ICON_SIZE),
             )
         }
-        if (leading != null || reserveIconSpace || icon != null || iconPainter != null) {
+        if (leading != null || (!textFirst && (reserveIconSpace || icon != null || iconPainter != null))) {
             Spacer(Modifier.width(ICON_GAP))
         }
         Column(Modifier.weight(1f)) {
@@ -2294,6 +2303,7 @@ internal fun SettingsRow(
                     Badge(badge)
                 }
             }
+            if (textFirst && (subtitleContent != null || subtitle != null)) Spacer(Modifier.height(4.dp))
             if (subtitleContent != null) {
                 subtitleContent()
             } else if (subtitle != null) {
@@ -2411,15 +2421,18 @@ internal fun SliderRow(
     subtitle: String? = null,
 ) {
     val colors = appleSettingsSliderColors()
+    val textFirst = LocalPlainSettingsRows.current
     Column(Modifier.padding(start = ROW_INSET, end = ROW_INSET, top = 12.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(ICON_SIZE),
-            )
-            Spacer(Modifier.width(ICON_GAP))
+            if (!textFirst) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(ICON_SIZE),
+                )
+                Spacer(Modifier.width(ICON_GAP))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -2457,7 +2470,7 @@ internal fun SliderRow(
                     drawTick = { _, _ -> },
                 )
             },
-            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            modifier = Modifier.padding(start = if (textFirst) 0.dp else ICON_SIZE + ICON_GAP),
         )
     }
 }

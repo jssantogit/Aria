@@ -6035,6 +6035,7 @@ private fun AriaApp(
                         SettingsScreen(
                             windowWidth = windowWidth,
                             selectedSection = settingsSection,
+                            compactDetailChrome = settingsSubScreen == null && settingsSection != null,
                             onSelectSection = {
                                 if(it==null) finishMusicSetting()
                                 else if(it==SettingsSection.SOURCES){
@@ -6930,6 +6931,8 @@ private fun AriaApp(
 
                 // Provedores owns its REA floating controls and large title:
                 // do not paint an empty second toolbar over its header.
+                val settingsDetailChrome = pageRouteKey == "settings" && showSettings &&
+                    settingsSubScreen == null && settingsSection != null
                 if (!showSources) FrostedTopBar(
                     title = when {
                         showSpotify && detail == null -> stringResource(R.string.spotify)
@@ -6981,7 +6984,7 @@ private fun AriaApp(
                     // Root and detail toolbar actions share independent circular
                     // surfaces; only Search's editable root field uses this slot.
                     // The global ⋮ owns Settings rather than an account avatar.
-                    showActions = !appleSearchRootChrome && !showSources,
+                    showActions = !appleSearchRootChrome && !showSources && !settingsDetailChrome,
                     separateActions = appleLibraryRoundChrome,
                     // Home alone retracts on scroll. At rest, every route
                     // (including Search's field) shares the same floating Y.
@@ -6997,6 +7000,7 @@ private fun AriaApp(
                     // Only show its compact replacement when item 0 has left
                     // the LazyColumn viewport.
                     showScrolledTitle = homeRootVisible && homeListState.firstVisibleItemIndex > 0,
+                    alwaysShowCenteredTitle = settingsDetailChrome,
                     backButtonHazeState = hazeState,
                     trailingTitle = if (visualDetail != null && detailActiveShelf != null)
                         visualDetail.title else null,
