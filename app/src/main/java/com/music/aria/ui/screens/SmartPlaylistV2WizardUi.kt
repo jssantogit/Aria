@@ -1546,7 +1546,7 @@ internal fun SmartPlaylistV2WizardUi(
                                             page = WizardStep.FIELDS
                                         },
                                     )
-                                }, modifier = Modifier.fillParentMaxHeight(0.78f), distributeRows = true)
+                                })
                             }
                         }
                     }
