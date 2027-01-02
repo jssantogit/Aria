@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "source_head": "ea8ec38627dc8122a9d193888a98216e00a7122b",
+  "visual_run": 53283718566,
+  "gate_checked": true,
+  "reviewed_pngs": 174,
+  "reviewed_changed": 18,
+  "identical_pixels": 156,
+  "android_regressions": 127,
+  "shared_ui_regressions": 203,
+  "purpose": "authorized physical smoke after visual fidelity gate; not release"
+}
