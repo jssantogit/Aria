@@ -138,13 +138,38 @@ class NativeLibraryRedesignPreviewTest {
         if(i%2==0)canvas.drawRect(90f,280f,390f,340f,paint)
         else canvas.drawCircle(350f,120f,68f,paint)
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
-        return file.toURI().toString()
+        // CanonicalUnifiedArtwork accepts verified local file:// or content:// URIs.
+        // java.io.File.toURI() emits file:/, which intentionally hits its placeholder.
+        return android.net.Uri.fromFile(file).toString()
     }
 
 
 
     private fun save(name:String) {
         ui.waitForIdle()
+        // Compose idle does not mean Coil finished loading the local PNG.
+        // Check a painted blue/teal cover before accepting these populated
+        // category snapshots, rather than silently capturing placeholders.
+        if(name.contains("-library-") && !name.endsWith("-playlists") &&
+            !name.endsWith("-offline")) {
+            ui.waitUntil(10000) {
+                ui.runOnIdle {
+                    val probe=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
+                    host.draw(Canvas(probe))
+                    var coolPixels=0
+                    for(y in probe.height/6 until probe.height*9/10 step 12)
+                        for(x in probe.width/20 until probe.width*19/20 step 12) {
+                            val c=probe.getPixel(x,y)
+                            val r=android.graphics.Color.red(c)
+                            val g=android.graphics.Color.green(c)
+                            val b=android.graphics.Color.blue(c)
+                            if(b>r+15 && g>r+10 && b>45)coolPixels++
+                        }
+                    probe.recycle()
+                    coolPixels>12
+                }
+            }
+        }
         val target=File("build/library-redesign-preview/$name.png")
         checkNotNull(target.parentFile).mkdirs()
         val bitmap=ui.runOnIdle {
@@ -173,7 +198,7 @@ class NativeLibraryRedesignPreviewTest {
             @Composable override fun downloadedIds():Set<String> = emptySet()
         })
         val covers=names.indices.map(::artwork)
-        val rows=names.mapIndexed { i,n->V2DisplayRow(id="fixture-$i",title=n,artist="Lumina") }
+        val rows=names.mapIndexed { i,n->V2DisplayRow(id="fixture-$i",title=n,artist="Lumina",localArtworkUri=covers[i]) }
         val progress=listOf(DownloadProgress.Running(.42f),DownloadProgress.Queued,DownloadProgress.Done,
             DownloadProgress.Failed("Conexão interrompida"))
         val downloads=progress.mapIndexed { i,p->DownloadSession.Item(

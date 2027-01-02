@@ -60,11 +60,14 @@ jobs:
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests com.music.aria.ui.screens.NativeCatalogRedesignPreviewTest
           test "$(find app/build/music-preview -name '*.png' | wc -l)" -eq 22
-          test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 38
+          test "$(find app/build/catalog-redesign-preview -name '*.png' | wc -l)" -eq 48
           for theme in dark light; do
             test -s "app/build/catalog-redesign-preview/$theme-genre-jazz.png"
             test -s "app/build/catalog-redesign-preview/$theme-genre-relations-expanded.png"
             test -s "app/build/catalog-redesign-preview/$theme-subgenre-bebop.png"
+            for state in home explore library search mini; do
+              test -s "app/build/catalog-redesign-preview/$theme-host-$state.png"
+            done
             for state in artists albums songs playlists empty editing local; do
               test -s "app/build/catalog-redesign-preview/$theme-search-$state.png"
             done

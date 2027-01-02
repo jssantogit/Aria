@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
 import com.music.aria.ui.theme.ariaAccentColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -87,9 +89,19 @@ import dev.chrisbanes.haze.materials.HazeMaterials
  * Geometry is from the documented Android resources (62dp navigation, 48dp
  * miniplayer), not a pixel-to-dp conversion of the cropped reference image.
  */
-private val AppleNightSurface = Color(0xFF2B2B2D)
-private val AppleWhite = Color(0xFFF9F9FB)
-private val AppleSecondary = Color(0xFFB6B6BB)
+/** Material layer tokens documented in 1635; reduced blur uses their solid
+ * fallback, while the live Haze layer still samples the page underneath. */
+internal data class AppleChromePalette(
+    val surface: Color, val label: Color, val secondary: Color, val stroke: Color,
+)
+internal fun appleMusicChromePalette(dark: Boolean) = if (dark)
+    AppleChromePalette(Color(0xFF262628), Color(0xFFF9F9FB), Color(0xFFB6B6BB), Color.White.copy(alpha=.20f))
+else
+    AppleChromePalette(Color(0xFFF5F5F7), Color(0xFF18181B), Color(0xFF6D6D72), Color.Black.copy(alpha=.10f))
+
+@Composable
+private fun currentAppleMusicChromePalette() =
+    appleMusicChromePalette(MaterialTheme.colorScheme.background.luminance() < .5f)
 private val ApplePillShape = RoundedCornerShape(percent = 50)
 
 /**
@@ -135,14 +147,13 @@ internal data class AppleMiniPlayerTextSpec(
 
 internal fun appleMiniPlayerTextForWidthDp(availableWidthDp: Int): AppleMiniPlayerTextSpec =
     if (availableWidthDp >= 675) {
-        AppleMiniPlayerTextSpec(15.sp, 15.sp, FontWeight.SemiBold)
+        AppleMiniPlayerTextSpec(15.sp, 15.sp, NativeTypographyMetrics.semibold)
     } else {
-        // The bundled font's nearest supported weight to the Apple
-        // variable font's declared 510 is Medium (500).
+        // Use the existing Aria font alias for the documented 510 role.
         AppleMiniPlayerTextSpec(
             AppleMusicChromeMetrics.titleSize,
             AppleMusicChromeMetrics.artistSize,
-            FontWeight.Medium,
+            NativeTypographyMetrics.medium,
         )
     }
 
@@ -240,20 +251,20 @@ internal fun appleMusicMiniPlayerPlayPauseIcon(isPlaying: Boolean): Int =
 
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-private fun Modifier.appleMusicChrome(hazeState: HazeState): Modifier {
+private fun Modifier.appleMusicChrome(hazeState: HazeState, palette: AppleChromePalette): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     return clip(ApplePillShape)
         .then(
             if (reduceDynamicBlur) {
-                Modifier.background(AppleNightSurface)
+                Modifier.background(palette.surface)
             } else {
                 Modifier.optimizedHazeEffect(
                     state = hazeState,
-                    style = HazeMaterials.regular(AppleNightSurface),
+                    style = HazeMaterials.regular(palette.surface),
                 )
             },
         )
-        .border(0.5.dp, Color.White.copy(alpha = 0.12f), ApplePillShape)
+        .border(0.5.dp, palette.stroke, ApplePillShape)
 }
 
 @Composable
@@ -273,6 +284,7 @@ fun AppleMusicBottomBar(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val selectionAccent = ariaAccentColor()
+    val palette = currentAppleMusicChromePalette()
 
     Row(
         modifier = modifier
@@ -281,7 +293,8 @@ fun AppleMusicBottomBar(
             .padding(bottom = 2.dp)
             .fillMaxWidth()
             .height(AppleMusicChromeMetrics.navigationHeight)
-            .appleMusicChrome(hazeState)
+            .testTag("native-bottom-navigation")
+            .appleMusicChrome(hazeState, palette)
             .padding(horizontal = 5.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -291,9 +304,9 @@ fun AppleMusicBottomBar(
             val enabled = destination != null
             val selected = selectedVisibleIndex == visibleIndex
             val targetTint = when {
-                !enabled -> AppleWhite.copy(alpha = 0.34f)
+                !enabled -> palette.label.copy(alpha = 0.34f)
                 selected -> selectionAccent
-                else -> AppleWhite
+                else -> palette.label
             }
             val tint by animateColorAsState(
                 targetValue = targetTint,
@@ -317,6 +330,7 @@ fun AppleMusicBottomBar(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("native-bottom-tab-$visibleIndex")
                     .selectable(
                         selected = selected,
                         enabled = enabled,
@@ -352,8 +366,9 @@ fun AppleMusicBottomBar(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = label,
-                    fontSize = AppleMusicChromeMetrics.navigationLabelSize,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    style = NativeTypographyMetrics.resize(MaterialTheme.typography.labelSmall,
+                        AppleMusicChromeMetrics.navigationLabelSize.value.toInt(),
+                        if (selected) NativeTypographyMetrics.semibold else NativeTypographyMetrics.medium),
                     color = tint,
                     maxLines = 1,
                     softWrap = false,
@@ -387,6 +402,7 @@ fun AppleMusicMiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val palette = currentAppleMusicChromePalette()
     val miniText = appleMiniPlayerTextForWidthDp(
         LocalConfiguration.current.screenWidthDp,
     )
@@ -489,7 +505,8 @@ fun AppleMusicMiniPlayer(
             )
             .fillMaxWidth()
             .height(AppleMusicChromeMetrics.miniPlayerHeight)
-            .appleMusicChrome(hazeState)
+            .testTag("native-mini-player-chrome")
+            .appleMusicChrome(hazeState, palette)
             .clickable(onClick = onExpand),
     ) {
         Row(
@@ -517,7 +534,7 @@ fun AppleMusicMiniPlayer(
                     .playerDockArt(dock, 6.dp)
                     .clip(artCorner)
                     .thumbnailBorder(artCorner)
-                    .background(AppleNightSurface),
+                    .background(palette.surface),
             ) {
                 trackTransition.Crossfade(
                     animationSpec = tween(trackFade),
@@ -539,21 +556,15 @@ fun AppleMusicMiniPlayer(
                 Column(verticalArrangement = Arrangement.Center) {
                     ExplicitSongTitle(
                         song = displayedSong,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = miniText.titleSize,
-                            lineHeight = 18.sp,
-                            fontWeight = miniText.titleWeight,
-                        ),
-                        color = AppleWhite,
+                        style = NativeTypographyMetrics.resize(MaterialTheme.typography.titleMedium,
+                            miniText.titleSize.value.toInt(), miniText.titleWeight),
+                        color = palette.label,
                     )
                     Text(
                         text = displayedSong.artist,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = miniText.artistSize,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.Normal,
-                        ),
-                        color = AppleSecondary,
+                        style = NativeTypographyMetrics.resize(MaterialTheme.typography.bodyMedium,
+                            miniText.artistSize.value.toInt(), FontWeight.Normal),
+                        color = palette.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -575,7 +586,7 @@ fun AppleMusicMiniPlayer(
                 ) { (loading, playing) ->
                     if (loading) {
                         MiniPlayerLoadingIndicator(
-                            color = AppleWhite,
+                            color = palette.label,
                             size = 20.dp,
                             reduceMotion = reduceMotion,
                         )
@@ -583,7 +594,7 @@ fun AppleMusicMiniPlayer(
                         Icon(
                             painter = painterResource(appleMusicMiniPlayerPlayPauseIcon(playing)),
                             contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                            tint = AppleWhite,
+                            tint = palette.label,
                             modifier = Modifier.size(AppleMusicChromeMetrics.playGlyphSize),
                         )
                     }
@@ -602,7 +613,7 @@ fun AppleMusicMiniPlayer(
                 Icon(
                     painter = painterResource(R.drawable.apple_music_mp_next),
                     contentDescription = stringResource(R.string.widget_next),
-                    tint = AppleWhite.copy(alpha = if (controlsLocked) 0.34f else 1f),
+                    tint = palette.label.copy(alpha = if (controlsLocked) 0.34f else 1f),
                     modifier = Modifier.size(AppleMusicChromeMetrics.nextGlyphSize),
                 )
             }

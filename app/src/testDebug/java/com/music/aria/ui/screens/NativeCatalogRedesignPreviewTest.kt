@@ -17,6 +17,14 @@ import com.music.aria.ui.canonicalGenreBrowseId
 import com.music.aria.ui.canonicalExploreGenreForBrowseId
 import com.music.aria.ui.canonicalExploreGenreRelationsShelf
 import com.music.aria.ui.components.FrostedTopBar
+import com.music.aria.ui.components.AppleMusicBottomBar
+import com.music.aria.ui.components.AppleMusicMiniPlayer
+import com.music.aria.ui.components.BottomTab
+import com.music.aria.ui.icons.AriaIcons
+import com.music.aria.data.settings.AppSettings
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import com.music.aria.ui.components.HomeFloatingActionRestOffset
 import com.music.aria.ui.components.topBarContentPadding
 import kotlinx.coroutines.CoroutineScope
@@ -228,6 +236,11 @@ class NativeCatalogRedesignPreviewTest {
         lateinit var genreList:LazyListState
         lateinit var genreScope:CoroutineScope
         val page=mutableIntStateOf(0)
+        val hostChrome=mutableStateOf(false)
+        val miniVisible=mutableStateOf(false)
+        val previousBlur=AppSettings.reduceDynamicBlur.value
+        val previousMotion=AppSettings.reduceAnimation.value
+        // The persistent chrome fixture selects its solid path only when mounted.
         val expansion=mutableStateOf<CatalogShelfExpansionKey?>(null)
         val prefix=if(dark)"dark" else "light"
         val selectedFilter=mutableStateOf(SearchFilter.ALL)
@@ -251,6 +264,8 @@ class NativeCatalogRedesignPreviewTest {
                     CompositionLocalProvider(LocalReduceAnimations provides true) {
                         Surface(Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background,
                             contentColor=MaterialTheme.colorScheme.onBackground) {
+                            Box(Modifier.fillMaxSize()) {
+                            val bottom=if(hostChrome.value) (if(miniVisible.value)136.dp else 80.dp) else 0.dp
                             key(page.intValue) {
                                 when(page.intValue) {
                                     in 0..4 -> HomeScreen(
@@ -258,7 +273,7 @@ class NativeCatalogRedesignPreviewTest {
                                         listState=rememberLazyListState(),onItemClick={i,_->opened+=i.title},
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),
-                                        contentPadding=PaddingValues(0.dp),title="Início",leadHero=true,
+                                        contentPadding=PaddingValues(bottom=bottom),title="Início",leadHero=true,
                                         expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                     )
                                     5 -> ExploreScreen(
@@ -271,7 +286,7 @@ class NativeCatalogRedesignPreviewTest {
                                         },
                                         listState=rememberLazyListState(),onCategoryClick={},
                                         onRetry={},refreshing=false,onRefresh={},
-                                        pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(0.dp),
+                                        pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(bottom=bottom),
                                     )
                                     7 -> {
                                         val current=checkNotNull(genreNavigation.current)
@@ -305,6 +320,17 @@ class NativeCatalogRedesignPreviewTest {
                                             }
                                         }
                                     }
+                                    8 -> LibraryScreen(signedIn=false,
+                                        state=UiState.Success(LibraryPage(emptyList(),emptyList(),emptyList())),
+                                        listState=rememberLazyListState(),onShelfItemClick={opened+=it.browseId.orEmpty()},
+                                        onShelfItemLongPress={},onNewPlaylist={},onShowAll={},replay={},onSignIn={},
+                                        onRetry={},refreshing=false,onRefresh={},pullState=rememberPullToRefreshState(),
+                                        contentPadding=PaddingValues(bottom=bottom),deviceItems=emptyList(),
+                                        links=libraryNavigationLinks(
+                                            LibraryCategoryLabels("Playlists","Artistas","Álbuns","Músicas"),
+                                            listOf(LibraryLink(ShelfItem("Downloads","",null,null,"local:downloads"),Icons.Rounded.Download)),
+                                            onOpenPlaylists={},onOpenLocalCategory={}),
+                                        navigationHome=true)
                                     else -> Box(Modifier.fillMaxSize()) {
                                         val filter=selectedFilter.value
                                         val rows=if(searchEmpty.value) emptyList() else when(filter) {
@@ -325,7 +351,7 @@ class NativeCatalogRedesignPreviewTest {
                                             onTopResultPlay={},onTopResultPlaylist={},onBrowseClick={},
                                             history=emptyList(),suggestions=emptyList(),typeaheadResults=emptyList(),
                                             onSubmit={committed.value=true},onSuggestionClick={},onHistoryClick={},onHistoryRemove={},onHistoryClear={},
-                                            contentPadding=PaddingValues(bottom=24.dp),topPadding=topBarContentPadding(),showField=false,
+                                            contentPadding=PaddingValues(bottom=24.dp+bottom),topPadding=topBarContentPadding(),showField=false,
                                             searchingCanonical=origin.intValue==0,searchCommitted=committed.value,
                                             appleResultTabs=true,verifiedPublicCatalog=origin.intValue==0,
                                             searchingLibrary=origin.intValue==1,
@@ -349,6 +375,23 @@ class NativeCatalogRedesignPreviewTest {
                                             })
                                     }
                                 }
+                            }
+                            if(hostChrome.value) {
+                                val haze=remember { HazeState() }
+                                val tabs=listOf(BottomTab("Início",AriaIcons.Home),BottomTab("Explorar",AriaIcons.TabExplore),
+                                    BottomTab("Biblioteca",AriaIcons.TabLibrary),BottomTab("Buscar",AriaIcons.TabSearch))
+                                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                                    if(miniVisible.value) {
+                                        AppleMusicMiniPlayer(song=localSong,isPlaying=false,isLoading=false,hazeState=haze,
+                                            onPlayPause={opened+="fixture-mini-play"},onNext={opened+="fixture-mini-next"},
+                                            onPrevious={},onExpand={opened+="fixture-mini-expand"})
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                    AppleMusicBottomBar(tabs,selectedIndex=when(page.intValue) {
+                                        5,7->1;8->2;6->3;else->0
+                                    },onTabSelected={ page.intValue=when(it){0->0;1->5;2->8;else->6} },hazeState=haze)
+                                }
+                            }
                             }
                         }
                     }
@@ -448,7 +491,34 @@ class NativeCatalogRedesignPreviewTest {
             ui.onNodeWithTag("native-local-search-row-divider",useUnmergedTree=true).assertExists()
             ui.onNodeWithTag("apple-selected-result-indicator",useUnmergedTree=true).assertDoesNotExist()
             save("$prefix-search-local",dark)
+            // Mount the persistent chrome on actual roots; use all four real
+            // tab callbacks, no invented Radio destination or actual audio.
+            ui.runOnIdle {
+                AppSettings.reduceDynamicBlur.value=true
+                AppSettings.reduceAnimation.value=true
+                hostChrome.value=true;page.intValue=0
+            }
+            ui.onNodeWithTag("native-bottom-navigation").assertHeightIsEqualTo(62.dp)
+                .assertLeftPositionInRootIsEqualTo(20.dp)
+            ui.onNodeWithTag("native-bottom-tab-2").assertIsNotEnabled()
+            ui.onNodeWithTag("native-bottom-tab-0").assertIsSelected()
+            save("$prefix-host-home",dark)
+            ui.onNodeWithTag("native-bottom-tab-1").performClick().assertIsSelected()
+            ui.onNodeWithText("Jazz").assertExists()
+            save("$prefix-host-explore",dark)
+            ui.onNodeWithTag("native-bottom-tab-3").performClick().assertIsSelected()
+            ui.onNodeWithText("Playlists").assertExists()
+            save("$prefix-host-library",dark)
+            ui.onNodeWithTag("native-bottom-tab-4").performClick().assertIsSelected()
+            ui.onNodeWithTag("apple-search-field").assertExists()
+            save("$prefix-host-search",dark)
+            ui.runOnIdle { miniVisible.value=true }
+            ui.onNodeWithTag("native-mini-player-chrome").assertHeightIsEqualTo(48.dp)
+                .assertLeftPositionInRootIsEqualTo(20.dp)
+            save("$prefix-host-mini",dark)
         } finally {
+            AppSettings.reduceDynamicBlur.value=previousBlur
+            AppSettings.reduceAnimation.value=previousMotion
             prior?.let(AppUi::install)
             previousPlayerHost?.let(PlayerPlatform::install)
         }

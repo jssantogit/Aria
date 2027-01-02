@@ -1,5 +1,8 @@
 package com.music.aria.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.music.aria.ui.theme.ariaAccentColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
@@ -25,6 +28,21 @@ class AppleMusicBottomBarVisualMetricsTest {
     fun bothCapsulesKeepReferenceSideMargins() {
         // The original 10dp margin occupied about half the reference gap.
         assertEquals(20.dp, AppleMusicChromeMetrics.pillHorizontalInset)
+    }
+
+    @Test
+    fun solidFallbackChromeHasThemeAwareContrast() {
+        fun contrast(a: Color,b: Color):Float {
+            val x=a.luminance();val y=b.luminance()
+            return (maxOf(x,y)+.05f)/(minOf(x,y)+.05f)
+        }
+        for(dark in listOf(true,false)) {
+            val palette=appleMusicChromePalette(dark)
+            assertEquals(if(dark) Color(0xFF262628) else Color(0xFFF5F5F7),palette.surface)
+            assertTrue(contrast(palette.label,palette.surface)>=4.5f)
+            assertTrue(contrast(palette.secondary,palette.surface)>=4.5f)
+            assertTrue(contrast(ariaAccentColor(dark),palette.surface)>=4.5f)
+        }
     }
 
     @Test
