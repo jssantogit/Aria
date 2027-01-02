@@ -48,7 +48,38 @@ class CanonicalStaticPlaylistStoreTest {
         }
     }
 
-    @Test fun customCoverOnlyAcceptsExplicitContentDocumentUri() {
+    @Test fun generatedCoverIsReadableAfterSaveAndRetryKeepsOnePlaylist() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, SmartPlaylistDefinitionDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val repo = CanonicalStaticPlaylistRepository(db.staticPlaylistDao())
+            val cover = com.music.aria.ui.screens.persistComposerDesignedCover(context, "Viagem", 1)
+            val uri = android.net.Uri.parse(cover)
+            assertEquals("content", uri.scheme)
+            assertEquals(context.packageName + ".fileprovider", uri.authority)
+            val draft = SavedCanonicalStaticPlaylist("normal-cover", "Viagem", emptyList(), coverUri = cover)
+            repo.save(draft)
+            assertEquals(draft, repo.list().single())
+            val updated = draft.copy(recordingIds = listOf("second", "first"), sourceProviderKey = "local-mediastore")
+            repo.save(updated)
+            val saved = repo.list().single()
+            assertEquals(updated, saved)
+            assertEquals(cover, com.music.aria.ui.screens.persistComposerDesignedCover(context, "Viagem", 1))
+            val descriptor = context.contentResolver.openFileDescriptor(android.net.Uri.parse(requireNotNull(saved.coverUri)), "r")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(descriptor)).use {
+                assertTrue(it.read() >= 0)
+            }
+            assertTrue(runCatching {
+                androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider",
+                    java.io.File(context.filesDir, "outside-cover-directory.png"))
+            }.isFailure)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun customCoverOnlyAcceptsContentUri() {
         validateCanonicalPlaylistCoverUri(null)
         validateCanonicalPlaylistCoverUri("content://media/document/cover-1")
         assertTrue(runCatching {

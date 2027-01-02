@@ -51,6 +51,9 @@ class SmartPlaylistV2DefinitionStoreTest {
             assertEquals(query, modern.list().single().query)
             assertEquals("Somente favoritas", modern.list().single().description)
             assertEquals("content://media/picker/image/25", modern.list().single().coverUri)
+            val generated = com.music.aria.ui.screens.persistComposerDesignedCover(context, "New", 1)
+            modern.save(modern.list().single().copy(coverUri = generated))
+            assertEquals(generated, modern.list().single().coverUri)
             assertEquals("Old", legacy.list().single().name)
             assertEquals(4.0, legacy.list().single().query.minimumExplicitRating)
         } finally {

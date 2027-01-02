@@ -391,6 +391,8 @@ internal fun SmartPlaylistV2BuilderScreen(
     var filtersFailure by remember { mutableStateOf(false) }
     var legacyFailure by remember { mutableStateOf(false) }
     var editorEpoch by remember { mutableStateOf(0) }
+    // Retrying after a successful write must update this draft, never insert a second row.
+    val normalDraftId = remember(editorEpoch) { UUID.randomUUID().toString() }
     var showWizard by remember { mutableStateOf(true) }
     var manageTab by remember { mutableStateOf(SmartPlaylistManageTab.FILTERS) }
     var pendingDeletion by remember { mutableStateOf<PendingSmartDeletion?>(null) }
@@ -724,7 +726,13 @@ internal fun SmartPlaylistV2BuilderScreen(
             normalLoading = false
         }
     }
-    LaunchedEffect(normalMode, normalSelectedIds, normalSourceProviderKey) {
+    // Reordering changes display order only. Fetch metadata on membership or source changes.
+    val normalMembers = remember(normalSelectedIds) { normalSelectedIds.toSet() }
+    val orderedNormalRows = remember(normalSelectedRows, normalSelectedIds) {
+        val byId = normalSelectedRows.associateBy { it.id }
+        normalSelectedIds.mapNotNull { byId[it] }
+    }
+    LaunchedEffect(normalMode, normalMembers, normalSourceProviderKey) {
         if (!normalMode) return@LaunchedEffect
         try {
             normalSelectedRows = canonicalNormalPlaylistSelectedRows(
@@ -1007,7 +1015,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                     normalMode = normalMode,
                     editingNormalId = editingNormalId,
                     normalRows = normalRows,
-                    normalSelectedRows = normalSelectedRows,
+                    normalSelectedRows = orderedNormalRows,
                     normalSelectedIds = normalSelectedIds,
                     normalSearch = normalSearch,
                     normalLoading = normalLoading,
@@ -1152,35 +1160,42 @@ internal fun SmartPlaylistV2BuilderScreen(
                             loading = true
                             scope.launch {
                                 try {
-                                    val id = editingNormalId ?: UUID.randomUUID().toString()
+                                    val id = editingNormalId ?: normalDraftId
+                                    val members = normalSelectedIds.toList()
+                                    val provider = normalSourceProviderKey
+                                    val title = name.trim()
+                                    val notes = description.trim()
+                                    val design = designedCover
+                                    val picked = coverUri
+                                    error = null
                                     val sourceValid = withContext(Dispatchers.IO) {
                                         // Revalidate the same RecordingIds when a
                                         // Library-launched wizard saves. Switching
                                         // source inside the wizard cannot silently
                                         // persist songs absent from that provider.
                                         val valid = if (embeddedInLibrary &&
-                                            normalSelectedIds.isNotEmpty()) {
+                                            members.isNotEmpty()) {
                                             val currentSources = canonicalAvailablePlaylistSourceKeys(
                                                 context.applicationContext,
                                             )
-                                            val keys = normalSourceProviderKey?.let { key ->
+                                            val keys = provider?.let { key ->
                                                 currentSources.filter { it == key }
                                             } ?: currentSources
                                             val eligible = if (keys.isEmpty()) emptySet() else
-                                                normalSelectedIds.distinct().chunked(300)
+                                                members.distinct().chunked(300)
                                                     .flatMap { ids ->
                                                         catalog.browseAssetsForRecordingIds(keys, ids)
                                                     }.mapTo(HashSet()) { it.recordingId }
                                             canonicalNativeWizardSourceEligible(
-                                                normalSelectedIds, eligible,
+                                                members, eligible,
                                             )
                                         } else true
                                         if (valid) {
                                             normalRepo.save(SavedCanonicalStaticPlaylist(
-                                                id = id, name = name, recordingIds = normalSelectedIds,
-                                                sourceProviderKey = normalSourceProviderKey,
-                                                description = description.trim(),
-                                                coverUri = designedCover?.let { persistComposerDesignedCover(context, name, it) } ?: coverUri,
+                                                id = id, name = title, recordingIds = members,
+                                                sourceProviderKey = provider,
+                                                description = notes,
+                                                coverUri = design?.let { persistComposerDesignedCover(context, title, it) } ?: picked,
                                             ))
                                         }
                                         valid
@@ -1189,11 +1204,14 @@ internal fun SmartPlaylistV2BuilderScreen(
                                         error = "Algumas faixas não pertencem à fonte escolhida. Revise antes de salvar."
                                         return@launch
                                     }
-                                    // Return to the Library's still-mounted
-                                    // selection when the modal save succeeds.
-                                    if (onLibraryNormalSaved != null) {
-                                        onLibraryNormalSaved(id)
-                                    } else onBack()
+                                    // An exception from the host after commit is not a failed database write.
+                                    try {
+                                        if (onLibraryNormalSaved != null) onLibraryNormalSaved(id) else onBack()
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        error = "Playlist salva. Volte à Biblioteca para abri-la."
+                                    }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 
-/** The cover must be a document explicitly selected by the user, not a network URL. */
+/** Picked documents and locally generated designs both use content URIs. */
 internal fun validateCanonicalPlaylistCoverUri(uri: String?) {
     require(uri == null || (
         uri.length <= 2048 &&
@@ -32,7 +32,7 @@ internal data class SavedCanonicalStaticPlaylist(
     /** Null means all available sources; otherwise an exact configured provider. */
     val sourceProviderKey: String? = null,
     val description: String = "",
-    /** User-picked document URI with persistable read grant; never inferred from a track. */
+    /** User-selected document or app-owned FileProvider cover. */
     val coverUri: String? = null,
 )
 

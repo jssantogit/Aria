@@ -8,7 +8,7 @@ import android.graphics.RadialGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.clickable
@@ -97,7 +97,7 @@ internal fun persistComposerDesignedCover(context:Context, title:String, style:I
             } finally { tmp.delete() }
         } finally { bmp.recycle() }
     }
-    return Uri.fromFile(file).toString()
+    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).toString()
 }
 
 @Composable
@@ -126,7 +126,7 @@ internal fun ComposerCoverCarousel(title:String, uri:String?, rows:List<V2Displa
         previousUri=uri
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top=18.dp)) {
-        val size=minOf(184.dp,maxWidth*.65f)
+        val size=minOf(180.dp,maxWidth*.65f)
         val railWidth=maxWidth+32.dp
         HorizontalPager(state=pager,pageSize=PageSize.Fixed(size), modifier=Modifier.requiredWidth(railWidth),
             pageSpacing=16.dp,contentPadding=PaddingValues(horizontal=(railWidth-size)/2)) { i ->
