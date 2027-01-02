@@ -468,7 +468,7 @@ class NativeCatalogRedesignPreviewTest {
                         check(opened.last()=="Passagem")
                         check(expansion.value?.recentListening==true)
                     }
-                    ui.onNodeWithTag("apple-toolbar-back-button").performClick()
+                    ui.onNodeWithTag("apple-category-back-button").performClick()
                     ui.onNodeWithTag("native-shelf-centered-title").assertDoesNotExist()
                     ui.onAllNodesWithTag("home-recent-square-card",useUnmergedTree=true).onFirst().assertExists()
                 }
