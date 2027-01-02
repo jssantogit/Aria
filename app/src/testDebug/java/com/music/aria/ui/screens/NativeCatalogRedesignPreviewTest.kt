@@ -34,6 +34,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.model.*
+import com.music.aria.data.canvas.CanvasArtwork
+import com.music.aria.data.lyrics.LyricLine
+import com.music.aria.ui.player.*
+import dev.chrisbanes.haze.HazeState
 import com.music.aria.data.settings.LibrarySort
 import com.music.aria.data.settings.LibraryViewType
 import com.music.aria.ui.AppUi
@@ -145,8 +149,40 @@ class NativeCatalogRedesignPreviewTest {
     @Test @Config(qualifiers="pt-rBR-w360dp-h800dp-xxhdpi")
     fun lightCatalog() = screens(false)
 
+    /**
+     * SongRow resolves its local artwork via the shared PlayerHost. This
+     * fixture deliberately implements only artwork; any accidental invocation
+     * of playback, lyrics, media providers or system volume fails the test.
+     */
+    private fun installOfflineArtworkHost() {
+        PlayerPlatform.install(object : PlayerHost {
+            override val settings: PlayerSettingsSource get() = error("Unexpected player settings")
+            override fun cachedCanvas(song: Song): CanvasArtwork? = error("Unexpected canvas")
+            override suspend fun canvasFor(song: Song): CanvasArtwork? = error("Unexpected canvas")
+            @Composable override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier): Unit =
+                error("Unexpected canvas video")
+            @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+            override val volume: SystemVolume get() = error("Unexpected volume")
+            @Composable override fun rememberAudioOutputs(): List<AudioOutputDevice> = error("Unexpected audio output")
+            @Composable override fun rememberOutputPicker(onOpen: () -> Unit): () -> Unit =
+                error("Unexpected output picker")
+            override fun selectAudioOutput(id: Int?): Unit = error("Unexpected audio output")
+            override val outputFormat: kotlinx.coroutines.flow.StateFlow<OutputFormatUi> get() = error("Unexpected output format")
+            override val party: kotlinx.coroutines.flow.StateFlow<PartyUi> get() = error("Unexpected party")
+            override suspend fun translateLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String): LyricsTranslationResult =
+                error("Unexpected lyrics")
+            override suspend fun romanizeLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String): LyricsRomanizationResult =
+                error("Unexpected lyrics")
+            override fun showMessage(message: String): Unit = error("Unexpected player message")
+            @Composable override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit): Unit =
+                error("Unexpected audio pipeline")
+        })
+    }
+
     private fun screens(dark:Boolean) {
         primeNativeArtworkDecoder()
+        val previousPlayerHost=runCatching { PlayerPlatform.host }.getOrNull()
+        installOfflineArtworkHost()
         val prior=AppUi.hostOrNull
         AppUi.install(object:AppUiHost {
             override val swipeToPlayNext=MutableStateFlow(false)
@@ -410,6 +446,7 @@ class NativeCatalogRedesignPreviewTest {
             save("$prefix-search-local",dark)
         } finally {
             prior?.let(AppUi::install)
+            previousPlayerHost?.let(PlayerPlatform::install)
         }
     }
 }
