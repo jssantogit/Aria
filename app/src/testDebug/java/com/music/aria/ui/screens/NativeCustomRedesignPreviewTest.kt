@@ -210,12 +210,13 @@ class NativeCustomRedesignPreviewTest {
                                     var description by remember { mutableStateOf("Para ouvir com calma.") }
                                     var sort by remember { mutableStateOf(SmartPlaylistV2Sort.TITLE_ASC) }
                                     var limit by remember { mutableStateOf("100") }
+                                    var normalSource by remember { mutableStateOf<String?>(null) }
                                     Box(Modifier.fillMaxSize()) {
                                         // The real Dialog leaves its originating library mounted.
                                         // Reproduce that context in this in-process capture; do
                                         // not expose duplicate accessibility nodes in the fixture.
                                         Column(Modifier.fillMaxSize().clearAndSetSemantics {}
-                                            .padding(horizontal=20.dp,vertical=44.dp),
+                                            .padding(horizontal=20.dp,vertical=12.dp),
                                             verticalArrangement=Arrangement.spacedBy(3.dp)) {
                                             Text("Biblioteca", style=MaterialTheme.typography.headlineLarge)
                                             contextRows.forEach { row ->
@@ -237,6 +238,8 @@ class NativeCustomRedesignPreviewTest {
                                         normalSelectedIds=selected,onNormalModeChange={normal=it},
                                         onToggleNormalTrack={id->selected=if(id in selected)selected-id else selected+id},
                                         onSaveNormal={calls+="normal"},availableSourceKeys=listOf("local-mediastore"),
+                                        normalSourceProviderKey=normalSource,
+                                        onNormalSourceChange={normalSource=it;calls+="source:$it"},
                                         onPreviewAction=null,currentPreviewQuery=if(page.intValue==2)null else SmartPlaylistV2Query(rule,sort,limit.toInt()),
                                         onManage={calls+="manage"},onBack={calls+="back"})
                                     }
@@ -285,7 +288,18 @@ class NativeCustomRedesignPreviewTest {
             save("$prefix-smart-preview")
             ui.onNodeWithTag("playlist-composer-save").performClick()
             ui.runOnIdle {check(calls.last()=="smart");page.intValue=1}
+            ui.onNodeWithText("Fontes de origem").assertDoesNotExist()
+            ui.onNodeWithText("Opções da playlist").assertDoesNotExist()
+            val mainBounds=ui.onNodeWithTag("playlist-adaptive-sheet",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            val titleBounds=ui.onNodeWithTag("playlist-wizard-large-heading",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            val saveBounds=ui.onNodeWithTag("playlist-composer-save",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            check(kotlin.math.abs(titleBounds.center.y-saveBounds.center.y)<4f) { "Title/actions not aligned" }
+            check(mainBounds.top > 100f) { "Main composer hides origin: $mainBounds" }
             save("$prefix-normal-composer")
+            ui.onNodeWithTag("playlist-creator-overflow").performClick()
+            ui.onNodeWithText("Fontes").performClick()
+            ui.onNodeWithTag("playlist-choice-option-Música local").performClick()
+            ui.runOnIdle { check(calls.last()=="source:local-mediastore") }
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
             ui.onNodeWithTag("playlist-composer-contents").performClick()
             ui.onNodeWithText("Adicionar músicas").assertExists()

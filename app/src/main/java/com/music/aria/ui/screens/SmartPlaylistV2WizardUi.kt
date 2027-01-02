@@ -37,6 +37,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -468,9 +472,15 @@ internal fun <T> WizardChoiceDialog(
     onChosen: (T) -> Unit,
     onClose: () -> Unit,
     radioSelected: ((T) -> Boolean)? = null,
+    note: String? = null,
 ) {
     PlaylistWizardSheetChrome(title = title, onClose = onClose) {
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            if(note!=null) item {
+                Text(note,modifier=Modifier.padding(PAGE_GUTTER),
+                    style=MaterialTheme.typography.bodySmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             itemsIndexed(options) { index, option ->
                 SettingsRow(
                     title = label(option),
@@ -792,7 +802,12 @@ internal fun SmartPlaylistV2WizardUi(
     val leftAlignedHeader = !rootComposer && header.length > 24
     val returnFromSheet by rememberUpdatedState(newValue = ::back)
     var sheetDrag by remember(page) { mutableStateOf(0f) }
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)
+    // Main creator matches the reference's exposed origin above the sheet:
+    // at least 52dp from the window top, not 52dp plus the system status area.
+    val topInset = if (largeComposer)
+        Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets(top = 52.dp)))
+    else Modifier.statusBarsPadding().padding(top = 24.dp)
+    Box(Modifier.fillMaxSize().then(topInset)
         .imePadding().testTag("playlist-sheet-viewport"), contentAlignment = Alignment.BottomCenter) {
     Surface(modifier = Modifier.fillMaxWidth().testTag("playlist-adaptive-sheet")
         .graphicsLayer { translationY = sheetDrag },
@@ -819,15 +834,11 @@ internal fun SmartPlaylistV2WizardUi(
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)))
                 }
             }
-            if(rootComposer) {
-                val chooseKind = page==WizardStep.IDENTITY && !normalOnlyCreation && editingId==null && !filterMode && editingNormalId==null
-                Row(Modifier.fillMaxWidth().heightIn(min=32.dp).padding(top=7.dp)
-                    .then(if(chooseKind)Modifier.clickable{picker="playlist-kind"} else Modifier)
-                    .then(if(page==WizardStep.IDENTITY)Modifier.testTag(if(normalMode)"playlist-kind-normal" else "playlist-kind-smart") else Modifier),
+            if(rootComposer && filterMode) {
+                Row(Modifier.fillMaxWidth().heightIn(min=32.dp).padding(top=7.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-                    Text(if(filterMode)"Filtro" else if(!normalMode)"Playlist Inteligente" else header,
-                        modifier=Modifier.testTag("playlist-wizard-large-heading"),style=MaterialTheme.typography.bodyMedium)
-                    if(chooseKind)Icon(PlaylistEditorIcons.ChevronDown,"Tipo de playlist",modifier=Modifier.size(14.dp))
+                    Text("Filtro",modifier=Modifier.testTag("playlist-wizard-large-heading"),
+                        style=MaterialTheme.typography.bodyMedium)
                 }
             }
             Box(
@@ -841,6 +852,61 @@ internal fun SmartPlaylistV2WizardUi(
                         modifier=Modifier.size(22.dp).then(if(rootComposer || page==WizardStep.SONGS) Modifier else Modifier.rotate(90f)))
                 }
                 val chooseKind = page==WizardStep.IDENTITY && !normalOnlyCreation && editingId==null && !filterMode && editingNormalId==null
+                if (largeComposer) {
+                    val allowOptions = normalMode || playlistWizardAllowsSmartCreation(normalOnlyCreation)
+                    Box(Modifier.align(Alignment.Center).padding(horizontal=48.dp)
+                        .then(if(page==WizardStep.IDENTITY) Modifier
+                            .testTag(if(normalMode)"playlist-kind-normal" else "playlist-kind-smart")
+                            .semantics { selected = true } else Modifier)) {
+                        Row(Modifier.heightIn(min=44.dp)
+                            .then(if(allowOptions) Modifier.clickable { creatorMoreOpen=true }
+                                .testTag("playlist-creator-overflow") else Modifier),
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.Center) {
+                            Text(if(!normalMode && page==WizardStep.IDENTITY)"Playlist Inteligente" else header,
+                                modifier=Modifier.testTag("playlist-wizard-large-heading").weight(1f,fill=false),
+                                style=MaterialTheme.typography.titleMedium.copy(fontSize=17.sp),
+                                color=MaterialTheme.colorScheme.onSurface,
+                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(allowOptions) Icon(PlaylistEditorIcons.ChevronDown,"Opções da playlist",
+                                modifier=Modifier.size(15.dp))
+                        }
+                        com.music.aria.ui.components.NativeToolbarOverflowMenu(
+                            expanded=creatorMoreOpen,onDismissRequest={creatorMoreOpen=false},
+                        ) {
+                            if(chooseKind) com.music.aria.ui.components.NativeCompactMenuItem(
+                                label="Tipo de playlist",icon=PlaylistEditorIcons.Music,
+                                onClick={creatorMoreOpen=false;picker="playlist-kind"},
+                            )
+                            if(normalMode) com.music.aria.ui.components.NativeCompactMenuItem(
+                                label="Fontes",icon=PlaylistEditorIcons.Globe,
+                                onClick={creatorMoreOpen=false;picker="normal-source"},
+                            )
+                            if(playlistWizardAllowsSmartCreation(normalOnlyCreation)) {
+                                com.music.aria.ui.components.NativeCompactMenuItem(
+                                    label="Seus filtros",icon=PlaylistEditorIcons.Filters,
+                                    onClick={creatorMoreOpen=false;onManage()},
+                                )
+                                if(!normalMode) com.music.aria.ui.components.NativeCompactMenuItem(
+                                    label=if(hasExportedFilter)"Atualizar filtro" else "Salvar filtro",
+                                    icon=PlaylistEditorIcons.Add,enabled=canReview && !loading,
+                                    onClick={creatorMoreOpen=false;onSaveFilter()},
+                                )
+                                if(page==WizardStep.EDIT && (editingNormalId!=null || editingId!=null)) {
+                                    com.music.aria.ui.components.NativeCompactMenuDivider()
+                                    com.music.aria.ui.components.NativeCompactMenuItem(
+                                        label="Excluir playlist",icon=PlaylistEditorIcons.Delete,
+                                        destructive=true,enabled=!loading,
+                                        onClick={
+                                            creatorMoreOpen=false
+                                            if(normalMode) confirmDeleteNormal=true else confirmDeleteSmart=true
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if(!rootComposer) Row(Modifier
                     .align(if(leftAlignedHeader) Alignment.CenterStart else Alignment.Center)
                     .padding(horizontal=48.dp)
@@ -1018,94 +1084,22 @@ internal fun SmartPlaylistV2WizardUi(
                             }
                         }
 
-                        if(normalMode) item {
-                            val selected = if (normalMode) normalSourceProviderKey
-                                else if (hasConfiguredRules) smartRuleGlobalSource(rule)
-                                else null
-                            PlaylistWizardExpandableSourceSelector(
-                                choice = playlistWizardSelectedSourceChoice(
-                                    normalMode = normalMode,
-                                    availableSourceKeys = availableSourceKeys,
-                                    selectedValue = selected,
-                                ),
-                                options = playlistWizardSourceChoices(
-                                    normalMode = normalMode,
-                                    availableSourceKeys = availableSourceKeys,
-                                ),
-                                selectedValue = selected,
-                                expanded = sourceExpanded,
-                                onToggle = { sourceExpanded = !sourceExpanded },
-                                onChoose = { source ->
-                                    if (normalMode) onNormalSourceChange(source)
-                                    else onSmartSourceChange(source)
-                                    sourceExpanded = false
-                                },
-                                reduceMotion = com.music.aria.ui.LocalReduceAnimations.current,
-                            )
-                            if (normalMode && selected != null && selected !in availableSourceKeys) {
-                                Text(
-                                    "A fonte salva está desconectada; as músicas continuam na playlist.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (!normalMode && selected == "opensubsonic" &&
-                                availableSourceKeys.none { it.startsWith("opensubsonic:") }) {
-                                Text(
-                                    "Nenhum servidor Navidrome está conectado.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-
-                        if (playlistWizardAllowsSmartCreation(normalOnlyCreation)) item {
+                        // Playlist-only settings belong to the title menu, not
+                        // disconnected rows beneath the track preview. Preserve
+                        // the saved filter's existing layout and actions.
+                        if (filterMode && playlistWizardAllowsSmartCreation(normalOnlyCreation)) item {
                             Box(Modifier.fillMaxWidth()) {
                                 TextButton(onClick={creatorMoreOpen=true},modifier=Modifier.testTag("playlist-creator-overflow")) {
-                                    Text("Opções da playlist".let { if(filterMode)"Opções do filtro" else it },
-                                        color=com.music.aria.ui.theme.appleMusicKeyColor())
+                                    Text("Opções do filtro",color=com.music.aria.ui.theme.appleMusicKeyColor())
                                 }
-                        com.music.aria.ui.components.NativeToolbarOverflowMenu(
-                            expanded = creatorMoreOpen,
-                            onDismissRequest = { creatorMoreOpen = false },
-                        ) {
-                            com.music.aria.ui.components.NativeCompactMenuItem(
-                                label = "Seus filtros",
-                                icon = PlaylistEditorIcons.Filters,
-                                onClick = {
-                                    creatorMoreOpen = false
-                                    onManage()
-                                },
-                            )
-                            if (!normalMode && !filterMode) {
-                                com.music.aria.ui.components.NativeCompactMenuItem(
-                                    label = if (hasExportedFilter)
-                                        "Atualizar filtro"
-                                    else "Salvar filtro",
-                                    icon = PlaylistEditorIcons.Add,
-                                    enabled = canReview && !loading,
-                                    onClick = {
-                                        creatorMoreOpen = false
-                                        onSaveFilter()
-                                    },
-                                )
-                            }
-                            if (page == WizardStep.EDIT && !filterMode &&
-                                (editingNormalId != null || editingId != null)) {
-                                com.music.aria.ui.components.NativeCompactMenuDivider()
-                                com.music.aria.ui.components.NativeCompactMenuItem(
-                                    label = "Excluir playlist",
-                                    icon = PlaylistEditorIcons.Delete,
-                                    destructive = true,
-                                    enabled = !loading,
-                                    onClick = {
-                                        creatorMoreOpen = false
-                                        if (normalMode) confirmDeleteNormal = true
-                                        else confirmDeleteSmart = true
-                                    },
-                                )
-                            }
-                        }
+                                com.music.aria.ui.components.NativeToolbarOverflowMenu(
+                                    expanded=creatorMoreOpen,onDismissRequest={creatorMoreOpen=false},
+                                ) {
+                                    com.music.aria.ui.components.NativeCompactMenuItem(
+                                        label="Seus filtros",icon=PlaylistEditorIcons.Filters,
+                                        onClick={creatorMoreOpen=false;onManage()},
+                                    )
+                                }
                             }
                         }
                     }
@@ -1978,6 +1972,16 @@ internal fun SmartPlaylistV2WizardUi(
     if (picker == "playlist-kind") {
         WizardChoiceDialog("Tipo de playlist", listOf(true,false), { if(it)"Normal" else "Inteligente" },
             onChosen=onNormalModeChange,onClose={picker=null},radioSelected={it==normalMode})
+    }
+    if (picker == "normal-source") {
+        val choices=playlistWizardSourceChoices(true,availableSourceKeys)
+        val selectedSource=playlistWizardSelectedSourceChoice(true,availableSourceKeys,normalSourceProviderKey)
+        val visibleChoices=if(choices.any { it.value==normalSourceProviderKey }) choices
+            else choices+selectedSource
+        WizardChoiceDialog("Fontes",visibleChoices,{it.title},
+            onChosen={onNormalSourceChange(it.value)},onClose={picker=null},
+            radioSelected={it.value==normalSourceProviderKey},
+            note=if(choices.none { it.value==normalSourceProviderKey }) selectedSource.caption else null)
     }
     if (picker == "limit") {
         PlaylistWizardSheetChrome(title="Limite",onClose={picker=null}) {

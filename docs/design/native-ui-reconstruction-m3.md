@@ -79,3 +79,7 @@ CI 53241907366 Green com 28 capturas; João ainda considerou a aparência insufi
 
 ### Adaptive creator panels (02/01)
 João identified unnecessary vertical space in short condition routes, not merely typography. Keep one actual modal over the mounted origin; anchor the surface to the bottom, size short content intrinsically, cap long lists by the viewport and reserve the large presentation for normal/smart playlist composition. Keyboard insets constrain the whole panel. Secondary handle returns via the existing back/discard path without persisting unsaved values. Keep short centered navigation titles, left-align long labels between the existing controls. Retain all 35 conditions, actual query/count and callbacks. CI captures include populated dimmed origin and assertions for compact height/bottom anchoring on dates, year input and filtered search. Physical swipe/IME and visual approval still pending.
+
+
+### Main creator refinement (02/01)
+Only playlist root changes after João approved the secondary title arrangements: align title and X/check in a single toolbar, preserve at least 52dp of the origin at the top (including status insets), move normal source selection and all existing playlist actions into the title chevron. Smart source remains in rules; filter layout remains unchanged. Source choice remains actual canonical provider ID and preserves a disconnected selected source. No standalone 'Fontes de origem' or 'Opções da playlist' footer. Test verifies toolbar vertical alignment, top exposure, no footer, and real source callback.
