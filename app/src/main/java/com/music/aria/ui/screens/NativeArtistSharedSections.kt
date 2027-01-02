@@ -276,11 +276,12 @@ internal fun NativeArtistInformationalTrackRow(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = null,
+        showHeldMenuButton = true,
         modifier = modifier,
         horizontalInset = 0.dp,
         leading = { leading() },
         title = {
-            Text(title, style = MaterialTheme.typography.titleMedium,
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                 color = palette.onBackground, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         },
@@ -351,7 +352,7 @@ internal fun NativeArtistSourceMetadataTracksSection(
 }
 
 private const val ARTIST_TRACK_LIMIT = 20
-private const val ARTIST_TRACK_ROWS_PER_COLUMN = 4
+private const val ARTIST_TRACK_ROWS_PER_COLUMN = 5
 
 /**
  * Artist carousel geometry comes from the existing DetailScreen, not a
@@ -380,7 +381,7 @@ internal fun <T> NativeArtistTracksCarousel(
         val columnWidth = trackColumnWidth(maxWidth)
         val scrollState = rememberLazyListState()
         // Bounded to 20 tracks; do not compare a potentially huge Library list
-        // on each recomposition just to render its first five columns.
+        // on each recomposition just to render its first four columns.
         val columns = nativeArtistTrackColumns(tracks,visibleLimit)
         val columnKey: ((List<T>) -> Any)? = itemKey?.let { key ->
             { column: List<T> -> key(column.first()) }

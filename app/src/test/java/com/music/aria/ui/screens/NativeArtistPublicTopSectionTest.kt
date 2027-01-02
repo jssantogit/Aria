@@ -58,14 +58,14 @@ class NativeArtistPublicTopSectionTest {
         compose.onNodeWithText("Artist").assertDoesNotExist()
         compose.onNodeWithText("Other identity").assertDoesNotExist()
         compose.onNodeWithText("Canonical recording").assertHasNoClickAction()
-        compose.onNodeWithTag("artist-top-more-${correct.musicBrainzId}").assertDoesNotExist()
+        compose.onNodeWithTag("native-track-held-more", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("artist-top-row-${correct.musicBrainzId}")
             .performTouchInput { longClick() }
         // No metadata-only playback or per-row Popup. The global host owns it.
         compose.onNodeWithText("Ver no MusicBrainz").assertDoesNotExist()
         compose.onNodeWithTag("native-compact-overflow").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(listOf(correct.musicBrainzId), held)
+            assertEquals(listOf(correct.musicBrainzId, correct.musicBrainzId), held)
             assertEquals(emptyList<String>(), opened)
         }
     }
@@ -94,6 +94,7 @@ class NativeArtistPublicTopSectionTest {
         compose.onNodeWithText("Faixas").assertExists()
         compose.onNodeWithText("Verified metadata track").assertExists()
         compose.onNodeWithText("Verified metadata track").assertHasNoClickAction()
+        compose.onNodeWithTag("native-track-held-more", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("artist-top-row-${recording.musicBrainzId}").assertExists()
     }
 

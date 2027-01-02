@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import com.music.aria.ui.components.NativeMediaCardMetrics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -218,7 +220,7 @@ internal object RecentLocalAdditionsSnapshot {
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun CanonicalLocalRecentAdditions(
     onPlayTrack: (String) -> Unit,
-    onSeeAll: () -> Unit = {},
+    onSeeAll: (() -> Unit)? = null,
     showAll: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
     refreshRequested: Boolean = false,
@@ -363,46 +365,33 @@ internal fun CanonicalLocalRecentAdditions(
 internal fun CanonicalRecentAdditionsShelf(
     recent: List<V2DisplayRow>,
     onPlayTrack: (String) -> Unit,
-    onSeeAll: () -> Unit = {},
+    onSeeAll: (() -> Unit)? = null,
     onTrackAction: ((String, CanonicalCollectionIntent) -> Unit)? = null,
     /** Consumed by the owning full-window lifted preview, when available. */
     onTrackHold: ((V2DisplayRow) -> Unit)? = null,
 ) {
     if (recent.isEmpty()) return
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = "Ver todos", onClick = onSeeAll)
-                .padding(start = PAGE_GUTTER, end = PAGE_GUTTER),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "Adições Recentes",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        }
-        // The Library already has a snapping/lazy shelf; reuse it rather than
-        // recreating a horizontalScroll Row for recent local recordings.
-        ShelfRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(recent, key = { it.id }) { track ->
-                CanonicalRecentAdditionCard(
-                    track = track,
-                    modifier = Modifier.width(SHELF_CARD_WIDTH),
-                    onClick = { onPlayTrack(track.id) },
-                    onTrackAction = onTrackAction,
-                    onTrackHold = onTrackHold,
-                )
+        NativeShelfHeading("Adições Recentes", MaterialTheme.colorScheme.onBackground,
+            NativeMediaCardMetrics.expandedGridInset, onShowAll = onSeeAll)
+        recent.take(6).chunked(2).forEach { pair ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = NativeMediaCardMetrics.expandedGridInset),
+                horizontalArrangement = Arrangement.spacedBy(NativeMediaCardMetrics.expandedGridGap),
+            ) {
+                pair.forEach { track ->
+                    androidx.compose.runtime.key(track.id) {
+                        CanonicalRecentAdditionCard(
+                            track = track, modifier = Modifier.weight(1f),
+                            onClick = { onPlayTrack(track.id) },
+                            onTrackAction = onTrackAction, onTrackHold = onTrackHold,
+                        )
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -436,7 +425,7 @@ private fun CanonicalRecentAdditionCard(
             track.title.takeIf { it.isNotBlank() } ?: "Título indisponível",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(

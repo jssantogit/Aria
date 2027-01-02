@@ -1658,7 +1658,9 @@ private fun AriaApp(
         if(selectedTab==TAB_HOME&&chartProvider==catalogAms&&canonicalHomeDisplayShelves.isNotEmpty())
             viewModel.loadAppleCountryAlbumChart("br",provider=chartProvider)
     }
-    val homeBaseWithChart=ariaYtmEditorial.home(canonicalHomeDisplayShelves+listOfNotNull(homeChartShelf))
+    val homeBaseWithChart = com.music.aria.ui.homeWithoutAppleRadio(
+        ariaYtmEditorial.home(canonicalHomeDisplayShelves + listOfNotNull(homeChartShelf))
+    )
     val homeHistory=com.music.aria.ui.rememberAriaHomeHistory(selectedTab==TAB_HOME)
     val homeFocus=com.music.aria.ui.rememberAriaHomeFocus(homeHistory.currentSession(),selectedTab==TAB_HOME)
     val homeFocusRole=com.music.aria.data.model.CatalogShelfRole.HOME_FOCUS
@@ -7010,7 +7012,8 @@ private fun AriaApp(
                     // the LazyColumn viewport.
                     showScrolledTitle = homeRootVisible && homeListState.firstVisibleItemIndex > 0,
                     alwaysShowCenteredTitle = settingsDetailChrome,
-                    expandedShelfTitle = shelfChrome,
+                    expandedShelfTitle = shelfChrome || pageRouteKey == "library_show_all" ||
+                        pageRouteKey == "local_recent_additions",
                     backButtonHazeState = hazeState,
                     trailingTitle = if (visualDetail != null && detailActiveShelf != null)
                         visualDetail.title else null,
@@ -8222,6 +8225,7 @@ private fun AriaApp(
             // selected item above the whole window, not inside the shelf.
             HeldContextMenu(
                 item = recentHeldRecording,
+                entity = { BrowseTarget(null, it.title, it.artist, it.localArtworkUri, fromCard = false) },
                 held = recentHeldOrigin,
                 hazeState = hazeState,
                 bottomChromeClearance = heldChromeClearance,

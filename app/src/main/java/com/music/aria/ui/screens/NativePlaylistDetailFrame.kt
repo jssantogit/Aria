@@ -98,3 +98,7 @@ internal fun NativePlaylistDetailFooter(
             .testTag("native-playlist-detail-summary"),
     )
 }
+
+// Personal playlist reference: 676px sleeve in a 1080px portrait viewport.
+internal fun personalPlaylistSleeveSize(width: Dp, height: Dp): Dp =
+    (width * (676f / 1080f)).coerceAtMost(height * 0.6f)

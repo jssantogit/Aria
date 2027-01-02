@@ -484,6 +484,7 @@ internal fun CanonicalPlaylistTrackRow(
             // Even non-playable saved entries must remain accessible for removal.
             onLongPress = if (available || allowUnavailableHold) onHeldActions else null,
             onMore = null,
+            showHeldMenuButton = true,
             // "Sem áudio" is already explicit; do not make the label illegible.
             opacity = 1f,
             leading = {
@@ -508,7 +509,7 @@ internal fun CanonicalPlaylistTrackRow(
             },
             title = {
                 Text(
-                    track.title, style = MaterialTheme.typography.titleMedium,
+                    track.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                     color = if (isCurrent) activeTint else titleColor, maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -836,7 +837,7 @@ internal fun CanonicalPlaylistDetailScreen(
     // A LazyColumn item has unbounded height, so its own BoxWithConstraints
     // cannot reliably enforce the landscape artwork-height limit.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val releaseSleeve = nativeReleaseSleeveSize(maxWidth, maxHeight)
+    val releaseSleeve = personalPlaylistSleeveSize(maxWidth, maxHeight)
     NativePlaylistDetailFrame(
         palette = palette,
         listState = listState ?: rememberLazyListState(),
@@ -844,6 +845,7 @@ internal fun CanonicalPlaylistDetailScreen(
         heldActions = { hazeState ->
             HeldContextMenu(
                 item = heldTrack,
+                entity = { com.music.aria.ui.components.BrowseTarget(null, it.title, it.artist, it.localArtworkUri, fromCard = false) },
                 held = heldTrackOrigin,
                 hazeState = hazeState,
                 hostProvidesBlur = true,
@@ -1085,6 +1087,7 @@ internal fun CanonicalPlaylistDetailScreen(
                     modifier = if (playable == null) Modifier.alpha(0.45f) else Modifier,
                     onLongPress = playable?.let { { onLegacySongMenu(it) } },
                     onMore = playable?.let { { onLegacySongMenu(it) } },
+                    showDetailMenu = playable != null,
                     onSwipeToQueue = playable?.let { { onLegacySongSwipe(it) } },
                     rowBackground = palette.background,
                     subtitleColor = palette.onBackgroundVariant,
@@ -1127,6 +1130,13 @@ internal fun CanonicalPlaylistDetailScreen(
             )
         }
         if (query.isBlank()) {
+            if (card is LibraryPlaylistCard.CanonicalNormal && !rows.isNullOrEmpty() && !trackLoadFailed && !searching) {
+                item(key = "playlist-detail-add-songs") {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 12.dp)) {
+                        PlaylistWizardSecondaryAction(label = "Adicionar músicas", onClick = onAddSongs)
+                    }
+                }
+            }
             val summary = if (card is LibraryPlaylistCard.Normal) {
                 verifiedPlaylistMemberCountSummary(historicalSongs.size)
             } else canonicalPlaylistMembershipSummary(rows, loadFailed = trackLoadFailed)

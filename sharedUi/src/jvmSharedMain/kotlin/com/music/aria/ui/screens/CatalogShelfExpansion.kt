@@ -135,7 +135,8 @@ internal fun CatalogExpandedShelfPage(
             val state = rememberLazyGridState()
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val stations = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STATION_COLUMNS
-                val columns = if (maxWidth >= 600.dp || stations) 3 else 2
+                val covers = !stations && shelf.catalogRole != CatalogShelfRole.GENRE_RELATIONS
+            val columns = if (maxWidth >= 600.dp || stations) 3 else 2
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = state,
@@ -143,9 +144,9 @@ internal fun CatalogExpandedShelfPage(
                         enabled=onLoadMore!=null,pageKey=shelf.items.size,
                         atEnd={val info=state.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
                         onNext={latestLoad?.invoke()},
-                    ).padding(horizontal = PAGE_GUTTER),
+                    ).padding(horizontal = if (covers) NativeMediaCardMetrics.expandedGridInset else PAGE_GUTTER),
                     contentPadding = contentPadding,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (covers) NativeMediaCardMetrics.expandedGridGap else NativeMediaCardMetrics.discoveryHorizontalGap),
                     verticalArrangement = Arrangement.spacedBy(
                         if(shelf.catalogRole==CatalogShelfRole.GENRE_RELATIONS)
                             NativeMediaCardMetrics.discoveryVerticalGap else 20.dp),

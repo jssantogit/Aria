@@ -175,6 +175,7 @@ import com.music.aria.ui.components.MessageState
 import com.music.aria.ui.components.PAGE_GUTTER
 import com.music.aria.ui.components.NUMBERED_ROW_DIVIDER_INSET
 import com.music.aria.ui.components.RowMoreButton
+import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.ROW_DIVIDER_INSET
 import com.music.aria.ui.components.SHELF_CARD_WIDTH
 import com.music.aria.ui.components.SongRow
@@ -1232,6 +1233,7 @@ internal fun DetailScreen(
                             onLongPress = if (hasMetadataActions)
                                 onCanonicalTrackHold?.let { hold -> { hold(row) } } else null,
                             onMore = null,
+                            showHeldMenuButton = true,
                             textGap = PAGE_GUTTER,
                             leading = {
                                 NativeDetailTrackNumber(
@@ -1242,7 +1244,7 @@ internal fun DetailScreen(
                             title = {
                                 Text(
                                     text = row.title.replace(Regex("^\\d+\\.\\d+\\s+"), ""),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                                     color = palette.onBackground,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1306,6 +1308,7 @@ internal fun DetailScreen(
                                 (playlist && onMetadataTrackOpenAlbum != null))
                                 onMetadataTrackHold?.let { hold -> { hold(track) } } else null,
                             onMore = null,
+                            showHeldMenuButton = true,
                             modifier = if (playlist) Modifier.heightIn(min = 68.dp) else Modifier,
                             textGap = if (playlist) 14.dp else PAGE_GUTTER,
                             leading = {
@@ -1323,7 +1326,7 @@ internal fun DetailScreen(
                             title = {
                                 Text(
                                     text = track.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                                     color = palette.onBackground,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1408,7 +1411,8 @@ internal fun DetailScreen(
                                 onSongClick(queue, position)
                             },
                             onLongPress = { onSongLongPress(song) },
-                            showMoreButton = false,
+                            showMoreButton = true,
+                                showDetailMenu = true,
                             onSwipeToQueue = { onSongSwipe(song) },
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
@@ -2081,6 +2085,7 @@ private fun CompactSongRow(
         onClick = onClick,
         onLongPress = onLongPress,
         onMore = null,
+        showHeldMenuButton = true,
         horizontalInset = 0.dp,
         textGap = 12.dp,
         leading = {
@@ -2102,7 +2107,7 @@ private fun CompactSongRow(
         title = {
             ExplicitSongTitle(
                 song = song,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                 color = if (isCurrent) palette.accent else palette.onBackground,
             )
         },
@@ -2169,7 +2174,7 @@ private fun SuggestedSongRow(
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                 color = if (isCurrent) palette.accent else palette.onBackground,
             )
             Spacer(Modifier.height(2.dp))
@@ -2505,25 +2510,39 @@ private fun ArtistShelfGridPage(
         if(shelf.items.size<next)onNearEnd?.invoke()
     }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
-        val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+        val artists = shelf.moreBrowseId?.startsWith("aria-similar:") == true ||
+            (visible.isNotEmpty() && visible.all { nativeShelfCardIsArtist(it.browseId) })
+        val gridInset = NativeMediaCardMetrics.expandedGridInset
+        val columns = when {
+            artists -> 1
+            maxWidth < 600.dp -> 2
+            else -> libraryGrid(maxWidth - gridInset * 2).columns
+        }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(grid.columns),
+            columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = PaddingValues(
                 top = topBarContentPadding(),
                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(NativeMediaCardMetrics.expandedGridGap),
+            verticalArrangement = Arrangement.spacedBy(if (artists) 0.dp else 20.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .catalogContinuationGesture(enabled=hasMore,pageKey=visible.size,
                     atEnd={val info=gridState.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index?:-1)>=info.totalItemsCount-1},
                     onNext=advance)
-                .padding(horizontal = PAGE_GUTTER),
+                .padding(horizontal = gridInset),
         ) {
             items(visible, key = { it.browseId ?: it.title }) { item ->
-                SectionCard(
+                if (artists) NativeSearchResultRow(
+                    row = NativeSearchRowUi(item.title, item.subtitle.orEmpty(), item.thumbnailUrl, true),
+                    onClick = { onItemClick(item) },
+                    onLongPress = onItemLongPress?.let { hold -> { hold(item) } },
+                    horizontalPadding = 0.dp,
+                    compactCollection = true,
+                    cover = { frame -> Box(frame) { NativeArtistPortraitArtwork(item.thumbnailUrl) } },
+                ) else SectionCard(
                     item = item,
                     palette = palette,
                     onClick = { onItemClick(item) },

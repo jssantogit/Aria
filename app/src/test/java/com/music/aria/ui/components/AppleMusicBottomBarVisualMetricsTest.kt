@@ -19,6 +19,9 @@ import org.junit.Test
 class AppleMusicBottomBarVisualMetricsTest {
     @Test
     fun navigationKeepsDocumentedChromeAndEnlargedIcons() {
+        assertEquals(7.dp, AppleMusicChromeMetrics.tabOffset(0.dp))
+        assertEquals(2.dp, AppleMusicChromeMetrics.tabOffset(15.dp))
+        assertEquals(0.dp, AppleMusicChromeMetrics.tabOffset(48.dp))
         assertEquals(62.dp, AppleMusicChromeMetrics.navigationHeight)
         assertEquals(30.dp, AppleMusicChromeMetrics.navigationIconSize)
         assertEquals(11.sp, AppleMusicChromeMetrics.navigationLabelSize)

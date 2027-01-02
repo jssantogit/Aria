@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +115,11 @@ private val ApplePillShape = RoundedCornerShape(percent = 50)
  * not claimed to be measurements or a proven w675dp configuration.
  */
 internal object AppleMusicChromeMetrics {
+    // The host reserves max(system, 15dp) + 2dp. Shift only the tab pill
+    // into that spare space, leaving the player and the safe inset intact.
+    fun tabOffset(systemBottom: Dp): Dp =
+        (17.dp - systemBottom.coerceAtLeast(10.dp)).coerceIn(0.dp, 7.dp)
+
     val navigationHeight = NativeVisualMetrics.navigationHeight
     // Screenshot comparison: reference side gap is ~5.1% vs ~2.6% in our first smoke.
     // 20dp is a visual calibration, not an AM-DECOMP XML measurement.
@@ -286,8 +295,11 @@ fun AppleMusicBottomBar(
     val selectionAccent = ariaAccentColor()
     val palette = currentAppleMusicChromePalette()
 
+    val density = LocalDensity.current
+    val safeBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     Row(
         modifier = modifier
+            .offset(y = AppleMusicChromeMetrics.tabOffset(safeBottom))
             .windowInsetsPadding(floatingBarInsets)
             .padding(horizontal = AppleMusicChromeMetrics.pillHorizontalInset)
             .padding(bottom = 2.dp)

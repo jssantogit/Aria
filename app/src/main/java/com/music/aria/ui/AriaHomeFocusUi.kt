@@ -61,6 +61,21 @@ internal fun appendAriaHomeFocusModule(old:AriaHomeFocusModule?,route:String,kin
 }
 private fun AriaHomeFocusModule.eligible()=typed.copy(rows=typed.rows.filter{it.musicBrainzId in allowed})
 
+/** Home excludes Apple radio cards, including cached pages. Keep other providers and genres. */
+internal fun homeWithoutAppleRadio(shelves: List<HomeShelf>): List<HomeShelf> =
+    shelves.mapNotNull { shelf ->
+        if (shelf.catalogRole != CatalogShelfRole.HOME_STATIONS) return@mapNotNull shelf
+        val kept = shelf.items.filterNot {
+            val id = it.browseId.orEmpty()
+            id.startsWith("apple_music_web:") && id.substringAfter("apple_music_web:").substringAfter(':').startsWith("station:")
+        }
+        when {
+            kept.isEmpty() -> null
+            kept.size == shelf.items.size -> shelf
+            else -> shelf.copy(items = kept)
+        }
+    }
+
 /** Merge the existing native radio lane and the signed Aria station lane
  * without changing either card's action/identity, or reordering committed
  * visible station IDs on an independent provider continuation. */

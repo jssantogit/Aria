@@ -26,13 +26,13 @@ class NativeArtistSharedSectionsTest {
     @Test fun artistCarouselCapsToTwentyAndKeepsOriginalOrder() {
         val tracks = (1..27).map { "recording-$it" }
         val columns = nativeArtistTrackColumns(tracks)
-        assertEquals(listOf(4, 4, 4, 4, 4), columns.map { it.size })
+        assertEquals(listOf(5, 5, 5, 5), columns.map { it.size })
         assertEquals(tracks.take(20), columns.flatten())
     }
 
     @Test fun artistCarouselRespectsFilteredOrderAndPartialLastColumn() {
-        val tracks = listOf("mbid-b", "mbid-a", "mbid-c", "mbid-d", "mbid-e")
-        assertEquals(listOf(tracks.take(4), tracks.takeLast(1)),
+        val tracks = listOf("mbid-b", "mbid-a", "mbid-c", "mbid-d", "mbid-e", "mbid-f")
+        assertEquals(listOf(tracks.take(5), tracks.takeLast(1)),
             nativeArtistTrackColumns(tracks))
     }
 

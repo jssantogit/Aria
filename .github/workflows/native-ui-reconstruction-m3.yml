@@ -189,6 +189,13 @@ jobs:
       - name: Android route, layout, toolbar and interaction regressions
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests com.music.aria.AriaHomeFocusTest \
+            --tests com.music.aria.ui.screens.NativeArtistSharedSectionsTest \
+            --tests com.music.aria.ui.screens.NativeArtistPublicTopSectionTest \
+            --tests com.music.aria.ui.screens.NativeCollectionDetailFrameTest \
+            --tests com.music.aria.ui.screens.CanonicalRecentCardsComposeTest \
+            --tests com.music.aria.ui.screens.CanonicalRecentAdditionsFiltersTest \
+            --tests com.music.aria.ui.screens.NativeArtistSharedSectionsComposeTest \
             --tests com.music.aria.HomeSettingsOverflowAlignmentTest \
             --tests com.music.aria.NativeTopBarRouteOwnerTest \
             --tests com.music.aria.NativeTopBarPlacementPolicyTest \

@@ -61,6 +61,7 @@ import com.music.aria.ui.components.AppleTextRoles
 import com.music.aria.ui.components.PullToRefresh
 import com.music.aria.ui.components.SHELF_CARD_WIDTH
 import com.music.aria.ui.components.libraryGrid
+import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.librarySkeleton
 
 /**
@@ -485,14 +486,14 @@ fun LibraryGridPage(
     // pinned cards included.
     val sortedShelf = if (rankByBrowseId.isNotEmpty()) shelf else shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+        val grid = libraryGrid(maxWidth - NativeMediaCardMetrics.expandedGridInset * 2)
         LazyVerticalGrid(
-            columns = GridCells.Fixed(grid.columns),
+            columns = GridCells.Fixed(if (maxWidth < 600.dp) 2 else grid.columns),
             state = gridState,
             contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
+            horizontalArrangement = Arrangement.spacedBy(NativeMediaCardMetrics.expandedGridGap),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+            modifier = Modifier.padding(horizontal = NativeMediaCardMetrics.expandedGridInset),
         ) {
             if (onNewPlaylist != null) {
                 item(key = "leading") {

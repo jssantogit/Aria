@@ -30,6 +30,17 @@ class AriaHomeFocusTest{
         assertEquals(2,m.typed.total)
         assertEquals(2,m.typed.rows.size)
     }
+    @Test fun homeExcludesOnlyAppleStationsBeforeSignedStationsAreMerged() {
+        val apple = ShelfItem("Radio", "", null, null, "apple_music_web:br:station:ra.1")
+        val own = ShelfItem("Aria", "", null, null, ARIA_STATION_PREFIX + "x")
+        val radio = HomeShelf("Radio", listOf(apple), catalogRole = CatalogShelfRole.HOME_STATIONS)
+        val genre = radio.copy(catalogRole = CatalogShelfRole.GENRE_STATIONS)
+        val clean = homeWithoutAppleRadio(listOf(radio, genre))
+        assertEquals(listOf(genre), clean)
+        assertEquals(listOf(own), mergeAriaHomeStations(clean, listOf(own), emptyList()).last().items)
+        assertEquals(listOf(own), homeWithoutAppleRadio(listOf(radio.copy(items = listOf(apple, own)))).single().items)
+    }
+
     @Test fun stationsMaintainNativeActionsAndPreviouslyDisplayedPrefixAcrossIndependentPages(){
         val role=CatalogShelfRole.HOME_STATIONS
         fun native(id:String)=ShelfItem("Native $id","",null,null,"apple_music_web:br:station:$id")

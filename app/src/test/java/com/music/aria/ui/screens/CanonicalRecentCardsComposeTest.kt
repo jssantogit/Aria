@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import com.music.aria.playback.CanonicalCollectionIntent
 import org.junit.Assert.assertEquals
-import com.music.aria.ui.components.SHELF_CARD_WIDTH
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
@@ -78,17 +78,19 @@ class CanonicalRecentCardsComposeTest {
         compose.runOnIdle { assertEquals(1, played) }
     }
 
-    @Test fun recentRecordingCardSharesShelfWidthInsteadOfLegacy142Dp() {
+    @Test fun recentGridReservesSecondColumnEvenForAnOddLastCard() {
         compose.setContent {
             MaterialTheme {
-                CanonicalRecentAdditionsShelf(
-                    recent = listOf(V2DisplayRow(id = "one", title = "Test Track", artist = "Test Artist")),
-                    onPlayTrack = {},
-                )
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.requiredWidth(320.dp)) {
+                    CanonicalRecentAdditionsShelf(
+                        recent = listOf(V2DisplayRow(id = "one", title = "Test Track", artist = "Test Artist")),
+                        onPlayTrack = {},
+                    )
+                }
             }
         }
         compose.onNodeWithTag("canonical-recent-card", useUnmergedTree = true)
-            .assertWidthIsEqualTo(SHELF_CARD_WIDTH)
+            .assertWidthIsEqualTo(136.dp)
     }
     @Test fun expandedRecentSearchStartsBelowFloatingToolbar() {
         assertTrue(recentAdditionsSearchTopClearance in 0.dp..4.dp)

@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.dp
  * claimed, and no unverified global blur is added.
  */
 object NativeMediaCardMetrics {
+    // S23 portrait, 1080px: expanded cover grid has 45px margins and a 44px gap.
+    val expandedGridInset = 16.dp
+    val expandedGridGap = 16.dp
     val shelfWidth = 150.dp
     val shelfCaptionGap = 6.dp
     // The pressed state shades artwork only, without touching the captions.

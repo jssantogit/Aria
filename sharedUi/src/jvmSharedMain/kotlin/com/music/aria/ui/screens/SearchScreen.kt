@@ -2246,10 +2246,10 @@ private fun SuggestionRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(
-                start = PAGE_GUTTER,
+                start = NativeMediaCardMetrics.searchGutter,
                 end = 8.dp,
-                top = 6.dp,
-                bottom = 6.dp,
+                top = 4.dp,
+                bottom = 4.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2440,13 +2440,18 @@ private fun LazyListScope.recentSearches(
             )
         }
     }
-    items(history, key = { "recent:${it.id}" }) { entity ->
+    itemsIndexed(history, key = { _, entity -> "recent:${entity.id}" }) { index, entity ->
         RecentSearchEntityRow(
             entity = entity,
             isCurrent = entity.entityType == EntityType.TRACK && entity.id == currentSong?.videoId,
             isPlaying = isPlaying,
             onClick = { onClick(entity) },
             onRemove = { onRemove(entity.id) },
+        )
+        if (index < history.lastIndex) HorizontalDivider(
+            modifier = Modifier.padding(start = NativeMediaCardMetrics.searchDividerStart(NativeMediaCardMetrics.searchGutter, false)),
+            thickness = NativeMediaCardMetrics.searchRowSeparator,
+            color = MaterialTheme.colorScheme.outline,
         )
     }
 }
@@ -2524,7 +2529,7 @@ private fun LazyListScope.recentAddonSearches(
 }
 
 /**
- * Spotify-style entity row: square thumbnail, bold title, subtitle with type,
+ * Recent entity row with a portrait for artists, a type subtitle,
  * and a removal button. Tapping navigates to the entity or plays it directly.
  */
 @Composable
@@ -2535,14 +2540,16 @@ private fun RecentSearchEntityRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val shape = if (entity.entityType == EntityType.ARTIST) CircleShape else NativeMediaCardMetrics.squareCoverShape
+    val inset = NativeMediaCardMetrics.searchRowVerticalInset
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = PAGE_GUTTER, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = NativeMediaCardMetrics.searchGutter, end = 8.dp, top = inset, bottom = inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(NativeMediaCardMetrics.searchArtwork), contentAlignment = Alignment.Center) {
             if (entity.id.startsWith("q:")) {
                 // Reuse the native search glyph for search terms, never a fake
                 // missing track artwork or playback indicator.
@@ -2557,9 +2564,9 @@ private fun RecentSearchEntityRow(
                     model = entity.artworkUrl,
                     contentDescription = null,
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .thumbnailBorder(RoundedCornerShape(8.dp))
+                        .size(NativeMediaCardMetrics.searchArtwork)
+                        .clip(shape)
+                        .thumbnailBorder(shape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 if (isCurrent && isPlaying) {
@@ -2567,11 +2574,11 @@ private fun RecentSearchEntityRow(
                 }
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(NativeMediaCardMetrics.searchTitleGap))
         Column(Modifier.weight(1f)) {
             Text(
                 text = entity.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (isCurrent) appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

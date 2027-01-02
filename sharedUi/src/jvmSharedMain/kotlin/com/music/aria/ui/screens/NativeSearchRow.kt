@@ -121,14 +121,14 @@ fun NativeSearchResultRow(
         title = {
             Text(
                 text = row.title,
-                style = if (compactCollection) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
         subtitle = {
-            Text(
+            if (row.subtitle.isNotBlank()) Text(
                 text = row.subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

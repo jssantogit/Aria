@@ -24,6 +24,11 @@ import org.robolectric.annotation.ConscryptMode
 class NativeCollectionDetailFrameTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun personalSleeveTracksPortraitWidthAndCapsLandscapeHeight() {
+        org.junit.Assert.assertEquals(676f, personalPlaylistSleeveSize(1080.dp, 2340.dp).value, 0.01f)
+        org.junit.Assert.assertEquals(216f, personalPlaylistSleeveSize(800.dp, 360.dp).value, 0.01f)
+    }
+
     @Test fun bothAdaptersKeepTheirContentAndPlaylistOverlay() {
         val playlist = mutableStateOf(false)
         compose.setContent {
