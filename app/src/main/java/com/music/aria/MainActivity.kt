@@ -8177,6 +8177,7 @@ private fun AriaApp(
             // composed through its own exit — so it is not gated on songActions.
             HeldContextMenu(
                 item = songActions,
+                entity = { BrowseTarget(null, it.title, it.artist, it.thumbnailUrl, fromCard = false) },
                 held = songMenuOrigin,
                 hazeState = hazeState,
                 bottomChromeClearance = heldChromeClearance,
@@ -8698,6 +8699,7 @@ private fun AriaApp(
                     }
                 HeldContextMenu(
                     item = heldServerSearchRow,
+                    entity = { BrowseTarget(null, it.title, it.artistDisplay.orEmpty(), fromCard = false) },
                     held = heldServerSearchOrigin,
                     hazeState = hazeState,
                     bottomChromeClearance = heldChromeClearance,

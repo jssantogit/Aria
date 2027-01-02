@@ -228,6 +228,11 @@ internal fun CanonicalPublicPlaylistDetailScreen(
         heldActions = { hazeState ->
             HeldContextMenu(
                 item = heldMetadataTrack,
+                    entity = { (id, title, artist) ->
+                        val art = entries.firstOrNull { it.recordingMbid == id }?.artworkUrl
+                            ?: catalogRows.firstOrNull { it.id == id }?.localArtworkUri
+                        com.music.aria.ui.components.BrowseTarget(null, title, artist, art, fromCard = false)
+                    },
                 held = heldMetadataOrigin,
                 hazeState = hazeState,
                 hostProvidesBlur = true,
@@ -404,7 +409,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                         title = {
                             Text(entry.title, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = palette.onBackground)
                         },
                         subtitle = {

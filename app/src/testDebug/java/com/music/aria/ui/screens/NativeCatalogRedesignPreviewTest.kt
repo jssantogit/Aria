@@ -273,7 +273,7 @@ class NativeCatalogRedesignPreviewTest {
                             contentColor=MaterialTheme.colorScheme.onBackground) {
                             Box(Modifier.fillMaxSize()) {
                             val bottom=if(hostChrome.value) (if(miniVisible.value)210.dp else 140.dp) else 0.dp
-                            val top=if(hostChrome.value) topBarContentPadding() else 0.dp
+                            val top=if(hostChrome.value || expansion.value != null) topBarContentPadding() else 0.dp
                             key(page.intValue) {
                                 when(page.intValue) {
                                     in 0..4 -> HomeScreen(
@@ -320,6 +320,7 @@ class NativeCatalogRedesignPreviewTest {
                                                     expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                                 )
                                                 FrostedTopBar(title=expansion.value?.title.orEmpty(),scrolled=expansion.value!=null,
+                                            expandedShelfTitle=com.music.aria.expandedShelfOwnsToolbar(expansion.value!=null,expansion.value?.role,false,false),
                                                     transparentBackdrop=true,artworkPageChrome=true,categoryBackButton=true,separateActions=true,
                                                     rootActionsOffset=nativeTopBarActionsOffset(false,0.dp),backButtonOffset=nativeTopBarBackOffset(),
                                                     actions={AppleLibraryRoundToolbarActions(
@@ -390,10 +391,18 @@ class NativeCatalogRedesignPreviewTest {
                                     }
                                 }
                             }
-                            if(hostChrome.value) {
+                            if(page.intValue in 0..4 && expansion.value != null) {
+                            val expanded = checkNotNull(expansion.value)
+                            FrostedTopBar(title=localizeShelfTitle(expanded.title),scrolled=true,
+                                expandedShelfTitle=com.music.aria.expandedShelfOwnsToolbar(true,expanded.role,false,false),
+                                transparentBackdrop=true,artworkPageChrome=true,categoryBackButton=true,
+                                backButtonOffset=nativeTopBarBackOffset(), showActions=false,
+                                onBack={ expansion.value=null })
+                        }
+                        if(hostChrome.value) {
                                 val haze=remember { HazeState() }
                                 // Real root route actions and page insets, in the same overlay as persistent chrome.
-                                if(page.intValue in 0..5 || page.intValue==8) {
+                                if((page.intValue in 0..5 || page.intValue==8) && expansion.value==null) {
                                     FrostedTopBar(title="",scrolled=false,transparentBackdrop=true,artworkPageChrome=true,
                                         rootActionsOffset=nativeTopBarActionsOffset(page.intValue in 0..4,HomeFloatingActionRestOffset),
                                         separateActions=page.intValue==5||page.intValue==8,
@@ -451,13 +460,16 @@ class NativeCatalogRedesignPreviewTest {
                     ui.onNodeWithText("Passagem").assertExists()
                     ui.onNodeWithText("Horizonte").assertExists()
                     ui.onNodeWithText("Entre as folhas").assertExists()
+                    ui.onNodeWithTag("native-shelf-centered-title").assertTextEquals("Recentes")
+                    ui.onAllNodesWithText("Recentes").assertCountEquals(1)
                     save("$prefix-home-recents-expanded",dark)
                     ui.onNodeWithText("Passagem").performClick()
                     ui.runOnIdle {
                         check(opened.last()=="Passagem")
                         check(expansion.value?.recentListening==true)
-                        expansion.value=null
                     }
+                    ui.onNodeWithTag("apple-toolbar-back-button").performClick()
+                    ui.onNodeWithTag("native-shelf-centered-title").assertDoesNotExist()
                     ui.onAllNodesWithTag("home-recent-square-card",useUnmergedTree=true).onFirst().assertExists()
                 }
             }
@@ -475,6 +487,7 @@ class NativeCatalogRedesignPreviewTest {
             save("$prefix-genre-relations",dark)
             ui.onNodeWithText("Subgêneros").performClick()
             ui.onNodeWithText("Bebop").assertExists()
+            ui.onNodeWithTag("native-shelf-centered-title").assertDoesNotExist()
             save("$prefix-genre-relations-expanded",dark)
             ui.onNodeWithText("Bebop").performClick()
             ui.runOnIdle { check(opened.last()=="genre:bebop");check(expansion.value==null) }

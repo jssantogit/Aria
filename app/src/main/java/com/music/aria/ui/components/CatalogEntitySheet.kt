@@ -29,6 +29,7 @@ internal fun CatalogEntitySheet(
     target: BrowseTarget,
     dismiss: () -> Unit,
     open: (() -> Unit)?,
+    artwork: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -44,7 +45,7 @@ internal fun CatalogEntitySheet(
     ) {
         Column(Modifier.fillMaxWidth().then(
             if (open == null) Modifier else Modifier.clickable(onClick = open)
-        )) { BrowseSheetHeader(target) }
+        )) { BrowseSheetHeader(target, artwork) }
         HorizontalDivider(thickness = 0.5.dp)
         CompositionLocalProvider(LocalLeadingMenuIcons provides true, LocalCatalogSheet provides true) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("held-context-actions")) { actions() }

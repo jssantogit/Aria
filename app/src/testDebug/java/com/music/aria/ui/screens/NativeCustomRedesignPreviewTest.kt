@@ -127,12 +127,12 @@ class NativeCustomRedesignPreviewTest {
                 host.draw(canvas)
                 if(fromDialog) {
                     val dialog=checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()) {
-                        "Rating dialog must own a real Android window"
+                        "Modal dialog must own a real Android window"
                     }
                     val window=checkNotNull(dialog.window)
                     val decor=window.decorView
                     check(decor.isLaidOut && decor.width>0 && decor.height>0) {
-                        "Rating dialog is not laid out"
+                        "Modal dialog is not laid out"
                     }
                     val rootPosition=IntArray(2).also(host::getLocationOnScreen)
                     val dialogPosition=IntArray(2).also(decor::getLocationOnScreen)
@@ -140,7 +140,7 @@ class NativeCustomRedesignPreviewTest {
                         canvas.drawColor(android.graphics.Color.argb((window.attributes.dimAmount.coerceIn(0f,1f)*255).toInt(),0,0,0))
                     }
                     val samples=buildList {
-                        for(y in image.height/3 until image.height*2/3 step 12)
+                        for(y in image.height/3 until image.height*9/10 step 12)
                             for(x in image.width/8 until image.width*7/8 step 12) add(Triple(x,y,image.getPixel(x,y)))
                     }
                     canvas.save()
@@ -148,7 +148,7 @@ class NativeCustomRedesignPreviewTest {
                     decor.draw(canvas)
                     canvas.restore()
                     check(samples.count { (x,y,pixel)->image.getPixel(x,y)!=pixel }>32) {
-                        "Rating modal did not paint into its actual window"
+                        "Modal window did not paint into its actual window"
                     }
                 }
             }
@@ -261,7 +261,8 @@ class NativeCustomRedesignPreviewTest {
                                             }
                                         }
                                         if(page.intValue==3) HeldContextMenu(item=if(held!=null)contextRows[heldIndex] else null,held=held,
-                                            hazeState=haze,onDismiss={held=null},onPreviewClick=null) {
+                                            entity={ row -> BrowseTarget(null,row.title,row.artist,row.localArtworkUri,fromCard=false) },
+                                        hazeState=haze,onDismiss={held=null},onPreviewClick=null) {
                                             CanonicalTrackContextMenu(catalogTrackMenuEntries(
                                                 onPlayNext={calls+="next";held=null},onAddToQueue={calls+="queue";held=null},
                                                 onAddToPlaylist={calls+="playlist";held=null},onEditRating={calls+="rating";held=null},
@@ -373,16 +374,21 @@ class NativeCustomRedesignPreviewTest {
             ui.runOnIdle {page.intValue=3}
             ui.onNodeWithTag("held-fixture-0").performTouchInput { longClick() }
             ui.waitForIdle()
-            save("$prefix-held-menu")
-            ui.onNodeWithTag("held-context-backdrop").performClick()
+            ui.onNodeWithTag("native-entity-sheet").assertExists()
+            ui.onNodeWithTag("native-solid-browse-header",useUnmergedTree=true).assertExists()
+            ui.onAllNodesWithTag("native-action-menu-trailing-icon",useUnmergedTree=true).assertCountEquals(0)
+            ui.onAllNodesWithTag("native-entity-leading-icon",useUnmergedTree=true).onFirst().assertExists()
+            save("$prefix-held-menu",fromDialog=true)
+            ui.onNodeWithText("Editar avaliação",substring=true).performClick()
+            ui.onNodeWithTag("native-entity-sheet").assertDoesNotExist()
             ui.waitForIdle()
             ui.onNodeWithTag("held-fixture-7").performTouchInput{longClick()}
             ui.waitForIdle()
             ui.onNodeWithTag("held-context-actions").assertExists()
-            save("$prefix-held-menu-bottom")
+            save("$prefix-held-menu-bottom",fromDialog=true)
             ui.onNodeWithText("Editar avaliação",substring=true).assertExists()
             ui.onNodeWithText("Editar avaliação",substring=true).performClick()
-            ui.runOnIdle { check(calls.last()=="rating") }
+            ui.runOnIdle { check(calls.count { it == "rating" } == 2) }
             ui.runOnIdle { page.intValue=4 }
             ui.onNodeWithTag("native-rating-modal").assertExists()
             save("$prefix-rating",fromDialog=true)

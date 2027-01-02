@@ -226,7 +226,6 @@ internal fun UnifiedPlaylistLibraryShelf(
     val pinnedPlaylists by playlistPinRepo.pins.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var optionsFor by remember { mutableStateOf<LibraryPlaylistCard?>(null) }
-    var heldMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
     var historicalEditor by remember { mutableStateOf<LibraryPlaylistCard.Normal?>(null) }
     var historicalEditTitle by remember { mutableStateOf("") }
     var historicalEditError by remember { mutableStateOf(false) }
@@ -311,19 +310,13 @@ internal fun UnifiedPlaylistLibraryShelf(
     }
     val visible = visibleLibraryPlaylistCards(cards, query, filter, sort)
     val playlistScroll = listState ?: rememberLazyListState()
-    // Keep the REAL selected row sharp. HeldContextMenu owns the scrim and
-    // the painted-alpha cutout; a host-wide blur would soften the selected
-    // artwork and letters even where its alpha mask exposes the original.
-    // Haze remains available to frost ONLY the action plate.
-    val playlistHeldHaze = remember { HazeState() }
 
     // The host owns status-bar and floating-player insets. Applying a second
     // statusBarsPadding() + 64dp here created an artificial gap and a second
     // page chrome inside Library. Use the same measured padding as LibraryScreen.
     if (selectedCard == null) LazyColumn(
         state = playlistScroll,
-        modifier = Modifier.fillMaxSize()
-            .hazeSource(playlistHeldHaze),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -419,29 +412,14 @@ internal fun UnifiedPlaylistLibraryShelf(
                 card = card,
                 onClick = openCard,
                 onMore = {
-                    heldMenuOrigin = LongPressOrigin.consume()
+                    LongPressOrigin.consume()?.releaseLift()
                     optionsFor = card
                 },
                 modifier = Modifier.padding(horizontal = PAGE_GUTTER),
             )
         }
     }
-    // Retain the selected row while its lifted bitmap animates back into the list.
-    var exitingMenuCard by remember { mutableStateOf<LibraryPlaylistCard?>(null) }
-    var exitingMenuWasHeld by remember { mutableStateOf(false) }
-    LaunchedEffect(menuCard, heldMenuOrigin) {
-        if (menuCard != null) {
-            exitingMenuCard = menuCard
-            exitingMenuWasHeld = libraryPlaylistUsesHeldContextMenu(
-                heldMenuOrigin != null, true,
-            )
-        } else {
-            kotlinx.coroutines.delay(300)
-            exitingMenuCard = null
-            exitingMenuWasHeld = false
-        }
-    }
-    (menuCard ?: exitingMenuCard)?.let { selected ->
+    menuCard?.let { selected ->
         val historicalMenuSongs = (selected as? LibraryPlaylistCard.Normal)
             ?.shelfItem?.browseId?.let(LocalPlaylistStore::getPlaylist)
             ?.songs?.let { songs ->
@@ -449,25 +427,24 @@ internal fun UnifiedPlaylistLibraryShelf(
                     Downloads.verifiedSavedUri(it.videoId)
                 }
             }.orEmpty()
-        val menuBody: @Composable () -> Unit = {
+        val target = BrowseTarget(
+            browseId = null,
+            title = selected.title,
+            subtitle = if (selected is LibraryPlaylistCard.Smart) "Playlist inteligente" else "Playlist normal",
+            thumbnailUrl = selected.explicitCoverUri() ?: (selected as? LibraryPlaylistCard.Normal)?.shelfItem?.thumbnailUrl,
+            type = BrowseType.PLAYLIST,
+        )
+        com.music.aria.ui.components.CatalogEntitySheet(
+            target = target,
+            dismiss = { optionsFor = null },
+            open = { optionsFor = null; onSelectedCardChange(selected) },
+            artwork = if (selected is LibraryPlaylistCard.CanonicalNormal) ({
+                CanonicalStaticPlaylistCoverArt(selected.definition, Modifier.fillMaxSize())
+            }) else null,
+        ) {
             BrowseActionsSheet(
-                presentation = if (libraryPlaylistHeldPresentation(
-                    heldNow = libraryPlaylistUsesHeldContextMenu(
-                        heldMenuOrigin != null, true,
-                    ),
-                    liveMenuVisible = menuCard != null,
-                    heldBeforeExit = exitingMenuWasHeld,
-                )) SongActionsPresentation.Menu else SongActionsPresentation.Sheet,
-                target = BrowseTarget(
-                    browseId = null,
-                    title = selected.title,
-                    subtitle = when (selected) {
-                        is LibraryPlaylistCard.Smart -> "Playlist inteligente"
-                        else -> "Playlist normal"
-                    },
-                    thumbnailUrl = (selected as? LibraryPlaylistCard.Normal)?.shelfItem?.thumbnailUrl,
-                    type = BrowseType.PLAYLIST,
-                ),
+                presentation = SongActionsPresentation.Menu,
+                target = target,
                 isPinned = pinnedPlaylists.any { it.id == selected.id },
                 onTogglePin = {
                     playlistPinRepo.toggle(LibraryPlaylistPin(selected.id, selected.title))
@@ -538,39 +515,6 @@ internal fun UnifiedPlaylistLibraryShelf(
                     optionsFor = null
                 },
             )
-        }
-        val heldNow = libraryPlaylistUsesHeldContextMenu(
-            heldMenuOrigin != null, true,
-        )
-        if (heldNow || exitingMenuWasHeld) {
-            HeldContextMenu(
-                item = menuCard.takeIf { heldNow },
-                held = heldMenuOrigin,
-                hazeState = playlistHeldHaze,
-                hostProvidesBlur = true,
-                onDismiss = {
-                    optionsFor = null
-                    heldMenuOrigin = null
-                },
-                onPreviewClick = { card ->
-                    optionsFor = null
-                    heldMenuOrigin = null
-                    onSelectedCardChange(card)
-                },
-            ) {
-                menuBody()
-            }
-        }
-        if (menuCard != null && !heldNow) {
-            ModalBottomSheet(
-                onDismissRequest = {
-                    optionsFor = null
-                    heldMenuOrigin = null
-                },
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                menuBody()
-            }
         }
     }
     historicalEditor?.let { editing ->

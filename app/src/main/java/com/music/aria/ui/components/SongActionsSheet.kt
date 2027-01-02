@@ -270,7 +270,8 @@ fun SongActionsSheet(
 
     if (menu) {
         CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-            Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = rows)
+            Column(modifier.fillMaxWidth().then(if (LocalCatalogSheet.current) Modifier else
+                Modifier.verticalScroll(rememberScrollState())), content = rows)
         }
         return
     }

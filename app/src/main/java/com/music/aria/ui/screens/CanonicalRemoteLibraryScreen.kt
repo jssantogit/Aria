@@ -468,7 +468,7 @@ internal fun CanonicalRemoteLibraryScreen(
     // Preserve native RecordingId-scoped rating edits from the main branch.
     var editingRecordingId by remember { mutableStateOf<String?>(null) }
     var libraryMenu by remember { mutableStateOf<CanonicalLibraryMenuTarget?>(null) }
-    var heldLibraryMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
+    var libraryMenuFromHold by remember { mutableStateOf(false) }
     var playlistPickerSelection by remember {
         mutableStateOf<List<CanonicalLibrarySelection>?>(null)
     }
@@ -570,7 +570,7 @@ internal fun CanonicalRemoteLibraryScreen(
     var artistNestedBackToken by remember(artistOpenRequestToken) { mutableIntStateOf(0) }
     // Report only a live toolbar-owned menu; held previews never select the toolbar button.
     val toolbarMenuType = libraryMenu?.selection?.type?.takeIf { type ->
-        heldLibraryMenuOrigin == null && selectedEntity != null &&
+        !libraryMenuFromHold && selectedEntity != null &&
             ((type == CanonicalLibraryEntityType.ALBUM &&
                 selectedContext == CanonicalSmartFilterContext.ALBUMS) ||
              (type == CanonicalLibraryEntityType.ARTIST &&
@@ -1075,14 +1075,14 @@ internal fun CanonicalRemoteLibraryScreen(
         ))
     }
     val openTrackMenu: (CanonicalBrowseTrack) -> Unit = { track ->
-        heldLibraryMenuOrigin = LongPressOrigin.consume()
+        libraryMenuFromHold = LongPressOrigin.consume()?.also { it.releaseLift() } != null
         libraryMenu = CanonicalLibraryMenuTarget(
             CanonicalLibrarySelection(CanonicalLibraryEntityType.TRACK, track.recordingId),
             track.title, track.artistDisplay, track.artworkUri,
         )
     }
     val openAlbumMenu: (ReleaseEntity) -> Unit = { album ->
-        heldLibraryMenuOrigin = LongPressOrigin.consume()
+        libraryMenuFromHold = LongPressOrigin.consume()?.also { it.releaseLift() } != null
         libraryMenu = CanonicalLibraryMenuTarget(
             CanonicalLibrarySelection(CanonicalLibraryEntityType.ALBUM, album.id),
             album.title, album.artistDisplay.orEmpty(),
@@ -1107,6 +1107,7 @@ internal fun CanonicalRemoteLibraryScreen(
                 } else {
                     // A canonical release remains actionable while the source
                     // list is refreshing; never invent a provider album ID.
+                    libraryMenuFromHold = false
                     libraryMenu = CanonicalLibraryMenuTarget(
                         CanonicalLibrarySelection(CanonicalLibraryEntityType.ALBUM, selected.id),
                         selected.name,
@@ -1148,7 +1149,7 @@ internal fun CanonicalRemoteLibraryScreen(
         }
     }
     val openArtistMenu: (CanonicalSelectedEntity) -> Unit = { artist ->
-        heldLibraryMenuOrigin = LongPressOrigin.consume()
+        libraryMenuFromHold = LongPressOrigin.consume()?.also { it.releaseLift() } != null
         libraryMenu = CanonicalLibraryMenuTarget(
             CanonicalLibrarySelection(CanonicalLibraryEntityType.ARTIST, artist.id),
             artist.name, "Artista",
@@ -1201,27 +1202,12 @@ internal fun CanonicalRemoteLibraryScreen(
         forward = selectedEntity != null,
         rootTabPrefix = "library:",
     )
-    val heldLibraryHaze = remember { HazeState() }
-    // Keep the lifted preview's palette and menu alive through its return
-    // animation. Root Library does not have selectedEntity, so using only that
-    // page's artwork previously turned every menu black.
-    var exitLibraryMenu by remember { mutableStateOf<CanonicalLibraryMenuTarget?>(null) }
-    var exitLibraryWasHeld by remember { mutableStateOf(false) }
-    val heldDetailPalette = rememberArtworkPalette(
-        imageUrl = heldLibraryPaletteArtworkSource(
-            itemArtwork = (libraryMenu ?: exitLibraryMenu)?.imageUrl,
-            detailArtwork = selectedEntity?.artworkUri,
-        ),
-    )
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(Modifier.fillMaxSize().then(nestedLibraryArrival)) {
-        // Capture page content separately from the lifted overlays.
-        Box(Modifier.fillMaxSize()
-            .hazeSource(heldLibraryHaze)
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // One visual tree for both the unified Library and dedicated sources.
         // Only the provider-specific host navigation stays outside the shared
         // artist, album, song and category compositors.
@@ -1468,23 +1454,8 @@ internal fun CanonicalRemoteLibraryScreen(
             )
             }
         }
-        } // The lifted overlay is the source's sibling, not its child.
-        // The lifted menu must remain mounted through its 230ms return
-        // animation; removing the parent let on dismiss clipped that motion.
-        LaunchedEffect(libraryMenu, heldLibraryMenuOrigin) {
-            if (libraryMenu != null) {
-                exitLibraryMenu = libraryMenu
-                exitLibraryWasHeld = canonicalLibraryUsesHeldContextMenu(
-                    hasCapturedHold = heldLibraryMenuOrigin != null,
-                    hasHazeBackdrop = true,
-                )
-            } else {
-                kotlinx.coroutines.delay(300)
-                exitLibraryMenu = null
-                exitLibraryWasHeld = false
-            }
         }
-        (libraryMenu ?: exitLibraryMenu)?.let { menu ->
+        libraryMenu?.let { menu ->
             // A track's album is unrelated to its display title. Require the
             // exact canonical Recording → ReleaseGroup link before exposing
             // a navigation option; do this once per opened menu off-main.
@@ -1577,33 +1548,61 @@ internal fun CanonicalRemoteLibraryScreen(
                     )
                 }
             }
-            val useHeldMenu = canonicalLibraryUsesHeldContextMenu(
-                hasCapturedHold = heldLibraryMenuOrigin != null,
-                hasHazeBackdrop = true,
+            val target = BrowseTarget(
+                browseId = null,
+                title = menu.title,
+                subtitle = menu.subtitle,
+                thumbnailUrl = menu.imageUrl,
+                type = when (menu.selection.type) {
+                    CanonicalLibraryEntityType.TRACK -> BrowseType.OTHER
+                    CanonicalLibraryEntityType.ALBUM -> BrowseType.ALBUM
+                    CanonicalLibraryEntityType.ARTIST -> BrowseType.ARTIST
+                },
+                fromCard = false,
             )
-            val menuBody: @Composable () -> Unit = {
+            val dismiss = { libraryMenu = null; libraryMenuFromHold = false }
+            val toolbar = !libraryMenuFromHold && canonicalLibraryDetailUsesAnchoredOverflow(
+                selectedEntity != null, menu.selection.type,
+            )
+            com.music.aria.ui.components.CatalogEntitySheet(
+                target = target,
+                dismiss = dismiss,
+                open = if (selectedEntity == null) ({
+                    dismiss()
+                    when (menu.selection.type) {
+                        CanonicalLibraryEntityType.TRACK -> library.tracks.firstOrNull {
+                            it.recordingId == menu.selection.entityId
+                        }?.let(playTrack)
+                        CanonicalLibraryEntityType.ALBUM, CanonicalLibraryEntityType.ARTIST ->
+                            selectedEntity = CanonicalSelectedEntity(
+                                menu.selection.entityId, menu.title, menu.imageUrl,
+                            )
+                    }
+                    Unit
+                }) else null,
+                artwork = {
+                    Box(Modifier.fillMaxSize()) {
+                        CoverPlaceholder(
+                            if (menu.selection.type == CanonicalLibraryEntityType.ARTIST)
+                                Icons.Rounded.MusicNote else Icons.Rounded.Album,
+                            Modifier.fillMaxSize(),
+                        )
+                        if (art != null) {
+                            CanonicalUnifiedArtwork(art, artworkLoader, Modifier.fillMaxSize())
+                        } else menu.imageUrl?.takeIf { it.isNotBlank() }?.let { uri ->
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                },
+            ) {
                 BrowseActionsSheet(
-                    presentation = if (
-                        canonicalLibraryHeldPresentation(
-                            heldNow = useHeldMenu,
-                            liveMenuVisible = libraryMenu != null,
-                            heldBeforeExit = exitLibraryWasHeld,
-                        ) || (canonicalLibraryDetailUsesAnchoredOverflow(
-                            selectedEntity != null, menu.selection.type,
-                        ))
-                    ) SongActionsPresentation.Menu else SongActionsPresentation.Sheet,
-                    target = BrowseTarget(
-                        browseId = null,
-                        title = menu.title,
-                        subtitle = menu.subtitle,
-                        thumbnailUrl = menu.imageUrl,
-                        type = when (menu.selection.type) {
-                            CanonicalLibraryEntityType.TRACK -> BrowseType.OTHER
-                            CanonicalLibraryEntityType.ALBUM -> BrowseType.ALBUM
-                            CanonicalLibraryEntityType.ARTIST -> BrowseType.ARTIST
-                        },
-                        fromCard = false,
-                    ),
+                    presentation = SongActionsPresentation.Menu,
+                    target = target,
                     isPinned = menu.selection in pinnedIdentities,
                     // The album's hero + is already the pin control.
                     // Root collection-card menus retain pin where no + exists.
@@ -1627,7 +1626,7 @@ internal fun CanonicalRemoteLibraryScreen(
                         onOpenNativeAlbum?.let { open ->
                             {
                                 libraryMenu = null
-                                heldLibraryMenuOrigin = null
+                                libraryMenuFromHold = false
                                 open(album.id, album.title, album.artistDisplay.orEmpty())
                             }
                         }
@@ -1635,7 +1634,7 @@ internal fun CanonicalRemoteLibraryScreen(
                         onOpenCatalogAlbum?.let { open ->
                             {
                                 libraryMenu = null
-                                heldLibraryMenuOrigin = null
+                                libraryMenuFromHold = false
                                 open(
                                     "catalog:RELEASE_GROUP:${group.id}",
                                     group.title,
@@ -1660,98 +1659,12 @@ internal fun CanonicalRemoteLibraryScreen(
                             libraryMenu = null
                         }
                     } else null,
-                    headerArtwork = {
-                        Box(Modifier.fillMaxSize()) {
-                            CoverPlaceholder(
-                                if (menu.selection.type == CanonicalLibraryEntityType.ARTIST)
-                                    Icons.Rounded.MusicNote else Icons.Rounded.Album,
-                                Modifier.fillMaxSize(),
-                            )
-                            if (art != null) {
-                                CanonicalUnifiedArtwork(art, artworkLoader, Modifier.fillMaxSize())
-                            } else menu.imageUrl?.takeIf { it.isNotBlank() }?.let { uri ->
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    },
                 )
-            }
-            if (useHeldMenu || exitLibraryWasHeld) {
-                HeldContextMenu(
-                    item = libraryMenu.takeIf { useHeldMenu },
-                    held = heldLibraryMenuOrigin,
-                    hazeState = heldLibraryHaze,
-                    bottomChromeClearance = heldMenuBottomChromeClearance,
-                    hostProvidesBlur = true,
-                    plateTint = heldDetailPalette.elevated,
-                    onDismiss = {
-                        libraryMenu = null
-                        heldLibraryMenuOrigin = null
-                    },
-                    onPreviewClick = if (selectedEntity == null) {
-                        { target ->
-                            libraryMenu = null
-                            heldLibraryMenuOrigin = null
-                            when (target.selection.type) {
-                                CanonicalLibraryEntityType.TRACK ->
-                                    library.tracks.firstOrNull {
-                                        it.recordingId == target.selection.entityId
-                                    }?.let(playTrack)
-                                CanonicalLibraryEntityType.ALBUM, CanonicalLibraryEntityType.ARTIST ->
-                                    selectedEntity = CanonicalSelectedEntity(
-                                        target.selection.entityId, target.title, target.imageUrl,
-                                    )
-                            }
-                        }
-                    } else null,
-                ) {
-                    menuBody()
-                }
-            }
-            if (libraryMenu != null && !useHeldMenu) {
-                if (canonicalLibraryDetailUsesAnchoredOverflow(
-                    selectedEntity != null, menu.selection.type,
-                )) {
-                    // The detail toolbar owns this menu. Do not open the old
-                    // bottom sheet: expand the same frosted card from its ⋯.
-                    com.music.aria.FrostedMenuPanel(
-                        hazeState = heldLibraryHaze,
-                        anchorBounds = detailOverflowAnchor,
-                        onDismiss = {
-                            libraryMenu = null
-                            heldLibraryMenuOrigin = null
-                        },
-                    ) {
-                        menuBody()
-                        com.music.aria.FrostedMenuRow(
-                            label = "Configurações",
-                            checked = false,
-                            icon = androidx.compose.material.icons.Icons.Rounded.Settings,
-                            onClick = {
-                                libraryMenu = null
-                                heldLibraryMenuOrigin = null
-                                onOpenSettings()
-                            },
-                        )
-                    }
-                } else {
-                    ModalBottomSheet(
-                        onDismissRequest = {
-                            libraryMenu = null
-                            heldLibraryMenuOrigin = null
-                        },
-                        shape = androidx.compose.ui.graphics.RectangleShape,
-                        dragHandle = null,
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ) {
-                        menuBody()
-                    }
-                }
+                if (toolbar) com.music.aria.ui.components.NativeCompactMenuItem(
+                    label = "Configurações",
+                    icon = Icons.Rounded.Settings,
+                    onClick = { dismiss(); onOpenSettings() },
+                )
             }
         }
         playlistPickerSelection?.let { selected ->

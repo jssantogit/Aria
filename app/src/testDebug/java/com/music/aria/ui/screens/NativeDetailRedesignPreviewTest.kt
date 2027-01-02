@@ -52,7 +52,6 @@ import com.music.aria.ui.LocalReduceAnimations
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
 import com.music.aria.ui.components.NativeDetailTrackNumber
 import com.music.aria.ui.components.NativeDetailTrackArtwork
-import com.music.aria.ui.components.RowMoreButton
 import com.music.aria.ui.theme.AriaTheme
 import com.music.aria.ui.theme.ArtworkPalette
 import com.music.aria.ui.theme.themeArtworkPalette
@@ -141,16 +140,15 @@ class NativeDetailRedesignPreviewTest {
 
     @Composable private fun Track(index:Int,p:ArtworkPalette,numbered:Boolean,onOpen:()->Unit,onOptions:()->Unit) {
         NativeDetailTrackRowLayout(
-            onClick=onOpen,onLongPress=onOptions,onMore=onOptions,
+            onClick=onOpen,onLongPress=onOptions,onMore=null,
             modifier=Modifier.testTag("detail-fixture-track-$index"),
             leading={
                 if(numbered) NativeDetailTrackNumber(index+1,p.onBackgroundVariant)
                 else NativeDetailTrackArtwork { Art(index,Modifier.matchParentSize().clip(RoundedCornerShape(7.dp))) }
             },
-            title={Text(names[index],color=p.onBackground,style=MaterialTheme.typography.titleMedium)},
+            title={Text(names[index],color=p.onBackground,style=MaterialTheme.typography.bodyLarge.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.Normal))},
             subtitle={if(!numbered) Text("Lumina",color=p.onBackgroundVariant,style=MaterialTheme.typography.bodyMedium)},
             showRatingSlot=false,rating={},
-            actions={RowMoreButton(onClick=onOptions,tint=p.onBackgroundVariant,contentDescription="Opções de "+names[index])},
         )
     }
 
@@ -233,7 +231,8 @@ class NativeDetailRedesignPreviewTest {
                                         }
                                     }
                                     1,2,3 -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                                        val size=nativeReleaseSleeveSize(maxWidth,maxHeight)
+                                        val size=if(page.intValue==1) nativeReleaseSleeveSize(maxWidth,maxHeight)
+                                        else personalPlaylistSleeveSize(maxWidth,maxHeight)
                                         SideEffect { sleeve=size }
                                         val playlist=page.intValue!=1
                                         val allowed=page.intValue!=3
@@ -323,7 +322,10 @@ class NativeDetailRedesignPreviewTest {
             ui.onNodeWithTag("native-release-sleeve").assertWidthIsEqualTo(sleeve)
             ui.onAllNodesWithTag("apple-toolbar-action-circle",useUnmergedTree=true).assertCountEquals(3)
             ui.onNodeWithTag("native-bottom-navigation").assertHeightIsEqualTo(62.dp)
-            save("$prefix-album")
+            ui.onNodeWithContentDescription("Opções de "+names.first()).assertDoesNotExist()
+            ui.onNodeWithTag("detail-fixture-track-0").performTouchInput { longClick() }
+            ui.runOnIdle { check(calls.last()=="release-menu:0") }
+        save("$prefix-album")
             ui.onNodeWithTag("native-compact-album-play-pill").performClick()
             ui.runOnIdle { check(calls.last()=="album-play");page.intValue=2 }
             ui.onNodeWithTag("native-playlist-detail-frame").assertExists()
