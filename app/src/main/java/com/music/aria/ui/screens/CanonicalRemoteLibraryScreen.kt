@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.ui.components.NativeTypographyMetrics
+
 import android.graphics.BitmapFactory
 import coil3.compose.AsyncImage
 import androidx.activity.compose.BackHandler
@@ -2020,7 +2022,7 @@ internal fun RemoteBrowseTopBar(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = NativeTypographyMetrics.semibold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier

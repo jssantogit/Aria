@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.ui.components.NativeTypographyMetrics
+
 import com.music.aria.ui.components.contextClick
 import androidx.compose.ui.unit.Dp
 import com.music.aria.sharedui.resources.*
@@ -1327,13 +1329,7 @@ private fun LazyListScope.appleEditorialTrackRows(
                 } else null,
                 onLongPress = onHold?.takeIf { track.key.startsWith("apple_music_web:") }?.let { held -> { held(track) } },
             )
-            if (index < results.data.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
+
         }
     }
     appleSearchPagingFooter(
@@ -1576,13 +1572,7 @@ private fun LazyListScope.appleEditorialArtistRows(
                 onClick = { onOpen(artist) },
                 onLongPress = onHold?.takeIf { artist.browseId.startsWith("apple_music_web:") }?.let { held -> { held(artist) } },
             )
-            if (index < results.data.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
+
         }
     }
     appleSearchPagingFooter(
@@ -1638,13 +1628,7 @@ private fun LazyListScope.appleEditorialAlbumRows(
                 onClick = { onOpen(album) },
                 onLongPress = onHold?.takeIf { album.browseId.startsWith("apple_music_web:") }?.let { held -> { held(album) } },
             )
-            if (index < results.data.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
+
         }
     }
     appleSearchPagingFooter(
@@ -1791,13 +1775,7 @@ private fun LazyListScope.canonicalMusicBrainzResults(
                         else -> ({ onRecordingInfo(row) })
                     },
                 )
-                if (!appleStyle && index < section.second.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
-                }
+
                 }
             }
             if (detail is UiState.Success && detail.data.nextOffset != null) {
@@ -2059,11 +2037,7 @@ private fun LazyListScope.canonicalServerSearchRows(
             onClick = { onPlay(row) },
             onLongPress = onHold?.let { held -> { held(row) } },
         )
-        if (!appleStyle) HorizontalDivider(
-            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
+
     }
 }
 
@@ -2722,7 +2696,7 @@ private fun SearchFilterTabs(
                             SearchFilter.PLAYLISTS -> stringResource(Res.string.playlists)
                         },
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (selected) NativeTypographyMetrics.semibold else NativeTypographyMetrics.medium,
                         color = textTint,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

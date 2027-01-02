@@ -40,7 +40,12 @@ object NativeMediaCardMetrics {
     // at estimated 2.80645px/dp. Rounded implementation target, not a proven resource link.
     val searchArtwork = 56.dp
     val searchRowVerticalInset = 10.dp
-    val searchTitleGap = 12.dp
+    // Reference: x56 artwork, x250 text at 1080px; target shared gutter and text start.
+    val searchGutter = 20.dp
+    val searchTitleGap = 14.dp
+    val compactCollectionTitleGap = 12.dp
+    fun searchDividerStart(horizontalInset: androidx.compose.ui.unit.Dp, compact: Boolean) =
+        horizontalInset + (if (compact) compactCollectionArtwork + compactCollectionTitleGap else searchArtwork + searchTitleGap)
     val searchRowSeparator = rowSeparator
     val resultTabIndicatorHeight = 3.dp
 

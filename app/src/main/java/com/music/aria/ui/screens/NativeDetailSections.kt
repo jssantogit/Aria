@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.ui.components.NativeTypographyMetrics
+
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +100,7 @@ internal fun AboutSection(
         if (text != null) Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            fontWeight = NativeTypographyMetrics.medium,
             color = palette.onBackgroundVariant,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,

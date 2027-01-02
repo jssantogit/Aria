@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.ui.components.NativeTypographyMetrics
+
 import com.music.aria.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
@@ -308,7 +310,7 @@ private fun NativeExploreCategorySleeve(
                     offset = Offset(0f, 1f), blurRadius = 4f,
                 ),
             ),
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = NativeTypographyMetrics.semibold,
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

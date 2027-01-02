@@ -56,12 +56,13 @@ fun NativeSearchResultRow(
     row: NativeSearchRowUi,
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)? = null,
-    horizontalPadding: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
+    horizontalPadding: androidx.compose.ui.unit.Dp? = null,
     genreCategoryArtworkTitle: String? = null,
     recordingRatingId: String? = null,
     compactCollection: Boolean = false,
     cover: (@Composable (Modifier)->Unit)? = null,
 ) {
+    val inset = horizontalPadding ?: if (compactCollection) PAGE_GUTTER else NativeMediaCardMetrics.searchGutter
     val rating = recordingRatingId?.let {
         com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
     }
@@ -72,8 +73,8 @@ fun NativeSearchResultRow(
         onClick = onClick,
         onLongPress = onLongPress,
         modifier = Modifier.testTag(if (compactCollection) "native-ranked-collection-row" else "native-search-result-row"),
-        horizontalInset = horizontalPadding,
-        textGap = NativeMediaCardMetrics.searchTitleGap,
+        horizontalInset = inset,
+        textGap = if (compactCollection) NativeMediaCardMetrics.compactCollectionTitleGap else NativeMediaCardMetrics.searchTitleGap,
         verticalInset = if (compactCollection) NativeMediaCardMetrics.detailRowVerticalInset else NativeMediaCardMetrics.searchRowVerticalInset,
         showRatingSlot = rating != null,
         leading = {
@@ -141,7 +142,8 @@ fun NativeSearchResultRow(
         },
     )
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = horizontalPadding),
+        modifier = Modifier.padding(start = NativeMediaCardMetrics.searchDividerStart(inset, compactCollection), end = inset)
+            .testTag("native-search-row-divider"),
         thickness = NativeMediaCardMetrics.searchRowSeparator,
         color = MaterialTheme.colorScheme.outline,
     )

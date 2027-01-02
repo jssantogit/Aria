@@ -39,6 +39,8 @@ internal object NativeVisualMetrics {
     val switchWidth = 52.dp
     val switchHeight = 32.dp
     val switchInset = 4.dp
+    // 1635 observed OFF center ≈16dp from the leading edge; ON center ≈36dp.
+    val switchOffInset = 8.dp
     val switchOffThumb = 16.dp
     val switchOnThumb = 24.dp
     val switchBorder = 2.dp
@@ -68,7 +70,7 @@ internal fun NativeSettingsSwitchIndicator(checked: Boolean, modifier: Modifier 
             .background(if (checked) accent else offTrack, CircleShape)
             .border(if (checked) NativeVisualMetrics.switchBorder else 0.5.dp,
                 if (checked) accent else offBorder, CircleShape)
-            .padding(horizontal = NativeVisualMetrics.switchInset),
+            .padding(horizontal = if (checked) NativeVisualMetrics.switchInset else NativeVisualMetrics.switchOffInset),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(Modifier.size(if (checked) NativeVisualMetrics.switchOnThumb else NativeVisualMetrics.switchOffThumb)
