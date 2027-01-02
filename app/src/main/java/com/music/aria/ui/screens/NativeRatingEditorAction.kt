@@ -77,7 +77,7 @@ internal fun NativeRatingEditorAction(
         } else {
             Text(
                 text = label,
-                color = if(textOnly) (if(emphasized)com.music.aria.ui.theme.appleMusicKeyColor() else MaterialTheme.colorScheme.onSurface).copy(alpha=if(enabled)1f else .45f) else colors.ink,
+                color = if(textOnly) MaterialTheme.colorScheme.onSurface.copy(alpha=if(enabled)1f else .45f) else colors.ink,
                 style = (if(textOnly)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(fontWeight = if(emphasized) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

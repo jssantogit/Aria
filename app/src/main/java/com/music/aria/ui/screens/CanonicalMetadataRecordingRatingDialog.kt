@@ -54,7 +54,8 @@ internal fun CanonicalMetadataRecordingRatingDialog(
     CanonicalRatingEditor(
         identity = recordingId,
         rating = current?.ratingValue,
-        title = "Avaliar faixa",
+        title = sourceLabel?.takeIf { it.recordingId==recordingId && validCatalogMetadataRecordingLabel(it) }?.title ?: "Avaliar faixa",
+        artist = sourceLabel?.takeIf { it.recordingId==recordingId && validCatalogMetadataRecordingLabel(it) }?.artist,
         anchorBounds = anchorBounds,
         artworkUrl = artworkUrl,
         hazeState = hazeState,

@@ -373,6 +373,34 @@ internal class CanonicalRuleBasedSmartPlaylistPreview(
         return matches
     }
 
+    /** Search choices come from the same account-scoped canonical evidence as evaluation, never samples. */
+    suspend fun conditionValues(field:SmartPlaylistRuleField, source:String?):List<String> {
+        val sourceKind=when(source) {
+            "local" -> SmartPlaylistSourceKind.LOCAL
+            "opensubsonic" -> SmartPlaylistSourceKind.OPENSUBSONIC
+            else -> null
+        }
+        val rows=candidates(includeRemoteRatings=false,includeSourceEvidence=sourceKind!=null,requiredFields=setOf(field))
+        return rows.asSequence().filter { row -> sourceKind==null || row.sourceKinds?.contains(sourceKind)==true }
+            .flatMap { row ->
+                when(field) {
+                    SmartPlaylistRuleField.GENRE -> row.genres
+                    SmartPlaylistRuleField.LOCAL_GENRE -> row.localGenres
+                    SmartPlaylistRuleField.ARTIST_DISPLAY -> listOfNotNull(row.artistDisplay)
+                    SmartPlaylistRuleField.RELEASE_TITLE -> row.releaseTitles
+                    SmartPlaylistRuleField.ALBUM_ARTIST -> row.albumArtistNames
+                    SmartPlaylistRuleField.TRACK_ARTIST -> row.trackArtistNames
+                    SmartPlaylistRuleField.MOOD -> row.moods
+                    SmartPlaylistRuleField.STYLE -> row.styles
+                    SmartPlaylistRuleField.COMPOSER -> row.composers
+                    SmartPlaylistRuleField.ARTIST_COUNTRY -> row.artistCountryCodes
+                    SmartPlaylistRuleField.RELEASE_GROUP_TYPE -> row.releaseGroupTypes
+                    SmartPlaylistRuleField.LOCAL_FILE_EXTENSION -> row.localFilePaths.mapNotNull { it.substringAfterLast('.', "").takeIf(String::isNotBlank) }
+                    else -> emptyList()
+                }.asSequence()
+            }.map(String::trim).filter(String::isNotBlank).distinct().sortedWith(String.CASE_INSENSITIVE_ORDER).toList()
+    }
+
     /** One account-scoped snapshot, then 400-id chunks with bounded read pressure. */
     private suspend fun candidates(
         includeRemoteRatings: Boolean = true,

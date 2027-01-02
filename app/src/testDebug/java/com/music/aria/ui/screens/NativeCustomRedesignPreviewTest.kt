@@ -200,12 +200,12 @@ class NativeCustomRedesignPreviewTest {
                                     var sort by remember { mutableStateOf(SmartPlaylistV2Sort.TITLE_ASC) }
                                     var limit by remember { mutableStateOf("100") }
                                     SmartPlaylistV2WizardUi(name=name,rule=rule,sort=sort,limit=limit,seed="0",
-                                        preview=if(page.intValue==2)null else rows,loading=false,error=null,
+                                        preview=rows,loading=false,error=null,
                                         editingId=null,editingFilterId=if(page.intValue==2)"fixture-filter" else null,
                                         savedDefinitions=emptyList(),description=description,
                                         onNameChange={name=it},onDescriptionChange={description=it},onChooseCover={calls+="cover"},
                                         onRuleChange={rule=it},onSortChange={sort=it},onLimitChange={limit=it},
-                                        onSeedChange={},onPreview={},onSave={calls+="smart"},onSaveFilter={calls+="filter"},
+                                        onSeedChange={},onPreview={},onConditionValues={_,_->listOf("Jazz","Pop","Rock")},onConditionPreviewCount={rows.size},onSave={calls+="smart"},onSaveFilter={calls+="filter"},
                                         normalMode=normal,normalRows=rows,normalSelectedRows=rows.filter{it.id in selected},
                                         normalSelectedIds=selected,onNormalModeChange={normal=it},
                                         onToggleNormalTrack={id->selected=if(id in selected)selected-id else selected+id},
@@ -242,7 +242,7 @@ class NativeCustomRedesignPreviewTest {
                                                 onOpen={calls+="open";held=null},openAlbum=true,onShare={calls+="share";held=null}
                                             ),scrollableMenu=true)
                                         }
-                        if(page.intValue==4) CanonicalRecordingFeedbackPanel(rating=3.5,title=rows.first().title,
+                        if(page.intValue==4) CanonicalRecordingFeedbackPanel(rating=3.5,title=rows.first().title,artist=rows.first().artist,
                                             onSave={calls+="score:$it"},onDismiss={calls+="dismiss"},hazeState=haze)
                                     }
                                 }
@@ -280,18 +280,24 @@ class NativeCustomRedesignPreviewTest {
             ui.runOnIdle { check(calls.last()=="filter") }
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasTestTag("playlist-composer-contents"))
             ui.onNodeWithTag("playlist-composer-contents").performClick()
-            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Adicionar grupo"))
-            ui.onNodeWithText("Adicionar grupo").performClick()
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasContentDescription("Adicionar grupo"))
+            ui.onNodeWithContentDescription("Adicionar grupo").performClick()
             ui.onNodeWithTag("playlist-composer-category-list").assertExists()
             ui.onNodeWithText("Adicionar condição").assertExists()
             save("$prefix-filter-categories")
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Datas e lançamentos"))
-            ui.onNodeWithText("Datas e lançamentos").performClick()
             save("$prefix-filter-fields")
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ano de lançamento da edição"))
             ui.onNodeWithText("Ano de lançamento da edição").performClick()
             ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
             save("$prefix-filter-condition")
+            ui.onNodeWithContentDescription("Voltar").performClick()
+            ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Gênero musical"))
+            ui.onNodeWithText("Gênero musical").performClick()
+            ui.onNodeWithText("Jazz").performClick()
+            ui.onNodeWithText("Pop").performClick()
+            save("$prefix-filter-genre-choices")
+            ui.onNodeWithTag("playlist-commit-Adicionar condição").assertIsEnabled().performClick()
             ui.runOnIdle {page.intValue=3}
             ui.onNodeWithTag("held-fixture-0").performTouchInput { longClick() }
             ui.waitForIdle()

@@ -327,6 +327,7 @@ internal fun SmartPlaylistV2BuilderScreen(
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var coverUri by remember { mutableStateOf<String?>(null) }
+    var designedCover by remember { mutableStateOf<Int?>(1) }
     var normalMode by remember { mutableStateOf(
         initialPlaylistWizardNormalMode(normalOnlyCreation)
     ) }
@@ -376,6 +377,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
                 coverUri = uri.toString()
+                designedCover = null
                 error = null
             } catch (_: SecurityException) {
                 error = "Não foi possível manter acesso à imagem escolhida. Tente outra imagem."
@@ -451,6 +453,7 @@ internal fun SmartPlaylistV2BuilderScreen(
         name = ""
         description = ""
         coverUri = null
+        designedCover = 1
         rule = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(newRule()))
         hasConfiguredRules = false
         sort = SmartPlaylistV2Sort.RATING_DESC
@@ -506,6 +509,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                 name = item.name
                 description = item.description
                 coverUri = item.coverUri
+        designedCover = null
                 rule = editableSmartPlaylistRuleRoot(item.query.rules)
                 hasConfiguredRules = true
                 sort = item.query.sort
@@ -637,6 +641,7 @@ internal fun SmartPlaylistV2BuilderScreen(
         name = item.name
         description = item.description
         coverUri = item.coverUri
+        designedCover = null
         rule = editableSmartPlaylistRuleRoot(item.query.rules)
         hasConfiguredRules = true
         sort = item.query.sort
@@ -670,6 +675,7 @@ internal fun SmartPlaylistV2BuilderScreen(
         name = item.name
         description = item.description
         coverUri = item.coverUri
+        designedCover = null
         normalSelectedIds = item.recordingIds
         normalSourceProviderKey = item.sourceProviderKey
         normalSourceTouched = true // preserve persisted All even if its server disconnects
@@ -859,8 +865,10 @@ internal fun SmartPlaylistV2BuilderScreen(
         loading = true
         scope.launch {
             try {
-                val parsed = query()
+                val parsed = if (editingFilterId != null || creatingFilter) SmartPlaylistV2Query(rules = rule,sort=SmartPlaylistV2Sort.TITLE_ASC,limit=10000) else query()
                 val rows = loadPreviewRows(parsed)
+                val active = runCatching { if (editingFilterId != null || creatingFilter) SmartPlaylistV2Query(rules = rule,sort=SmartPlaylistV2Sort.TITLE_ASC,limit=10000) else query() }.getOrNull()
+                if(active != parsed) return@launch
                 preview = rows
                 previewQuery = parsed
                 error = null
@@ -941,7 +949,11 @@ internal fun SmartPlaylistV2BuilderScreen(
                     onDescriptionChange = { description = it },
                     coverUri = coverUri,
                     onChooseCover = { coverPicker.launch(arrayOf("image/*")) },
-                    onClearCover = { coverUri = null },
+                    onClearCover = { coverUri = null; designedCover = null },
+                     designedCover = designedCover,
+                     onDesignedCoverChange = { designedCover = it },
+                     onConditionValues = { field,source -> withContext(Dispatchers.IO) { evaluator.conditionValues(field,source) } },
+                     onConditionPreviewCount = { condition -> withContext(Dispatchers.IO) { evaluator.preview(SmartPlaylistV2Query(rules=condition,sort=SmartPlaylistV2Sort.TITLE_ASC,limit=10000),editingId).size } },
                     onRuleChange = {
                         rule = it
                         hasConfiguredRules = true
@@ -976,7 +988,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                                     withContext(Dispatchers.IO) {
                                         repo.save(SavedSmartPlaylistV2Definition(
                                             id, name, parsed, description = description.trim(),
-                                            coverUri = coverUri,
+                                            coverUri = designedCover?.let { persistComposerDesignedCover(context, name, it) } ?: coverUri,
                                         ))
                                     }
                                     // The saved draft stays intact until the parent
@@ -1167,7 +1179,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                                                 id = id, name = name, recordingIds = normalSelectedIds,
                                                 sourceProviderKey = normalSourceProviderKey,
                                                 description = description.trim(),
-                                                coverUri = coverUri,
+                                                coverUri = designedCover?.let { persistComposerDesignedCover(context, name, it) } ?: coverUri,
                                             ))
                                         }
                                         valid

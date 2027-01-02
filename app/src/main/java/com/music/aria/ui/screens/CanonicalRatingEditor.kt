@@ -40,6 +40,7 @@ internal fun CanonicalRatingEditor(
     hazeState: HazeState? = null,
     isCurrent: () -> Boolean = { true },
     onFailure: (Exception) -> Unit = {},
+    artist: String? = null,
     persist: suspend (Double) -> Boolean,
 ) {
     key(identity) {
@@ -50,6 +51,7 @@ internal fun CanonicalRatingEditor(
         CanonicalRecordingFeedbackPanel(
             rating = rating,
             title = title,
+            artist = artist,
             anchorBounds = anchorBounds,
             highlightPlayerLauncher = highlightPlayerLauncher,
             artworkUrl = artworkUrl,

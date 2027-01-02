@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -181,6 +182,7 @@ internal fun CanonicalSongRatingDialog(
             recordingId = id, onDismiss = onDismiss, anchorBounds = anchorBounds,
             highlightPlayerLauncher = highlightPlayerLauncher,
             recordingTitle = song.title,
+            recordingArtist = song.artist,
             artworkUrl = artworkUrl,
             hazeState = hazeState,
         )
@@ -208,6 +210,7 @@ internal fun CanonicalRecordingRatingDialog(
     artworkUrl: String? = null,
     hazeState: HazeState? = null,
     recordingTitle: String? = null,
+    recordingArtist: String? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val store: RecordingRatingStore = remember(context) {
@@ -222,9 +225,15 @@ internal fun CanonicalRecordingRatingDialog(
     }
     val observable = remember(store, recordingId) { store.observeRating(recordingId) }
     val current by observable.collectAsState(initial = null)
+    val label by produceState<Pair<String,String>?>(null,recordingId) {
+        value=try { withContext(Dispatchers.IO) {
+            CanonicalCatalogDatabase.get(context).catalogDao().recordingById(recordingId)?.let{it.title to it.artistDisplay}
+        } } catch(cancelled:CancellationException){throw cancelled} catch(_:Exception){null}
+    }
     CanonicalRatingEditor(
         identity = recordingId,
-        title = recordingTitle,
+        title = recordingTitle ?: label?.first,
+        artist = recordingArtist ?: label?.second,
         rating = current?.value,
         anchorBounds = anchorBounds,
         highlightPlayerLauncher = highlightPlayerLauncher,
@@ -333,6 +342,7 @@ internal fun CanonicalRecordingFeedbackPanel(
     /** Retained for existing callers; artwork cannot tint the neutral modal. */
     artworkUrl: String? = null,
     hazeState: HazeState? = null,
+    artist: String? = null,
 ) {
     var selected by remember { mutableDoubleStateOf(rating?.takeIf { it in 1.0..5.0 } ?: 0.0) }
     var touched by remember { mutableStateOf(false) }
@@ -405,6 +415,8 @@ internal fun CanonicalRecordingFeedbackPanel(
                 color = sheetForeground,
                 textAlign = TextAlign.Center,
             )
+            if(!artist.isNullOrBlank()) Text(artist,style=MaterialTheme.typography.bodyMedium,
+                color=sheetForeground.copy(alpha=.7f),textAlign=TextAlign.Center)
             Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -533,7 +545,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                 color=sheetForeground.copy(alpha=.14f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NativeRatingEditorAction(
@@ -545,9 +557,10 @@ internal fun CanonicalRecordingFeedbackPanel(
                     modifier = Modifier.weight(1f),
                     tag = "rating-editor-cancel-action",textOnly=true,
                 )
+                Box(Modifier.width(0.5.dp).height(42.dp).background(sheetForeground.copy(alpha=.14f)))
                 NativeRatingEditorAction(
                     label = if (selected == 0.0) "Remover avaliação"
-                        else stringResource(Res.string.recording_feedback_dialog_save),
+                        else "Salvar",
                     onClick = { onSave(selected) },
                     enabled = (selected in 1.0..5.0 || (selected == 0.0 && original != 0.0)) && !saving,
                     emphasized = true,
@@ -575,7 +588,7 @@ internal fun CanonicalRecordingFeedbackPanel(
                 hazeState = effectiveHaze,
                 // Never feed album art into the rating dialog's surface.
                 artworkUrl = null,
-                cornerRadiusOverride=22.dp,
+                cornerRadiusOverride=30.dp,
             ) {
                 ratingEditorContent()
             }

@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import androidx.compose.ui.graphics.luminance
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -405,6 +408,8 @@ internal fun PlaylistWizardSearchEntry(
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.09f))
         .heightIn(min=46.dp).padding(horizontal=14.dp),
         verticalAlignment=Alignment.CenterVertically) {
+        Icon(com.music.aria.ui.icons.AriaIcons.Search,contentDescription=null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(19.dp))
+        Spacer(Modifier.size(9.dp))
         androidx.compose.foundation.text.BasicTextField(
             value=value, onValueChange=onValueChange, singleLine=true,
             textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
@@ -425,9 +430,8 @@ internal fun PlaylistWizardSearchEntry(
 
 @Composable
 internal fun PlaylistWizardSegmentedBrowser(type:CanonicalPlaylistBrowseType, select:(CanonicalPlaylistBrowseType)->Unit) {
-    SegmentedControl(options=listOf("Músicas","Álbuns","Artistas"),
-        selectedIndex=CanonicalPlaylistBrowseType.entries.indexOf(type),
-        onSelect={select(CanonicalPlaylistBrowseType.entries[it])})
+    ComposerReferenceSegments(listOf("Músicas","Álbuns","Artistas"),
+        CanonicalPlaylistBrowseType.entries.indexOf(type)) { select(CanonicalPlaylistBrowseType.entries[it]) }
 }
 
 @Composable
@@ -439,11 +443,9 @@ internal fun PlaylistWizardSegmented(
     onSelectSecond: () -> Unit,
 ) {
     // The local music browser already owns the segmented UI and its behavior.
-    SegmentedControl(
-        options = listOf(first, second),
-        selectedIndex = if (firstSelected) 0 else 1,
-        onSelect = { if (it == 0) onSelectFirst() else onSelectSecond() },
-    )
+    ComposerReferenceSegments(listOf(first,second),if(firstSelected)0 else 1) {
+        if(it==0)onSelectFirst() else onSelectSecond()
+    }
 }
 
 /** A playlist type is a real choice with a purpose, not a legacy two-stop
@@ -1010,14 +1012,18 @@ internal fun ComposerMusicRow(
     value:String?=null, reserveIconSpace:Boolean=false, icon:ImageVector?=null,
     iconTint:Color=MaterialTheme.colorScheme.onSurfaceVariant, enabled:Boolean=true,
     onClick:(()->Unit)?=null,trailing:(@Composable ()->Unit)?=null,
-    minHeight:Dp=48.dp,modifier:Modifier=Modifier,accentAction:Boolean=false,
+    minHeight:Dp=48.dp,modifier:Modifier=Modifier,accentAction:Boolean=false,iconTile:Boolean=false,
 ) {
     val foreground=if(accentAction)appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground
     Row(modifier.fillMaxWidth()
         .then(if(onClick!=null)Modifier.clickable(enabled=enabled,onClick=onClick) else Modifier)
         .heightIn(min=minHeight).padding(vertical=6.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        if(icon!=null)Icon(icon,contentDescription=null,tint=iconTint,modifier=Modifier.size(21.dp))
+        if(icon!=null) {
+            if(iconTile) Box(Modifier.size(43.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.10f)),contentAlignment=Alignment.Center) {
+                Icon(icon,contentDescription=null,tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(24.dp))
+            } else Icon(icon,contentDescription=null,tint=iconTint,modifier=Modifier.size(21.dp))
+        }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Text(title,color=foreground.copy(alpha=if(enabled)1f else .45f),
                 style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -1058,6 +1064,24 @@ internal fun ComposerPickerTabs(options:List<String>,selectedIndex:Int,onSelect:
                 }
                 Box(Modifier.fillMaxWidth().height(2.dp).background(
                     if(selected)appleMusicKeyColor() else MaterialTheme.colorScheme.outlineVariant))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ComposerReferenceSegments(options:List<String>, selectedIndex:Int, choose:(Int)->Unit) {
+    val dark=MaterialTheme.colorScheme.background.luminance()<.5f
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+        .background(if(dark)Color(0xFF323136) else Color(0xFFEEEEF0)).padding(3.dp),
+        horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+        options.forEachIndexed { i,label ->
+            val active=i==selectedIndex
+            Box(Modifier.weight(1f).heightIn(min=36.dp).clip(RoundedCornerShape(8.dp))
+                .background(if(active)if(dark)Color(0xFF606065) else Color.White else Color.Transparent)
+                .clickable{choose(i)}.semantics{selected=active},contentAlignment=Alignment.Center) {
+                Text(label,style=MaterialTheme.typography.bodyMedium,
+                    color=if(dark)Color.White else Color(0xFF151516))
             }
         }
     }
