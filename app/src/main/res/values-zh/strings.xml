@@ -1394,4 +1394,7 @@
     <string name="apple_library_search_in_category">在%1$s中搜索</string>
     <string name="providers_settings">提供方</string>
     <string name="providers_settings_subtitle">管理目录、封面、歌词、统计、音频和下载提供方</string>
+    <string name="download_quality_lossless_detail">来源支持时保留比特精度，否则使用最高质量 Opus</string>
+    <string name="download_quality_high_detail">最佳可用音频，优先考虑来源音质</string>
+    <string name="download_quality_standard_detail">Opus 约 128 kbps，节省设备空间</string>
 </resources>

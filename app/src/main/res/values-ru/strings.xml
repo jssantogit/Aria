@@ -1456,4 +1456,7 @@
     <string name="apple_library_search_in_category">Поиск в %1$s</string>
     <string name="providers_settings">Провайдеры</string>
     <string name="providers_settings_subtitle">Управление провайдерами каталога, обложек, текстов песен, статистики, аудио и загрузок</string>
+    <string name="download_quality_lossless_detail">Побитово, если источник поддерживает; иначе лучший Opus</string>
+    <string name="download_quality_high_detail">Лучший доступный звук; приоритет качеству источника</string>
+    <string name="download_quality_standard_detail">Opus ~128 кбит/с; экономит место на устройстве</string>
 </resources>

@@ -1424,4 +1424,7 @@
     <string name="apple_library_search_in_category">%1$s में खोजें</string>
     <string name="providers_settings">प्रदाता</string>
     <string name="providers_settings_subtitle">कैटलॉग, कवर, गीतों के बोल, आँकड़े, ऑडियो और डाउनलोड प्रदाताओं को प्रबंधित करें</string>
+    <string name="download_quality_lossless_detail">स्रोत उपलब्ध कराए तो बिट-दर-बिट; अन्यथा सर्वोत्तम Opus</string>
+    <string name="download_quality_high_detail">सर्वोत्तम उपलब्ध ऑडियो; स्रोत की गुणवत्ता को प्राथमिकता</string>
+    <string name="download_quality_standard_detail">Opus ~128 kbps; डिवाइस में जगह बचाता है</string>
 </resources>

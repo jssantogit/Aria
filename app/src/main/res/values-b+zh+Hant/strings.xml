@@ -1293,4 +1293,7 @@
     <string name="visual_offline_confirm_title">清除离线视觉内容？</string>
     <string name="visual_offline_confirm_description">Saved images and animations will be deleted. Music, playlists and ratings will remain. Visuals can be retrieved again when connected.</string>
     <string name="visual_offline_cleared">已清除离线视觉内容</string>
+    <string name="download_quality_lossless_detail">來源支援時保留位元精確度，否則使用最高品質 Opus</string>
+    <string name="download_quality_high_detail">最佳可用音訊，優先考量來源音質</string>
+    <string name="download_quality_standard_detail">Opus 約 128 kbps，節省裝置空間</string>
 </resources>

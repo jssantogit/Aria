@@ -1587,7 +1587,7 @@ internal fun SmartPlaylistV2WizardUi(
                                 items(matches,key={"match-"+it.name}) { field ->
                                     val category=smartConditionCategories.first { field in it.fields }
                                     ConditionPickerRow(title=composerConditionPickerLabel(field),
-                                        subtitle=category.title, onClick={openField(field)})
+                                        subtitle=category.title, modifier=Modifier.testTag("playlist-field-row"), onClick={openField(field)})
                                     ComposerMusicDivider()
                                 }
                             }
@@ -1597,7 +1597,7 @@ internal fun SmartPlaylistV2WizardUi(
                         composerConditionSections(selectedCategory).forEachIndexed { index,section ->
                             if(section.title!=null)item(key="section-$index") { ConditionPickerCaption(section.title) }
                             items(section.fields,key={it.name}) { field ->
-                                ConditionPickerRow(title=composerConditionPickerLabel(field),onClick={openField(field)})
+                                ConditionPickerRow(title=composerConditionPickerLabel(field),modifier=Modifier.testTag("playlist-field-row"),onClick={openField(field)})
                                 ComposerMusicDivider()
                             }
                         }
@@ -2343,8 +2343,9 @@ private fun ConditionPickerCaption(title:String,modifier:Modifier=Modifier) {
 }
 @Composable
 private fun ConditionPickerRow(title:String,
-    icon:androidx.compose.ui.graphics.vector.ImageVector?=null,subtitle:String?=null,onClick:()->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button,onClick=onClick)
+    icon:androidx.compose.ui.graphics.vector.ImageVector?=null,subtitle:String?=null,
+    modifier:Modifier=Modifier,onClick:()->Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button,onClick=onClick)
         .padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(11.dp)) {
         if(icon!=null) Box(Modifier.size(21.dp),contentAlignment=Alignment.Center) {

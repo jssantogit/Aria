@@ -58,9 +58,10 @@ class PlaylistEditorPresentationTest {
         }
         compose.onNodeWithTag("playlist-kind-normal")
             .assertIsSelected()
-            .assertWidthIsEqualTo(320.dp)
+            .assertWidthIsEqualTo(312.dp)
         compose.onNodeWithTag("playlist-kind-smart").assertDoesNotExist()
-        compose.onNodeWithText("Escolha suas músicas").assertExists()
+        compose.onNodeWithText("Normal").assertExists()
+        compose.onNodeWithText("Escolha suas músicas").assertDoesNotExist()
         val card = compose.onNodeWithTag("playlist-kind-normal").fetchSemanticsNode()
         assertFalse(card.config.contains(SemanticsActions.OnClick))
         compose.runOnIdle {
@@ -81,9 +82,10 @@ class PlaylistEditorPresentationTest {
         }
         compose.onNodeWithTag("playlist-kind-smart")
             .assertIsSelected()
-            .assertWidthIsEqualTo(320.dp)
+            .assertWidthIsEqualTo(312.dp)
         compose.onNodeWithTag("playlist-kind-normal").assertDoesNotExist()
-        compose.onNodeWithText("Organize por regras").assertExists()
+        compose.onNodeWithText("Inteligente").assertExists()
+        compose.onNodeWithText("Organize por regras").assertDoesNotExist()
     }
 
     @Test fun unlockedTypeStillOffersTwoInteractiveCards() {
@@ -344,7 +346,7 @@ class PlaylistEditorPresentationTest {
                 )
             }
         }
-        compose.onAllNodesWithTag("native-settings-group-surface", useUnmergedTree = true)
+        compose.onAllNodesWithTag("playlist-composer-rule-actions", useUnmergedTree = true)
             .assertCountEquals(1)
         compose.onNodeWithText("Adicionar condição").performClick()
         compose.onNodeWithText("Grupo aninhado").performClick()

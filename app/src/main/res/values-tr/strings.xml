@@ -1381,4 +1381,7 @@
     <string name="apple_library_search_in_category">%1$s içinde ara</string>
     <string name="providers_settings">Sağlayıcılar</string>
     <string name="providers_settings_subtitle">Katalog, kapak, şarkı sözü, istatistik, ses ve indirme sağlayıcılarını yönet</string>
+    <string name="download_quality_lossless_detail">Kaynak destekliyorsa bit düzeyinde aynı; aksi halde en iyi Opus</string>
+    <string name="download_quality_high_detail">Mevcut en iyi ses; kaynak kalitesi öncelikli</string>
+    <string name="download_quality_standard_detail">Opus ~128 kbps; cihazda yer kazandırır</string>
 </resources>

@@ -1429,4 +1429,7 @@
     <string name="apple_library_search_in_category">חיפוש ב%1$s</string>
     <string name="providers_settings">ספקים</string>
     <string name="providers_settings_subtitle">ניהול ספקי קטלוג, עטיפות, מילות שירים, נתונים סטטיסטיים, שמע והורדות</string>
+    <string name="download_quality_lossless_detail">זהה ברמת הביט אם המקור תומך; אחרת Opus באיכות הטובה ביותר</string>
+    <string name="download_quality_high_detail">האודיו הטוב ביותר הזמין; עדיפות לאיכות המקור</string>
+    <string name="download_quality_standard_detail">Opus בכ־128 kbps; חוסך מקום במכשיר</string>
 </resources>

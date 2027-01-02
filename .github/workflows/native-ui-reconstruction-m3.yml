@@ -5,6 +5,8 @@ on:
     paths:
       - 'app/src/**/ui/**'
       - 'sharedUi/src/**/ui/**'
+      - 'app/src/main/res/values*/strings.xml'
+      - 'app/src/test/java/com/music/aria/LocaleStringsTest.kt'
       - '.github/workflows/native-ui-reconstruction-m3.yml'
   workflow_dispatch:
 permissions:
@@ -198,7 +200,12 @@ jobs:
             --tests com.music.aria.ui.screens.NativeCanonicalLibraryFiltersComposeTest \
             --tests com.music.aria.ui.screens.NativeSearchLongPressComposeTest \
             --tests com.music.aria.ui.screens.PlaylistLibraryVisualReuseTest \
-            --tests com.music.aria.ui.screens.CanonicalPlaylistTrackMenuComposeTest
+            --tests com.music.aria.ui.screens.CanonicalPlaylistTrackMenuComposeTest \
+            --tests com.music.aria.LocaleStringsTest \
+            --tests com.music.aria.ui.screens.CanonicalRecordingFeedbackControlsTest \
+            --tests com.music.aria.ui.screens.PlaylistEditorPresentationTest \
+            --tests com.music.aria.ui.screens.PlaylistWizardNativeActionsTest \
+            --tests com.music.aria.ui.screens.SmartPlaylistV2WizardComposeTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

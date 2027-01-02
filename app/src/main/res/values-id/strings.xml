@@ -1401,4 +1401,7 @@
     <string name="apple_library_search_in_category">Cari di %1$s</string>
     <string name="providers_settings">Penyedia</string>
     <string name="providers_settings_subtitle">Kelola penyedia katalog, sampul, lirik, statistik, audio, dan unduhan</string>
+    <string name="download_quality_lossless_detail">Bit persis jika tersedia dari sumber; jika tidak, Opus terbaik</string>
+    <string name="download_quality_high_detail">Audio terbaik yang tersedia; utamakan kualitas sumber</string>
+    <string name="download_quality_standard_detail">Opus ~128 kbps; hemat ruang perangkat</string>
 </resources>

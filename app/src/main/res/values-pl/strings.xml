@@ -1464,4 +1464,7 @@
     <string name="apple_library_search_in_category">Szukaj w %1$s</string>
     <string name="providers_settings">Dostawcy</string>
     <string name="providers_settings_subtitle">Zarządzaj dostawcami katalogu, okładek, tekstów, statystyk, dźwięku i pobierania</string>
+    <string name="download_quality_lossless_detail">Bit w bit, jeśli źródło to umożliwia; w przeciwnym razie najlepszy Opus</string>
+    <string name="download_quality_high_detail">Najlepszy dostępny dźwięk; priorytet jakości źródła</string>
+    <string name="download_quality_standard_detail">Opus ~128 kb/s; oszczędza miejsce na urządzeniu</string>
 </resources>

@@ -64,7 +64,7 @@ class CanonicalRecordingFeedbackControlsTest {
             assertEquals(emptyList<Double>(), values)
             assertEquals(0, dismissals)
         }
-        compose.onNodeWithText("Save rating").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("rating-editor-save-action").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(4.0), values) }
     }
 
@@ -80,7 +80,7 @@ class CanonicalRecordingFeedbackControlsTest {
             }
         }
         compose.onNodeWithTag("native-rating-modal").assertExists()
-        compose.onNodeWithText("Rate playlist").assertDoesNotExist()
+        compose.onNodeWithText("Rate playlist").assertExists()
         compose.onNodeWithTag("rating-editor-sheet-handle").assertDoesNotExist()
         compose.onNodeWithTag("rating-editor-artwork-header").assertDoesNotExist()
         compose.onNodeWithTag("rating-editor-cancel-action").assertExists()
@@ -133,7 +133,7 @@ class CanonicalRecordingFeedbackControlsTest {
             }
         }
         compose.onNodeWithContentDescription("2.5 stars selected").assertIsDisplayed()
-        compose.onNodeWithText("Save rating").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("rating-editor-save-action").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(2.5), values) }
     }
 
@@ -151,7 +151,7 @@ class CanonicalRecordingFeedbackControlsTest {
         compose.onNodeWithContentDescription("2.5 stars").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(emptyList<Double>(), values) }
         compose.onNodeWithContentDescription("2.5 stars selected").assertIsDisplayed()
-        compose.onNodeWithText("Save rating").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("rating-editor-save-action").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(2.5), values) }
     }
 
@@ -248,7 +248,7 @@ class CanonicalRecordingFeedbackControlsTest {
         compose.onNodeWithContentDescription("4.0 stars selected").assertIsDisplayed()
         compose.runOnIdle { incoming.value = 3.0 }
         compose.onNodeWithContentDescription("4.0 stars selected").assertIsDisplayed()
-        compose.onNodeWithText("Save rating").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("rating-editor-save-action").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf(4.0), values) }
     }
 

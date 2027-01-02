@@ -1402,4 +1402,7 @@
     <string name="apple_library_search_in_category">%1$sを検索</string>
     <string name="providers_settings">プロバイダー</string>
     <string name="providers_settings_subtitle">カタログ、アートワーク、歌詞、統計、オーディオ、ダウンロードのプロバイダーを管理</string>
+    <string name="download_quality_lossless_detail">ソースが対応していればビット完全一致、それ以外は最高品質のOpus</string>
+    <string name="download_quality_high_detail">利用可能な最高音質を優先（ソースの品質を重視）</string>
+    <string name="download_quality_standard_detail">Opus 約128 kbps。デバイスの容量を節約</string>
 </resources>

@@ -237,7 +237,7 @@ class PlaylistWizardNativeActionsTest {
                 )
             }
         }
-        compose.onNodeWithTag("native-settings-group-surface").assertExists()
+        compose.onNodeWithTag("playlist-composer-source-group").assertExists()
         compose.onNodeWithText("Navidrome 2").assertExists()
         compose.onNodeWithContentDescription("Fonte selecionada: Navidrome 2").assertExists()
         compose.onNodeWithTag("playlist-source-selector").assertHasClickAction()

@@ -558,7 +558,7 @@ internal fun PlaylistWizardExpandableSourceSelector(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        ComposerMusicGroup {
+        ComposerMusicGroup(modifier=Modifier.testTag("playlist-composer-source-group")) {
             ComposerMusicRow(title=if(compactLabel)"Fontes" else "Fontes de origem",value=if(compactLabel && choice.value==null)"Todas" else choice.title,onClick=onToggle,dense=compactLabel,
                 modifier=Modifier.testTag("playlist-source-selector").semantics {
                     contentDescription="Fonte selecionada: ${choice.title}"
@@ -685,7 +685,7 @@ internal data class PlaylistWizardRuleAction(
 @Composable
 internal fun PlaylistWizardRuleActions(options: List<PlaylistWizardRuleAction>) {
     if (options.isEmpty()) return
-    ComposerMusicGroup {
+    ComposerMusicGroup(modifier=Modifier.testTag("playlist-composer-rule-actions")) {
         options.forEachIndexed { index, option ->
             ComposerMusicRow(
                 title = option.label,
