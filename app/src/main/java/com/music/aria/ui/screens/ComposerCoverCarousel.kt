@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +59,7 @@ private fun designColors(style:Int) = composerCoverPalettes[(style-1).coerceIn(0
 
 /** Each selected design is materialized only when saving a playlist. */
 internal fun persistComposerDesignedCover(context:Context, title:String, style:Int):String {
-    val key=MessageDigest.getInstance("SHA-256").digest("aria-cover-v1:$style:$title".toByteArray())
+    val key=MessageDigest.getInstance("SHA-256").digest("aria-cover-v2:$style:$title".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     val dir=File(context.filesDir,"playlist-covers").apply { mkdirs() }
     val file=File(dir,"$key.png")
@@ -65,7 +68,14 @@ internal fun persistComposerDesignedCover(context:Context, title:String, style:I
         try {
             val canvas=Canvas(bmp)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.shader=LinearGradient(0f,0f,720f,720f,designColors(style).map{it.toArgb()}.toIntArray(),null,Shader.TileMode.CLAMP)
+            val colors=designColors(style)
+            paint.shader=LinearGradient(0f,0f,0f,720f,listOf(colors[0],colors[1],colors[1]).map{it.toArgb()}.toIntArray(),null,Shader.TileMode.CLAMP)
+            canvas.drawRect(0f,0f,720f,720f,paint)
+            paint.shader=RadialGradient(720f*.14f,720f*1.04f,720f*.92f,
+                intArrayOf(colors[2].toArgb(),colors[2].copy(alpha=0f).toArgb()),null,Shader.TileMode.CLAMP)
+            canvas.drawRect(0f,0f,720f,720f,paint)
+            paint.shader=RadialGradient(720f*.90f,720f*.83f,720f*.72f,
+                intArrayOf(colors[2].copy(alpha=.55f).toArgb(),colors[2].copy(alpha=0f).toArgb()),null,Shader.TileMode.CLAMP)
             canvas.drawRect(0f,0f,720f,720f,paint)
             paint.shader=null;paint.color=android.graphics.Color.WHITE
             paint.textSize=70f;paint.typeface=Typeface.create("sans-serif",Typeface.BOLD)
@@ -117,11 +127,12 @@ internal fun ComposerCoverCarousel(title:String, uri:String?, rows:List<V2Displa
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top=18.dp)) {
         val size=minOf(184.dp,maxWidth*.65f)
-        HorizontalPager(state=pager,pageSize=PageSize.Fixed(size),
-            pageSpacing=16.dp,contentPadding=PaddingValues(horizontal=(maxWidth-size)/2)) { i ->
+        val railWidth=maxWidth+32.dp
+        HorizontalPager(state=pager,pageSize=PageSize.Fixed(size), modifier=Modifier.requiredWidth(railWidth),
+            pageSpacing=16.dp,contentPadding=PaddingValues(horizontal=(railWidth-size)/2)) { i ->
             Box(Modifier.size(size).clip(RoundedCornerShape(10.dp))
-                .background(if(i in 1..composerCoverPalettes.size) Brush.linearGradient(designColors(i))
-                    else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceVariant,MaterialTheme.colorScheme.surfaceVariant)))
+                .background(if(i==0) MaterialTheme.colorScheme.onSurface.copy(alpha=.09f)
+                    else MaterialTheme.colorScheme.surfaceVariant)
                 .clickable {
                     if(i==0)onChoosePhoto() else scope.launch{pager.animateScrollToPage(i)}
                 }.semantics{contentDescription=if(i==0)"Escolher imagem" else if(i==autoIndex)"Capa automática" else "Design de capa $i"},
@@ -134,9 +145,19 @@ internal fun ComposerCoverCarousel(title:String, uri:String?, rows:List<V2Displa
                 } else if(i==autoIndex) {
                     if(rows.isNotEmpty())CanonicalPlaylistCoverArt(rows=rows,modifier=Modifier.fillMaxSize())
                     else Icon(PlaylistEditorIcons.Music,null,modifier=Modifier.size(50.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                } else Text(title.ifBlank{"Playlist"},modifier=Modifier.align(Alignment.TopStart).padding(13.dp),
-                    style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.Bold,lineHeight=22.sp),
-                    color=Color.White,maxLines=4,overflow=TextOverflow.Ellipsis)
+                } else {
+                    ComposeCanvas(Modifier.fillMaxSize()) {
+                        val colors=designColors(i)
+                        drawRect(Brush.verticalGradient(listOf(colors[0],colors[1],colors[1])))
+                        drawRect(Brush.radialGradient(listOf(colors[2],colors[2].copy(alpha=0f)),
+                            center=Offset(this.size.width*.14f,this.size.height*1.04f),radius=this.size.width*.92f))
+                        drawRect(Brush.radialGradient(listOf(colors[2].copy(alpha=.55f),colors[2].copy(alpha=0f)),
+                            center=Offset(this.size.width*.90f,this.size.height*.83f),radius=this.size.width*.72f))
+                    }
+                    Text(title.ifBlank{"Playlist"},modifier=Modifier.align(Alignment.TopStart).padding(13.dp),
+                        style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.Bold,lineHeight=22.sp),
+                        color=Color.White,maxLines=4,overflow=TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import com.music.aria.ui.icons.PlaylistEditorIcons
 import com.music.aria.ui.theme.appleMusicKeyColor
@@ -549,13 +550,14 @@ internal fun PlaylistWizardExpandableSourceSelector(
     onToggle: () -> Unit,
     onChoose: (String?) -> Unit,
     reduceMotion: Boolean = false,
+    compactLabel: Boolean = false,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         ComposerMusicGroup {
-            ComposerMusicRow(title="Fontes de origem",value=choice.title,onClick=onToggle,
+            ComposerMusicRow(title=if(compactLabel)"Fontes" else "Fontes de origem",value=if(compactLabel && choice.value==null)"Todas" else choice.title,onClick=onToggle,dense=compactLabel,
                 modifier=Modifier.testTag("playlist-source-selector").semantics {
                     contentDescription="Fonte selecionada: ${choice.title}"
                     stateDescription=if(expanded)"Expandido" else "Recolhido"
@@ -1013,20 +1015,22 @@ internal fun ComposerMusicRow(
     iconTint:Color=MaterialTheme.colorScheme.onSurfaceVariant, enabled:Boolean=true,
     onClick:(()->Unit)?=null,trailing:(@Composable ()->Unit)?=null,
     minHeight:Dp=48.dp,modifier:Modifier=Modifier,accentAction:Boolean=false,iconTile:Boolean=false,
+    dense:Boolean=false,
 ) {
     val foreground=if(accentAction)appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground
     Row(modifier.fillMaxWidth()
         .then(if(onClick!=null)Modifier.clickable(enabled=enabled,onClick=onClick) else Modifier)
-        .heightIn(min=minHeight).padding(vertical=6.dp),
+        .heightIn(min=minHeight).padding(vertical=if(dense)3.dp else 5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         if(icon!=null) {
             if(iconTile) Box(Modifier.size(43.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.10f)),contentAlignment=Alignment.Center) {
                 Icon(icon,contentDescription=null,tint=MaterialTheme.colorScheme.onSurface,modifier=Modifier.size(24.dp))
-            } else Icon(icon,contentDescription=null,tint=iconTint,modifier=Modifier.size(21.dp))
+            } else Icon(icon,contentDescription=null,tint=iconTint.copy(alpha=iconTint.alpha*(if(dense).83f else 1f)),modifier=Modifier.size(if(dense)19.dp else 21.dp))
         }
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        else if(reserveIconSpace) Spacer(Modifier.size(if(dense)19.dp else 21.dp))
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(if(dense)1.dp else 2.dp)) {
             Text(title,color=foreground.copy(alpha=if(enabled)1f else .45f),
-                style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                style=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,fontWeight=androidx.compose.ui.text.font.FontWeight(400)),maxLines=2,overflow=TextOverflow.Ellipsis)
             if(subtitleContent!=null)subtitleContent() else if(!subtitle.isNullOrBlank())Text(subtitle,
                 color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
         }

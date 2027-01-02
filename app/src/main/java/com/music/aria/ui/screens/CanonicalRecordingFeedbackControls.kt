@@ -495,11 +495,11 @@ internal fun CanonicalRecordingFeedbackPanel(
                                     AppleRatingStarGlyph(
                                         fill = starFill,
                                         standalone = true,
-                                        tint = ratingEditorStarTint(
+                                        tint = if(filled)ratingEditorStarTint(
                                             starStyle, selected, filled, sheetForeground,
-                                        ),
+                                        ) else sheetForeground.copy(alpha=.62f),
                                         colorBrush = slotBrush,
-                                        outlineTint = sheetForeground.copy(alpha=.68f),
+                                        outlineTint = sheetForeground.copy(alpha=.62f),
                                         modifier = Modifier.size(glyphSize),
                                     )
                                 }

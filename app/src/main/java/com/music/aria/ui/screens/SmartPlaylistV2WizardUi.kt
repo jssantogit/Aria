@@ -6,6 +6,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.rotate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -891,6 +892,11 @@ internal fun SmartPlaylistV2WizardUi(
                 }
                 }
             }
+            if(page==WizardStep.CATEGORIES) {
+                Box(Modifier.fillMaxWidth().padding(horizontal=PAGE_GUTTER).padding(bottom=6.dp)) {
+                    PlaylistWizardSearchEntry(globalSearch,{globalSearch=it},"Buscar condições")
+                }
+            }
             LazyColumn(
                 state = pageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth()
@@ -900,7 +906,7 @@ internal fun SmartPlaylistV2WizardUi(
                     start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 28.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(
-                    if (page == WizardStep.SONGS || page == WizardStep.CATEGORIES) 4.dp else 8.dp,
+                    if (page == WizardStep.CATEGORIES) 0.dp else if (page == WizardStep.SONGS) 4.dp else 7.dp,
                 ),
             ) {
 
@@ -931,7 +937,7 @@ internal fun SmartPlaylistV2WizardUi(
                         }
                         item(key="composer-contents") {
                             if(normalMode) {
-                                ComposerMusicRow(title="Adicionar músicas",icon=PlaylistEditorIcons.Add,
+                                ComposerMusicRow(title="Adicionar músicas",icon=PlaylistEditorIcons.Add,iconTile=true,
                                     modifier=Modifier.testTag("playlist-composer-contents"),
                                     onClick={page=WizardStep.SONGS},trailing={})
                             } else {
@@ -1195,7 +1201,8 @@ internal fun SmartPlaylistV2WizardUi(
                                         subtitle=if(group!=null) (if(child is SmartPlaylistRule.Not)"Exceto · " else "") +
                                             group.children.joinToString(" · ") { composerRuleLabel(it,names) }
                                             else summary.substringAfter(" · ","").replace(" · "," "),
-                                        icon=if(group!=null)PlaylistEditorIcons.Filters else if(core is SmartPlaylistRule.Comparison) iconForConditionCategory(smartConditionCategories.firstOrNull { core.field in it.fields }?.id ?: "music") else PlaylistEditorIcons.Library,
+                                        icon=if(group!=null)PlaylistEditorIcons.Filters else if(core is SmartPlaylistRule.Comparison) conditionFieldGlyph(core.field) else PlaylistEditorIcons.Library,
+                                        reserveIconSpace=true,dense=true,
                                         modifier=if(group!=null) Modifier.clip(RoundedCornerShape(12.dp))
                                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.06f)).padding(horizontal=10.dp)
                                             else Modifier,
@@ -1228,7 +1235,7 @@ internal fun SmartPlaylistV2WizardUi(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     "Seleção",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight=FontWeight(590)),
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                                 ComposerMusicGroup {
@@ -1255,7 +1262,7 @@ internal fun SmartPlaylistV2WizardUi(
                                 }
                             }
                         }
-                        if(filterMode) item { Text("Seleção",style=MaterialTheme.typography.titleLarge) }
+                        if(filterMode) item { Text("Seleção",style=MaterialTheme.typography.titleLarge.copy(fontWeight=FontWeight(590))) }
                         if(!normalMode) item {
                             val selected = if (normalMode) normalSourceProviderKey
                                 else if (hasConfiguredRules) smartRuleGlobalSource(rule)
@@ -1279,6 +1286,7 @@ internal fun SmartPlaylistV2WizardUi(
                                     sourceExpanded = false
                                 },
                                 reduceMotion = com.music.aria.ui.LocalReduceAnimations.current,
+                                compactLabel = true,
                             )
                             if (normalMode && selected != null && selected !in availableSourceKeys) {
                                 Text(
@@ -1515,9 +1523,6 @@ internal fun SmartPlaylistV2WizardUi(
                         }
                     }
                     WizardStep.CATEGORIES -> {
-                        item {
-                            PlaylistWizardSearchEntry(globalSearch, { globalSearch = it }, "Buscar condições")
-                        }
                         val visible = smartConditionSearch(globalSearch).toSet()
                         if(visible.isEmpty()) item {
                             Text("Nenhuma condição encontrada.",style=MaterialTheme.typography.bodyMedium)
@@ -1526,14 +1531,14 @@ internal fun SmartPlaylistV2WizardUi(
                             val fields=category.fields.filter { it in visible }
                             if(fields.isNotEmpty()) {
                                 item(key="category-${category.id}") {
-                                    Text(category.title,style=MaterialTheme.typography.titleLarge,
-                                        modifier=Modifier.padding(top=12.dp,bottom=4.dp)
+                                    Text(category.title,style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight(590)),
+                                        modifier=Modifier.padding(top=15.dp,bottom=5.dp)
                                             .then(if(category==smartConditionCategories.first())Modifier.testTag("playlist-composer-category-list") else Modifier))
                                 }
                                 items(fields,key={category.id+"-"+it.name}) { field ->
-                                    ComposerMusicRow(title=smartConditionLabel(field),icon=iconForConditionCategory(category.id),
-                                        onClick={openField(field)})
-                                    ComposerMusicDivider(startInset=31.dp)
+                                    ComposerMusicRow(title=smartConditionLabel(field),icon=conditionFieldGlyph(field),
+                                        reserveIconSpace=true,dense=true,onClick={openField(field)})
+                                    ComposerMusicDivider(startInset=29.dp)
                                 }
                             }
                         }
@@ -1595,7 +1600,7 @@ internal fun SmartPlaylistV2WizardUi(
                         item {
                             ComposerMusicGroup {
                                 ComposerMusicRow(
-                                    title = if(draft.field.isTextField()) "Selecionar por" else smartConditionLabel(draft.field),
+                                    title = composerComparisonLabel(draft.field),
                                     value = composerOperatorLabel(draft.field,draft.operator),
                                     onClick = { picker = "operator" },
                                     reserveIconSpace = false,
@@ -1727,12 +1732,20 @@ internal fun SmartPlaylistV2WizardUi(
                                     enabled=chosenValues.size<64,onClick={chosenValues=(chosenValues+valueSearch.trim()).distinct();valueSearch=""})
                             }
                             items(available,key={it}) { choice ->
-                                ComposerMusicRow(title=choice,onClick={
+                                ComposerMusicRow(title=choice,dense=true,modifier=Modifier.semantics{selected=choice in chosenValues},onClick={
                                     chosenValues=if(choice in chosenValues)chosenValues-choice else if(chosenValues.size<64)chosenValues+choice else chosenValues
                                 },trailing={
-                                    Icon(if(choice in chosenValues)PlaylistEditorIcons.Selected else PlaylistEditorIcons.Add,
-                                        contentDescription=if(choice in chosenValues)"Selecionado" else "Selecionar",
-                                        modifier=Modifier.size(22.dp),tint=if(choice in chosenValues)com.music.aria.ui.theme.appleMusicKeyColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val chosen=choice in chosenValues
+                                    val accent=com.music.aria.ui.theme.appleMusicKeyColor()
+                                    val muted=MaterialTheme.colorScheme.onSurfaceVariant
+                                    Box(Modifier.size(19.dp).clip(CircleShape)
+                                        .background(if(chosen)accent else Color.Transparent)
+                                        .then(if(chosen)Modifier else Modifier.border(1.3.dp,muted,CircleShape)),
+                                        contentAlignment=Alignment.Center) {
+                                        Icon(if(chosen)PlaylistEditorIcons.Check else PlaylistEditorIcons.Add,
+                                            contentDescription=null,modifier=Modifier.size(13.dp),
+                                            tint=if(chosen)com.music.aria.ui.theme.ariaOnAccentColor() else muted)
+                                    }
                                 })
                                 ComposerMusicDivider()
                             }
@@ -2183,17 +2196,36 @@ private fun ComposerToolbarAction(label:String, onClick:()->Unit, enabled:Boolea
 @Composable
 private fun ComposerConditionEntry(value:String,onValueChange:(String)->Unit,label:String,
     keyboardOptions:KeyboardOptions=KeyboardOptions.Default) {
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    val numeric=keyboardOptions.keyboardType==KeyboardType.Decimal || keyboardOptions.keyboardType==KeyboardType.Number
+    val shortLabel=if(numeric)label.substringBefore(" (ex.:").substringBefore(" (segundos)").trim() else label
+    if(numeric) {
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text(shortLabel,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.weight(1f))
+            BasicTextField(value=value,onValueChange=onValueChange,singleLine=true,keyboardOptions=keyboardOptions,
+                modifier=Modifier.weight(.65f).clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.065f)).padding(horizontal=14.dp,vertical=12.dp)
+                    .semantics{contentDescription=label}.testTag("composer-condition-value"),
+                textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface,textAlign=TextAlign.End),
+                cursorBrush=SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
+                decorationBox={inner -> Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd,propagateMinConstraints=true) {
+                    if(value.isEmpty())Text(if(label.contains("ano",ignoreCase=true))"2024" else "0",
+                        style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.72f))
+                    inner()
+                }})
+        }
+    } else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Text(label,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         BasicTextField(value=value,onValueChange=onValueChange,singleLine=true,keyboardOptions=keyboardOptions,
-            modifier=Modifier.fillMaxWidth().heightIn(min=38.dp).semantics{contentDescription=label},
+            modifier=Modifier.fillMaxWidth().heightIn(min=44.dp).clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.065f)).padding(12.dp)
+                .semantics{contentDescription=label}.testTag("composer-condition-value"),
             textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
             cursorBrush=SolidColor(com.music.aria.ui.theme.appleMusicKeyColor()),
             decorationBox={inner -> Box(contentAlignment=Alignment.CenterStart) {
-                if(value.isEmpty())Text("Digite aqui",style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(value.isEmpty())Text("Informe o valor",style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 inner()
             }})
-        HorizontalDivider(thickness=0.5.dp,color=MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -2220,7 +2252,7 @@ private fun ComposerClauseRow(rule:SmartPlaylistRule,names:Map<String,String>,on
 @Composable
 private fun RuleEditHeading(hasItems:Boolean, editing:Boolean, toggle:()->Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-        Text("Condições",modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.Bold))
+        Text("Condições",modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight(590)))
         if(hasItems) TextButton(onClick=toggle) {
             Text(if(editing)"Concluir" else "Editar",color=com.music.aria.ui.theme.appleMusicKeyColor())
         }
@@ -2250,4 +2282,28 @@ private fun ComposerInlineRuleAction(label:String, description:String,enabled:Bo
         }
         Text(label,color=tint,style=MaterialTheme.typography.bodyMedium)
     }
+}
+
+private fun composerComparisonLabel(field:SmartPlaylistRuleField):String=when(field) {
+    SmartPlaylistRuleField.RELEASE_YEAR,SmartPlaylistRuleField.ORIGINAL_RELEASE_YEAR -> "Comparar ano"
+    SmartPlaylistRuleField.EXPLICIT_RATING -> "Nota"
+    else -> if(field.isTextField())"Selecionar por" else "Comparação"
+}
+
+private fun conditionFieldGlyph(field:SmartPlaylistRuleField):androidx.compose.ui.graphics.vector.ImageVector?=when(field) {
+    SmartPlaylistRuleField.TITLE -> PlaylistEditorIcons.Music
+    SmartPlaylistRuleField.ARTIST_DISPLAY -> PlaylistEditorIcons.Library
+    SmartPlaylistRuleField.RELEASE_TITLE -> PlaylistEditorIcons.Artwork
+    SmartPlaylistRuleField.GENRE -> PlaylistEditorIcons.Filters
+    SmartPlaylistRuleField.BPM,SmartPlaylistRuleField.DURATION_MS -> PlaylistEditorIcons.Audio
+    SmartPlaylistRuleField.ARTIST_COUNTRY -> PlaylistEditorIcons.Globe
+    SmartPlaylistRuleField.COMPOSER -> PlaylistEditorIcons.Edit
+    SmartPlaylistRuleField.EXPLICIT_RATING -> PlaylistEditorIcons.RatingPlain
+    SmartPlaylistRuleField.DAYS_SINCE_LOCAL_RATING,SmartPlaylistRuleField.DAYS_SINCE_LAST_AUDIBLE -> PlaylistEditorIcons.History
+    SmartPlaylistRuleField.AUDIBLE_COMPLETIONS -> com.music.aria.ui.icons.AriaIcons.Play
+    SmartPlaylistRuleField.RELEASE_YEAR,SmartPlaylistRuleField.ORIGINAL_RELEASE_YEAR -> PlaylistEditorIcons.Calendar
+    SmartPlaylistRuleField.SOURCE_KIND -> PlaylistEditorIcons.Library
+    SmartPlaylistRuleField.FOLDER_PATH,SmartPlaylistRuleField.LOCAL_FOLDER -> PlaylistEditorIcons.Folder
+    SmartPlaylistRuleField.RELEASE_ARTWORK_REFERENCE -> PlaylistEditorIcons.Artwork
+    else -> null
 }

@@ -176,6 +176,9 @@ class NativeCustomRedesignPreviewTest {
         val rows=listOf("Mar aberto","Depois da luz","Céu de inverno").mapIndexed { i,title ->
             V2DisplayRow("fixture-custom-$i",title,"Lumina",localArtworkUri=artwork(i))
         }
+        val contextRows=rows+listOf("Horizonte","Entre as folhas","Aurora","Brisa","Nuvens","Sol da manhã").mapIndexed { i,title ->
+            V2DisplayRow("fixture-context-$i",title,"Lumina",localArtworkUri=artwork(i%3))
+        }
         val baseRule=SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL,listOf(
             SmartPlaylistRule.Comparison(SmartPlaylistRuleField.GENRE,SmartPlaylistRuleOperator.CONTAINS,textValue="Jazz"),
             SmartPlaylistRule.Comparison(SmartPlaylistRuleField.TITLE,SmartPlaylistRuleOperator.IS_PRESENT)
@@ -215,26 +218,21 @@ class NativeCustomRedesignPreviewTest {
                                 } else {
                                     val haze=remember { HazeState() }
                                     var held by remember { mutableStateOf<HeldItem?>(null) }
+                                    var heldIndex by remember { mutableIntStateOf(0) }
                                     Box(Modifier.fillMaxSize()) {
                                         Column(Modifier.fillMaxSize().hazeSource(haze).padding(horizontal=20.dp,vertical=44.dp),
-                                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                            verticalArrangement=Arrangement.spacedBy(3.dp)) {
                                             Text("Músicas",style=MaterialTheme.typography.headlineLarge)
-                                            rows.forEachIndexed{i,row->
-                                                Row(Modifier.fillMaxWidth().height(64.dp)
-                                                    .longPressMenuClickable(onClick={},onLongClick={held=LongPressOrigin.consume()})
-                                                    .testTag("held-fixture-$i"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                                                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))) {
-                                                        SmartPlaylistPreviewArtwork(row,Modifier.fillMaxSize())
-                                                    }
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Column {
-                                                        Text(row.title,style=MaterialTheme.typography.bodyLarge)
-                                                        Text(row.artist,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
+                                            contextRows.forEachIndexed{i,row->
+                                                Box(Modifier.fillMaxWidth().height(60.dp)
+                                                    .longPressMenuClickable(onClick={},onLongClick={heldIndex=i;held=LongPressOrigin.consume()})
+                                                    .testTag("held-fixture-$i")) {
+                                                    LibraryRow(title=row.title,subtitle=row.artist,imageUrl=null,horizontalPadding=0.dp,
+                                                        artwork={SmartPlaylistPreviewArtwork(row,Modifier.fillMaxSize())})
                                                 }
                                             }
                                         }
-                                        if(page.intValue==3) HeldContextMenu(item=if(held!=null)rows[0] else null,held=held,
+                                        if(page.intValue==3) HeldContextMenu(item=if(held!=null)contextRows[heldIndex] else null,held=held,
                                             hazeState=haze,onDismiss={held=null},onPreviewClick=null) {
                                             CanonicalTrackContextMenu(catalogTrackMenuEntries(
                                                 onPlayNext={calls+="next";held=null},onAddToQueue={calls+="queue";held=null},
@@ -291,17 +289,28 @@ class NativeCustomRedesignPreviewTest {
             ui.onNodeWithText("Ano de lançamento da edição").performClick()
             ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
             save("$prefix-filter-condition")
+            ui.onNodeWithTag("composer-condition-value").performTextInput("2024")
+            ui.onNodeWithTag("playlist-commit-Adicionar condição").assertIsEnabled()
+            ui.waitUntil(timeoutMillis=5000) { ui.onAllNodesWithText("3 músicas para esta condição").fetchSemanticsNodes().isNotEmpty() }
+            save("$prefix-filter-condition-filled")
             ui.onNodeWithContentDescription("Voltar").performClick()
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Gênero musical"))
             ui.onNodeWithText("Gênero musical").performClick()
             ui.onNodeWithText("Jazz").performClick()
             ui.onNodeWithText("Pop").performClick()
+            ui.waitUntil(timeoutMillis=5000) { ui.onAllNodesWithText("3 músicas para esta condição").fetchSemanticsNodes().isNotEmpty() }
             save("$prefix-filter-genre-choices")
             ui.onNodeWithTag("playlist-commit-Adicionar condição").assertIsEnabled().performClick()
             ui.runOnIdle {page.intValue=3}
             ui.onNodeWithTag("held-fixture-0").performTouchInput { longClick() }
             ui.waitForIdle()
             save("$prefix-held-menu")
+            ui.onNodeWithTag("held-context-backdrop").performClick()
+            ui.waitForIdle()
+            ui.onNodeWithTag("held-fixture-7").performTouchInput{longClick()}
+            ui.waitForIdle()
+            ui.onNodeWithTag("held-context-actions").assertExists()
+            save("$prefix-held-menu-bottom")
             ui.onNodeWithText("Editar avaliação",substring=true).assertExists()
             ui.onNodeWithText("Editar avaliação",substring=true).performClick()
             ui.runOnIdle { check(calls.last()=="rating") }
