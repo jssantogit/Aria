@@ -252,7 +252,7 @@ class NativeCustomRedesignPreviewTest {
                 }
             }
             ui.onNodeWithTag("playlist-composer-save").assertIsEnabled()
-            ui.onNodeWithTag("playlist-wizard-large-heading").assertExists()
+            ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
             ui.onNodeWithTag("playlist-kind-smart").assertExists()
             ui.onNodeWithText("Concluir regras").assertDoesNotExist()
             save("$prefix-smart-composer")
@@ -290,7 +290,7 @@ class NativeCustomRedesignPreviewTest {
             save("$prefix-filter-fields")
             ui.onNodeWithTag("smart-playlist-wizard-list").performScrollToNode(hasText("Ano de lançamento da edição"))
             ui.onNodeWithText("Ano de lançamento da edição").performClick()
-            ui.onNodeWithTag("playlist-wizard-large-heading").assertExists()
+            ui.onNodeWithTag("playlist-wizard-large-heading", useUnmergedTree = true).assertExists()
             save("$prefix-filter-condition")
             ui.runOnIdle {page.intValue=3}
             ui.onNodeWithTag("held-fixture-0").performTouchInput { longClick() }
