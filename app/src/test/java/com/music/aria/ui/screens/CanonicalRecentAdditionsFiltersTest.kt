@@ -9,6 +9,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CanonicalRecentAdditionsFiltersTest {
+    @Test fun localTagsOnlyRepairMissingArtistsAndFilenameBasedDates() {
+        assertEquals("Artist", recentLocalArtist("Unknown Artist", " Artist "))
+        assertEquals("Artist", recentLocalArtist("Artist", "Other"))
+        assertEquals("<unknown>", recentLocalArtist("<unknown>", null))
+        fun title(filename: String, tag: String?) = recentLocalPreferredDisplayTitle(
+            "20270102_101010", "Artist", null, tag, null, filename)
+        assertEquals("Track", title("20270102_101010.mp3", "Track"))
+        assertEquals("20270102_101010", title("different.mp3", "Track"))
+        assertEquals("20270102_101010", title("20270102_101010.mp3", null))
+    }
+
     private val rows = listOf(
         V2DisplayRow(id = "new", title = "Zigzag", artist = "AtHeart"),
         V2DisplayRow(id = "old", title = "Butterfly Doors", artist = "AtHeart"),

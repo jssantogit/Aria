@@ -82,7 +82,12 @@ internal fun recentLocalPreferredDisplayTitle(
     displayName: String?,
 ): String {
     val filename = displayName?.substringBeforeLast('.')?.trim()
-    return listOf(canonicalTitle, mediaStoreTitle, releaseTitle, mediaStoreAlbum, filename)
+    // A dated title is valid. Prefer a real tag only when the stored title
+    // exactly matches the timestamp-like filename stem.
+    val fromFile = filename != null && canonicalTitle.trim() == filename &&
+        filename.matches(Regex("[0-9][0-9_. T:-]{8,}[0-9]"))
+    val tagged = if (fromFile) listOf(mediaStoreTitle, canonicalTitle) else listOf(canonicalTitle, mediaStoreTitle)
+    return (tagged + listOf(releaseTitle, mediaStoreAlbum, filename))
         .firstOrNull { candidate ->
             !candidate.isNullOrBlank() &&
                 !candidate.trim().equals(artist.trim(), ignoreCase = true) &&
@@ -91,13 +96,22 @@ internal fun recentLocalPreferredDisplayTitle(
         }?.trim() ?: "Título indisponível"
 }
 
-/** Actual MediaStore data, queried only for the six observed local additions. */
+internal fun recentLocalArtist(canonical: String, tag: String?): String =
+    listOfNotNull(canonical, tag).map { it.trim() }.firstOrNull {
+        it.isNotEmpty() && it.lowercase(java.util.Locale.ROOT) !in
+            setOf("unknown", "<unknown>", "unknown artist", "artista desconhecido")
+    } ?: canonical
+
+private data class RecentLabels(
+    val title: String? = null, val album: String? = null,
+    val filename: String? = null, val artist: String? = null,
+)
 private fun localRecentMediaStoreLabels(
     context: android.content.Context,
     uri: String?,
-): Triple<String?, String?, String?> {
+): RecentLabels {
     if (uri.isNullOrBlank() || !uri.startsWith("content://")) {
-        return Triple(null, null, null)
+        return RecentLabels()
     }
     return try {
         context.contentResolver.query(
@@ -106,20 +120,22 @@ private fun localRecentMediaStoreLabels(
                 MediaStore.Audio.Media.TITLE,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.ARTIST,
             ),
             null, null, null,
         )?.use { cursor ->
-            if (!cursor.moveToFirst()) return@use Triple(null, null, null)
+            if (!cursor.moveToFirst()) return@use RecentLabels()
             fun read(name: String): String? =
                 cursor.getColumnIndex(name).takeIf { it >= 0 }?.let { cursor.getString(it) }
-            Triple(
+            RecentLabels(
                 read(MediaStore.Audio.Media.TITLE),
                 read(MediaStore.Audio.Media.ALBUM),
                 read(MediaStore.Audio.Media.DISPLAY_NAME),
+                read(MediaStore.Audio.Media.ARTIST),
             )
-        } ?: Triple(null, null, null)
+        } ?: RecentLabels()
     } catch (_: Exception) {
-        Triple(null, null, null)
+        RecentLabels()
     }
 }
 
@@ -257,20 +273,20 @@ internal fun CanonicalLocalRecentAdditions(
                         dao.mediaAssetsByIds(batch.map { it.mediaAssetId })
                     }.associateBy { it.id }
                     val viewRows = recentRows.map { row ->
-                        val (mediaTitle, mediaAlbum, fileName) = localRecentMediaStoreLabels(
+                        val (mediaTitle, mediaAlbum, fileName, mediaArtist) = localRecentMediaStoreLabels(
                             context, assets[row.mediaAssetId]?.uri,
                         )
                         V2DisplayRow(
                             id = row.recordingId,
                             title = recentLocalPreferredDisplayTitle(
                                 canonicalTitle = row.title,
-                                artist = row.artistDisplay,
+                                artist = recentLocalArtist(row.artistDisplay, mediaArtist),
                                 releaseTitle = albums[row.recordingId],
                                 mediaStoreTitle = mediaTitle,
                                 mediaStoreAlbum = mediaAlbum,
                                 displayName = fileName,
                             ),
-                            artist = row.artistDisplay,
+                            artist = recentLocalArtist(row.artistDisplay, mediaArtist),
                             localArtworkUri = row.artworkUri,
                         )
                     }
