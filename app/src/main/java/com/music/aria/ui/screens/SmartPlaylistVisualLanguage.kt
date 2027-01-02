@@ -400,9 +400,8 @@ internal fun PlaylistWizardSearchEntry(
     onValueChange: (String) -> Unit,
     placeholder: String,
 ) {
-    // Exact field already used by the native DetailScreen and playlist library:
-    // search icon, glass treatment, 46dp target, text cursor and clear action.
-    DetailSearchField(
+    // Use the real 48dp Library category capsule, not the 46dp detail wrapper.
+    NativeDetailSearchField(
         query = value,
         onQueryChange = onValueChange,
         onClose = { onValueChange("") },
