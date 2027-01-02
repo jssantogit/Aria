@@ -94,10 +94,11 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
     }
 
     if (expanded) {
-        com.music.aria.FrostedMenuPanel(
-            hazeState = hazeState,
-            anchorBounds = anchorBounds,
-            onDismiss = onDismiss,
+        com.music.aria.ui.components.CatalogEntitySheet(
+            target = BrowseTarget("public:" + playlist.mbid, playlist.title, playlist.creator,
+                type = BrowseType.PLAYLIST, fromCard = false),
+            dismiss = onDismiss,
+            open = null,
         ) {
             BrowseActionsSheet(
                 target = BrowseTarget(
@@ -136,9 +137,8 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                 viewSourceLabel = "Ver no ListenBrainz",
                 // Public playlist metadata is not itself an audio source.
             )
-            com.music.aria.FrostedMenuRow(
+            com.music.aria.ui.components.NativeCompactMenuItem(
                 label = "Configurações",
-                checked = false,
                 icon = Icons.Rounded.Settings,
                 onClick = {
                     onDismiss()

@@ -44,7 +44,7 @@ private fun canonicalSearchBrowseType(kind: CanonicalSearchKind): BrowseType = w
     CanonicalSearchKind.RECORDING -> BrowseType.OTHER
 }
 
-/** Long press uses the same label-first, icon-trailing entity rows as detail overflow. */
+/** Keep catalog permissions in the caller and share the sheet presentation. */
 @Composable
 internal fun CanonicalSearchHeldMenus(
     catalogRow: CanonicalCatalogSearchRow?,
@@ -104,6 +104,8 @@ internal fun CanonicalSearchHeldMenus(
 
     HeldContextMenu(
         item = catalogRow,
+        entity = { BrowseTarget(it.musicBrainzId, it.title, it.subtitle.orEmpty(),
+            it.artworkUri, canonicalSearchBrowseType(it.kind), fromCard = false) },
         held = catalogOrigin,
         hazeState = hazeState,
         bottomChromeClearance = bottomChromeClearance,
@@ -190,6 +192,7 @@ internal fun CanonicalSearchHeldMenus(
 
     HeldContextMenu(
         item = publicPlaylist,
+        entity = { BrowseTarget(it.mbid, it.title, it.creator, type = BrowseType.PLAYLIST, fromCard = false) },
         held = publicPlaylistOrigin,
         hazeState = hazeState,
         bottomChromeClearance = bottomChromeClearance,

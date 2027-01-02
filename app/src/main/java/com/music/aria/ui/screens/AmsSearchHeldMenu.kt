@@ -149,6 +149,7 @@ internal fun AmsSearchHeldMenu(
     HeldContextMenu(
         item=target,held=held.origin,hazeState=hazeState,
         bottomChromeClearance=bottomChromeClearance,hostProvidesBlur=true,
+        entity = { BrowseTarget(it.id, it.title, it.credit, it.art, it.type, fromCard = false) },
         onDismiss=held::dismiss,onPreviewClick=::open,
     ) { item ->
         val recording = amsLocalRecordingLabel(item.id,item.title,item.credit)
@@ -360,6 +361,12 @@ internal fun AmsShelfHeldMenu(
     HeldContextMenu(
         item=target,held=held.origin,hazeState=hazeState,
         bottomChromeClearance=bottomChromeClearance,hostProvidesBlur=true,
+        entity = {
+            val id = it.card?.browseId ?: it.track?.key
+            BrowseTarget(id, it.card?.title ?: it.track?.title.orEmpty(),
+                it.card?.subtitle ?: it.track?.credit.orEmpty(), it.card?.thumbnailUrl ?: it.track?.artworkUri,
+                canonicalCatalogEntityMenuSpec(id)?.browseType ?: BrowseType.OTHER, fromCard = false)
+        },
         onDismiss=held::dismiss,onPreviewClick=if (target?.card != null ||
             target?.track?.let { amsDetailCanOpenTrackAlbum(target.scope.detail,it) } == true) ::open else null,
     ) { item ->
@@ -574,6 +581,9 @@ internal fun ProviderShelfHeldMenu(
         item = target, held = held.origin, hazeState = hazeState,
         bottomChromeClearance = bottomChromeClearance, hostProvidesBlur = true,
         onDismiss = held::dismiss,
+        entity = { BrowseTarget(it.browseId, it.title, it.subtitle.orEmpty(), it.thumbnailUrl,
+            canonicalCatalogEntityMenuSpec(it.browseId, it.appleStoreUrl)?.browseType ?: BrowseType.OTHER,
+            fromCard = false) },
         onPreviewClick = if (target?.let(latestOpenFor) != null) ::open else null,
     ) { card ->
         if (held.communityOrigin) {

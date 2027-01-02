@@ -29,3 +29,15 @@ internal fun nativeTopBarRouteOwner(
         NativeTopBarRouteOwner.CATALOG_DETAIL
     else -> NativeTopBarRouteOwner.OTHER
 }
+
+/** Retained shelves beneath another route must not take over its heading. */
+internal fun expandedShelfOwnsToolbar(
+    catalogExpanded: Boolean,
+    catalogRole: com.music.aria.data.model.CatalogShelfRole?,
+    detailVisible: Boolean,
+    detailExpanded: Boolean,
+): Boolean = when {
+    catalogExpanded -> catalogRole != null &&
+        catalogRole != com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS
+    else -> detailVisible && detailExpanded
+}

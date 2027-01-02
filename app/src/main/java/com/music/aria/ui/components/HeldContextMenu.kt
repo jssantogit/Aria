@@ -157,8 +157,17 @@ fun <T : Any> HeldContextMenu(
     hostProvidesBlur: Boolean = false,
     /** The page's already contrast-corrected artwork elevation, when present. */
     plateTint: Color? = null,
+    entity: ((T) -> BrowseTarget)? = null,
     actions: @Composable (T) -> Unit,
 ) {
+    if (entity != null) {
+        if (item != null && held != null) {
+            DisposableEffect(held) { onDispose { held.releaseLift() } }
+            CatalogEntitySheet(entity(item), onDismiss,
+                onPreviewClick?.let { open -> { open(item) } }) { actions(item) }
+        }
+        return
+    }
     val requested = if (item != null && held != null) item to held else null
     var last by remember { mutableStateOf<Pair<T, HeldItem>?>(null) }
     if (requested != null && requested != last) {

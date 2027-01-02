@@ -85,6 +85,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
@@ -250,6 +251,7 @@ fun FrostedTopBar(
     showScrolledTitle: Boolean = false,
     /** Settings detail only: reference uses one centered compact title and Back. */
     alwaysShowCenteredTitle: Boolean = false,
+    expandedShelfTitle: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -358,11 +360,11 @@ fun FrostedTopBar(
                 }
             }
              */
-            // The original all-page compact title was deliberately disabled.
-            // Home alone opts into it as its large heading leaves the viewport.
-            // This keeps the Apple Music-style hierarchy without duplicating
-            // titles at the top of the unscrolled screen.
-            if (alwaysShowCenteredTitle) {
+            var actionsWidth by remember(showActions, expandedShelfTitle) { mutableStateOf(0) }
+            if (alwaysShowCenteredTitle || expandedShelfTitle) {
+                val margin = if (expandedShelfTitle) with(LocalDensity.current) {
+                    max(64.dp, actionsWidth.toDp() + 6.dp)
+                } else 64.dp
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
@@ -371,9 +373,9 @@ fun FrostedTopBar(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.Center)
-                        .padding(horizontal = 64.dp)
+                        .padding(horizontal = margin)
                         .offset(y = topChromeChildOffset(backButtonOffset))
-                        .testTag("native-settings-centered-title"),
+                        .testTag(if (expandedShelfTitle) "native-shelf-centered-title" else "native-settings-centered-title"),
                 )
             } else if (showScrolledTitle && scrolled) {
                 Text(
@@ -443,6 +445,7 @@ fun FrostedTopBar(
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
+                        .then(if (expandedShelfTitle) Modifier.onSizeChanged { actionsWidth = it.width } else Modifier)
                         .offset(y = topChromeChildOffset(rootActionsOffset))
                         .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = edge) else Modifier)
                         .padding(end = edge),

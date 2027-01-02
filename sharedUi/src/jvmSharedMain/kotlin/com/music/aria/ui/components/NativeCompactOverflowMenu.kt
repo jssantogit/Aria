@@ -119,6 +119,8 @@ private val LocalNativeCompactMenuActionGate =
     compositionLocalOf<NativeCompactMenuActionGate?> { null }
 
 private val LocalNativeCompactHomePlateStyle = compositionLocalOf { false }
+/** Opt in only for navigation popovers and catalog sheets. */
+val LocalLeadingMenuIcons = compositionLocalOf { false }
 private val LocalNativeCompactRows = compositionLocalOf { false }
 
 /** Shared Android page capture; Dialog/Popup subcompositions inherit the live source. */
@@ -353,15 +355,16 @@ fun NativeCompactMenuItem(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Contextual action rows are always label-first, icon-trailing.
-        // Source/category selectors use the exact same column and keep their
-        // state check at the far right; an artist/avatar *list* is separate.
+        val leading = LocalLeadingMenuIcons.current
+        if (leading && icon != null) {
+            Icon(icon, contentDescription = null, tint = ink,
+                modifier = Modifier.size(22.dp).testTag("native-compact-menu-leading-icon"))
+        }
         Text(label, modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge, color = ink)
-        if (icon != null) {
+        if (!leading && icon != null) {
             Icon(icon, contentDescription = null, tint = ink,
-                modifier = Modifier.size(22.dp)
-                    .testTag("native-compact-menu-trailing-icon"))
+                modifier = Modifier.size(22.dp).testTag("native-compact-menu-trailing-icon"))
         }
         if (selected == true) {
             Icon(PlaylistEditorIcons.Check, contentDescription = null,

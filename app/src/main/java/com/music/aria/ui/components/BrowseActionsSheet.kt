@@ -226,8 +226,9 @@ fun BrowseActionsSheet(
         Column(
             modifier
                 .fillMaxWidth()
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
-                .verticalScroll(rememberScrollState()),
+                .then(if (LocalCatalogSheet.current) Modifier else Modifier
+                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
+                    .verticalScroll(rememberScrollState())),
         ) {
             if (!menu) {
                 BrowseSheetHeader(target, headerArtwork)
@@ -351,7 +352,7 @@ fun BrowseActionsSheet(
 
 /** Which release the sheet is about: the same row the shelf card was. */
 @Composable
-private fun BrowseSheetHeader(
+internal fun BrowseSheetHeader(
     target: BrowseTarget,
     artwork: (@Composable () -> Unit)? = null,
 ) {

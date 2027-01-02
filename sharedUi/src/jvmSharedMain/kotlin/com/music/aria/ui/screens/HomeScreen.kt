@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
@@ -77,7 +76,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import com.music.aria.ui.icons.PlaylistEditorIcons
@@ -752,7 +754,7 @@ private fun RecentShelf(
     onExpand: (() -> Unit)?,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
+        SectionHeader(shelf.title, shelf.subtitle, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -1082,63 +1084,18 @@ fun HomeTitle(
     }
 }
 
-/**
- * Shared by the home feed, Explore and Library so headings line up across tabs.
- *
- * [onShowAll] is only ever set on Library, whose rows stop at five cards
- * rather than running the shelf's whole length — see [LibraryGridShelf].
- * Home and Explore never pass it, so their heading is unchanged.
- */
 @Composable
 internal fun SectionHeader(
     title: String,
     subtitle: String = "",
     onShowAll: (() -> Unit)? = null,
-) = SectionHeader(title, subtitle, showAllChevron = false, onShowAll = onShowAll)
-
-@Composable
-private fun SectionHeader(
-    title: String,
-    subtitle: String = "",
-    showAllChevron: Boolean,
-    onShowAll: (() -> Unit)? = null,
-) {
-    val displayTitle = localizeShelfTitle(title)
-    val displaySubtitle = localizeShelfSubtitle(subtitle)
-    val action = shelfHeadingAction(showAllChevron, onShowAll != null)
-    val label = stringResource(Res.string.show_all)
-    val clickableHeader = if (action == ShelfHeadingAction.EXPAND && onShowAll != null)
-        Modifier.clickable(
-            onClickLabel = label,
-            role = androidx.compose.ui.semantics.Role.Button,
-            onClick = onShowAll,
-        ) else Modifier
-    Row(
-        modifier = Modifier.fillMaxWidth().then(clickableHeader)
-            .heightIn(min = 48.dp).padding(horizontal = PAGE_GUTTER),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShelfHeading(displayTitle, displaySubtitle, action == ShelfHeadingAction.EXPAND,
-            Modifier.weight(1f).padding(vertical = 10.dp))
-        if (action == ShelfHeadingAction.SHOW_ALL && onShowAll != null) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = appleMusicKeyColor(),
-                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onShowAll)
-                    .heightIn(min = 48.dp).wrapContentHeight().padding(start = 12.dp),
-            )
-        }
-    }
-}
-
-internal enum class ShelfHeadingAction { NONE, EXPAND, SHOW_ALL }
-
-internal fun shelfHeadingAction(chevron: Boolean, hasDestination: Boolean) = when {
-    !hasDestination -> ShelfHeadingAction.NONE
-    chevron -> ShelfHeadingAction.EXPAND
-    else -> ShelfHeadingAction.SHOW_ALL
-}
+) = NativeShelfHeading(
+    title = localizeShelfTitle(title),
+    subtitle = localizeShelfSubtitle(subtitle),
+    color = MaterialTheme.colorScheme.onBackground,
+    horizontalPadding = PAGE_GUTTER,
+    onShowAll = onShowAll,
+)
 
 private val shelfWhitespace = Regex("\\s+")
 internal fun shelfSupportingText(title: String, subtitle: String): String {
@@ -1146,26 +1103,46 @@ internal fun shelfSupportingText(title: String, subtitle: String): String {
     return subtitle.trim().takeUnless { normalize(it).equals(normalize(title), ignoreCase = true) }.orEmpty()
 }
 
+internal fun shelfChevronTipX(width: Float, stroke: Float, rtl: Boolean): Float =
+    if (rtl) stroke / 2 else width - stroke / 2
+
 @Composable
-private fun ShelfHeading(title: String, subtitle: String, chevron: Boolean, modifier: Modifier) {
+fun NativeShelfHeading(
+    title: String,
+    color: Color,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    subtitle: String = "",
+    onShowAll: (() -> Unit)? = null,
+) {
     val supporting = shelfSupportingText(title, subtitle)
-    Column(modifier) {
+    val action = if (onShowAll == null) Modifier else Modifier.clickable(
+        onClickLabel = stringResource(Res.string.show_all),
+        role = androidx.compose.ui.semantics.Role.Button,
+        onClick = onShowAll,
+    )
+    Column(Modifier.fillMaxWidth().then(action).heightIn(min = 48.dp)
+        .padding(horizontal = horizontalPadding, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = color,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
-            if (chevron) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (onShowAll != null) {
+                val tint = color.copy(alpha = 0.56f)
+                Canvas(Modifier.padding(start = 6.dp).size(10.dp, 16.dp)) {
+                    val stroke = 3.dp.toPx()
+                    val left = stroke / 2
+                    val right = size.width - left
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    val edge = if (rtl) right else left
+                    val tip = Offset(shelfChevronTipX(size.width, stroke, rtl), size.height / 2)
+                    drawLine(tint, Offset(edge, left), tip, stroke, StrokeCap.Round)
+                    drawLine(tint, tip, Offset(edge, size.height - left), stroke, StrokeCap.Round)
+                }
             }
         }
         if (supporting.isNotBlank()) {
@@ -1362,7 +1339,7 @@ private fun HeroShelf(
     horizontal: Boolean = shelf.catalogRole in setOf(CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK, CatalogShelfRole.GENRE_RELEASES),
 ) {
     Column(Modifier.padding(bottom = 26.dp).testTag(if(horizontal) "native-home-hero-horizontal" else "native-home-hero-vertical")) {
-        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
+        SectionHeader(shelf.title, shelf.subtitle, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
         ObserveCatalogShelfEnd(rowState, onRowEndReached)
@@ -1575,7 +1552,7 @@ internal fun Shelf(
         return
     }
     Column(Modifier.padding(bottom = 26.dp).testTag("native-home-rail-"+layout.name)) {
-        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
+        SectionHeader(shelf.title, shelf.subtitle, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
         ObserveCatalogShelfEnd(rowState, onRowEndReached)

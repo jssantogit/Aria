@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.music.aria.ui.components.FrostedTopBar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.Role
@@ -49,6 +50,21 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class HomeHeaderTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun onlyNavigableHeadingsExposeOneAction() {
+        var taps = 0
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    NativeShelfHeading("Popular", MaterialTheme.colorScheme.onSurface, 16.dp) { taps++ }
+                    NativeShelfHeading("Static", MaterialTheme.colorScheme.onSurface, 16.dp)
+                }
+            }
+        }
+        compose.onNodeWithText("Static").assertHasNoClickAction()
+        compose.onNodeWithText("Popular").assertHasClickAction().performClick()
+        compose.runOnIdle { assertEquals(1, taps) }
+    }
 
     @Test fun homeOverflowUsesTheSame40DpVisualControlAsTheOtherHeaders() {
         compose.setContent {

@@ -4,15 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShelfHeadingTest {
-    @Test fun noActionWithoutDestination() {
-        for (chevron in listOf(true, false)) {
-            assertEquals(ShelfHeadingAction.NONE, shelfHeadingAction(chevron, false))
-        }
-    }
-
-    @Test fun expansionAndTextActionStayExclusive() {
-        assertEquals(ShelfHeadingAction.EXPAND, shelfHeadingAction(true, true))
-        assertEquals(ShelfHeadingAction.SHOW_ALL, shelfHeadingAction(false, true))
+    @Test fun chevronMirrorsAndKeepsItsRoundedCapInsideTheBounds() {
+        assertEquals(8.5f, shelfChevronTipX(10f, 3f, false), 0.001f)
+        assertEquals(1.5f, shelfChevronTipX(10f, 3f, true), 0.001f)
     }
 
     @Test fun suppressOnlyRedundantSupportingText() {

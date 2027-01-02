@@ -62,6 +62,41 @@ import org.robolectric.annotation.ConscryptMode
 class GlobalAppleTopBarChromeTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun pushedShelfHasOneTitleAtEntryAndAfterScrollAndNoneAfterBack() {
+        val active = mutableStateOf(true)
+        val scrolled = mutableStateOf(false)
+        compose.setContent {
+            AriaTheme {
+                FrostedTopBar("Lançamentos", scrolled.value, artworkPageChrome = true,
+                    expandedShelfTitle = active.value, showActions = false)
+            }
+        }
+        compose.onNodeWithText("Lançamentos").assertExists()
+        compose.runOnIdle { scrolled.value = true }
+        compose.onNodeWithText("Lançamentos").assertExists()
+        compose.runOnIdle { active.value = false }
+        compose.onNodeWithText("Lançamentos").assertDoesNotExist()
+    }
+
+    @Test fun catalogSheetKeepsHeaderAndDispatchesOneAction() {
+        val active = mutableStateOf(true)
+        var taps = 0
+        compose.setContent {
+            AriaTheme {
+                if (active.value) CatalogEntitySheet(
+                    BrowseTarget(null, "Jazz", "Quartet"), { active.value = false }, null,
+                ) {
+                    NativeCompactMenuItem("Open", { taps++; active.value = false }, Icons.Rounded.Search)
+                }
+            }
+        }
+        compose.onNodeWithText("Jazz").assertExists()
+        compose.onNodeWithTag("native-compact-menu-leading-icon", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Open").performClick()
+        compose.onNodeWithTag("native-entity-sheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, taps) }
+    }
+
     @Test fun rootAndGlobalOverflowNeverAddAnActiveWhiteOutline() {
         // The root Home and pushed-screen launchers use this same policy.
         // Their existing glass surface already has the shared neutral edge.
@@ -110,6 +145,7 @@ class GlobalAppleTopBarChromeTest {
         compose.onNodeWithContentDescription(res.getString(R.string.more)).performClick()
         compose.onNodeWithTag("native-compact-overflow", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(res.getString(R.string.settings)).assertExists()
+        compose.onNodeWithTag("native-compact-menu-leading-icon", useUnmergedTree = true).assertExists()
     }
 
     @Test fun accountAvatarBecomesThreeDotSettingsMenu() {

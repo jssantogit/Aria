@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 /**
  * One compact ⋯ menu for the app's floating top bars and the playlist wizard.
  * The root Settings launcher is the geometry source of truth: 200dp, 54dp rows,
- * 18dp corners, trailing icons, neutral frosted material and anchored fade.
+ * 18dp corners, leading icons, neutral frosted material and anchored fade.
  *
  * Do not let the number or wording of actions grow the plate to the oversized
  * held-context menu. Full held-item menus intentionally use a separate style.
@@ -23,6 +23,10 @@ internal fun NativeToolbarOverflowMenu(
         minMenuWidth = APPLE_SETTINGS_SINGLE_ACTION_WIDTH,
         maxMenuWidth = APPLE_SETTINGS_SINGLE_ACTION_WIDTH,
         homePlateStyle = APPLE_SETTINGS_SINGLE_ACTION_USES_LARGE_ROWS,
-        content = content,
+        content = {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLeadingMenuIcons provides true) {
+                content()
+            }
+        },
     )
 }

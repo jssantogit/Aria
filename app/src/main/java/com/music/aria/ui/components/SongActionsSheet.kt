@@ -582,6 +582,7 @@ internal fun ActionRow(
     // menu rows use quiet foreground feedback, consistent with Settings.
     val alpha = if (menu) nativeMenuPressInkAlpha(enabled, pressed)
         else if (enabled) 1f else 0.4f
+    val leading = LocalLeadingMenuIcons.current
     val iconView: @Composable () -> Unit = {
         Icon(
             imageVector = icon,
@@ -589,7 +590,7 @@ internal fun ActionRow(
             tint = (tint ?: foreground).copy(alpha = alpha),
             modifier = Modifier
                 .size(if (playerGeometry) 18.dp else if (menu) 20.dp else 22.dp)
-                .testTag(if (menu) "native-action-menu-trailing-icon"
+                .testTag(if (leading) "native-entity-leading-icon" else if (menu) "native-action-menu-trailing-icon"
                     else "native-action-sheet-trailing-icon"),
         )
     }
@@ -615,9 +616,10 @@ internal fun ActionRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Menu actions are label-first in every presentation: expanded
-        // popups, held previews, the player and full action sheets. Album
-        // covers/avatars in regular library rows remain a different pattern.
+        if (leading) {
+            iconView()
+            Spacer(Modifier.width(14.dp))
+        }
         Text(
             text = label,
             style = if (playerGeometry) MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp) else MaterialTheme.typography.bodyLarge,
@@ -635,8 +637,10 @@ internal fun ActionRow(
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.width(14.dp))
-        iconView()
+        if (!leading) {
+            Spacer(Modifier.width(14.dp))
+            iconView()
+        }
     }
 }
 

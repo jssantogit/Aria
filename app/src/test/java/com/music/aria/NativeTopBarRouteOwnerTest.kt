@@ -125,4 +125,14 @@ class NativeTopBarRouteOwnerTest {
             nativeTopBarRouteOwner("local_recent_additions", activeDetailBrowseId = null),
         )
     }
+
+    @Test fun compactHeadingFollowsTheVisibleShelfAndYieldsToLargeGenreTitle() {
+        val history = com.music.aria.data.model.CatalogShelfRole.HOME_HISTORY
+        val genres = com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS
+        assertEquals(true, expandedShelfOwnsToolbar(true, history, false, false))
+        assertFalse(expandedShelfOwnsToolbar(true, genres, false, true))
+        assertFalse(expandedShelfOwnsToolbar(false, history, false, true))
+        assertEquals(true, expandedShelfOwnsToolbar(false, history, true, true))
+        assertFalse(expandedShelfOwnsToolbar(false, history, true, false))
+    }
 }

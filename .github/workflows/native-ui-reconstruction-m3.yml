@@ -190,6 +190,7 @@ jobs:
         run: |
           ./gradlew -PariaRobolectricFrameworkDir="$RUNNER_TEMP/aria-framework" -PariaRobolectricPreflight=true -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests com.music.aria.HomeSettingsOverflowAlignmentTest \
+            --tests com.music.aria.NativeTopBarRouteOwnerTest \
             --tests com.music.aria.NativeTopBarPlacementPolicyTest \
             --tests com.music.aria.NativeAlbumPlaylistToolbarTest \
             --tests com.music.aria.ui.components.GlobalAppleTopBarChromeTest \

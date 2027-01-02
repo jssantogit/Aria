@@ -109,8 +109,9 @@ internal fun CanonicalTrackContextMenu(
         CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
             Column(
                 Modifier.fillMaxWidth()
+                    .then(if (LocalCatalogSheet.current) Modifier else Modifier
                     .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())),
             ) { NativeCompactHeldRows { rows() } }
         }
     } else rows()

@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Online release/ReleaseGroup and online artist are metadata-only entities.
- * Both reuse CanonicalCatalogEntityMenuBody and the same frosted native menu
+ * Both reuse CanonicalCatalogEntityMenuBody and the same solid entity
  * frame as source-owned Library entries, with no fabricated queue callbacks.
  */
 @Composable
@@ -64,10 +64,13 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     }
 
     if (expanded) {
-        com.music.aria.FrostedMenuPanel(
-            hazeState = hazeState,
-            anchorBounds = anchorBounds,
-            onDismiss = onDismiss,
+        com.music.aria.ui.components.CatalogEntitySheet(
+            target = com.music.aria.ui.components.BrowseTarget(
+                browseId, title, subtitle, cover,
+                spec?.browseType ?: com.music.aria.data.model.BrowseType.OTHER, fromCard = false,
+            ),
+            dismiss = onDismiss,
+            open = null,
         ) {
             if (spec != null) {
                 CanonicalCatalogEntityMenuBody(
@@ -83,9 +86,8 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
                 )
             }
-            com.music.aria.FrostedMenuRow(
+            com.music.aria.ui.components.NativeCompactMenuItem(
                 label = "Configurações",
-                checked = false,
                 icon = Icons.Rounded.Settings,
                 onClick = {
                     onDismiss()

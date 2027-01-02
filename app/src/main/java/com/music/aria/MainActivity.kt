@@ -6933,8 +6933,18 @@ private fun AriaApp(
                 // do not paint an empty second toolbar over its header.
                 val settingsDetailChrome = pageRouteKey == "settings" && showSettings &&
                     settingsSubScreen == null && settingsSection != null
+                val shelfChrome = expandedShelfOwnsToolbar(
+                    catalogExpanded = catalogExpandedChrome,
+                    catalogRole = catalogExpandedShelf?.role,
+                    detailVisible = toolbarOwner == NativeTopBarRouteOwner.CATALOG_DETAIL ||
+                        pageRouteKey.startsWith("aria-native-detail:") ||
+                        pageRouteKey == discogsPageRouteKey || pageRouteKey == appleNativeRouteKey,
+                    detailExpanded = detailActiveShelf != null,
+                )
                 if (!showSources) FrostedTopBar(
                     title = when {
+                        catalogExpandedChrome -> com.music.aria.ui.screens.localizeShelfTitle(catalogExpandedShelf?.title.orEmpty())
+                        shelfChrome -> detailActiveShelf?.title.orEmpty()
                         showSpotify && detail == null -> stringResource(R.string.spotify)
                         showDiscord -> "Discord"
                         showHistory -> stringResource(R.string.history)
@@ -6972,7 +6982,6 @@ private fun AriaApp(
                         discogsRoute != null ->
                             discogsNativeVisual?.page?.title ?: "Discogs"
 
-                        catalogExpandedChrome -> com.music.aria.ui.screens.localizeShelfTitle(catalogExpandedShelf?.title.orEmpty())
                         amsAlbumChartChrome && amsAlbumChartTerritory != null -> com.music.aria.ui.amsAlbumChartHeading(amsAlbumChartTerritory)
                         selectedTab == TAB_HOME -> stringResource(R.string.home)
                         else -> tabs[selectedTab].label
@@ -7001,6 +7010,7 @@ private fun AriaApp(
                     // the LazyColumn viewport.
                     showScrolledTitle = homeRootVisible && homeListState.firstVisibleItemIndex > 0,
                     alwaysShowCenteredTitle = settingsDetailChrome,
+                    expandedShelfTitle = shelfChrome,
                     backButtonHazeState = hazeState,
                     trailingTitle = if (visualDetail != null && detailActiveShelf != null)
                         visualDetail.title else null,
@@ -8507,6 +8517,7 @@ private fun AriaApp(
             }
             HeldContextMenu(
                 item = browseActions,
+                entity = { it },
                 held = browseMenuOrigin,
                 hazeState = hazeState,
                 bottomChromeClearance = heldChromeClearance,
