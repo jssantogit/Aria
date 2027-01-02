@@ -10,6 +10,15 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import com.music.aria.CanonicalGenreNavigation
+import com.music.aria.ui.canonicalAllExploreGenres
+import com.music.aria.ui.canonicalGenreBrowseId
+import com.music.aria.ui.canonicalExploreGenreForBrowseId
+import com.music.aria.ui.canonicalExploreGenreRelationsShelf
+import com.music.aria.ui.components.FrostedTopBar
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -164,6 +173,22 @@ class NativeCatalogRedesignPreviewTest {
                 HomeShelf("Essenciais",items,catalogRole=CatalogShelfRole.HOME_ESSENTIAL_ALBUMS)),
         )
         val opened=mutableListOf<String>()
+        val genreRoutes=canonicalAllExploreGenres.filter { it.tag in listOf("jazz","metal","pop","rock","classical","electronic") }
+        val genreCovers=canonicalAllExploreGenres.mapIndexed { i,genre->genre.tag to covers[i%covers.size] }.toMap()
+        val genreCards=genreRoutes.map { genre->ShelfItem(genre.title,"",genreCovers[genre.tag],null,canonicalGenreBrowseId(genre)) }
+        val genreNavigation=CanonicalGenreNavigation({}, {}, { tag->opened+="genre:$tag" })
+        val genreShelves=listOf(
+            HomeShelf("Lançamentos",items,catalogRole=CatalogShelfRole.GENRE_RELEASES),
+            HomeShelf("Artistas",portraits,catalogRole=CatalogShelfRole.GENRE_FEATURED_ARTISTS),
+            HomeShelf("Álbuns",items,catalogRole=CatalogShelfRole.GENRE_ALBUMS),
+            HomeShelf("Singles e EPs",items,catalogRole=CatalogShelfRole.GENRE_SINGLES_EPS),
+            HomeShelf("Essenciais",items,catalogRole=CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS),
+            HomeShelf("Playlists",items,catalogRole=CatalogShelfRole.GENRE_PLAYLISTS),
+            HomeShelf("Faixas",items,catalogRole=CatalogShelfRole.GENRE_POPULAR_SONGS),
+            HomeShelf("Ao vivo",items,catalogRole=CatalogShelfRole.GENRE_LIVE_ALBUMS),
+        )
+        lateinit var genreList:LazyListState
+        lateinit var genreScope:CoroutineScope
         val page=mutableIntStateOf(0)
         val expansion=mutableStateOf<CatalogShelfExpansionKey?>(null)
         val prefix=if(dark)"dark" else "light"
@@ -185,11 +210,49 @@ class NativeCatalogRedesignPreviewTest {
                                         expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
                                     )
                                     5 -> ExploreScreen(
-                                        state=UiState.Success(listOf(MoodGenreSection("Gêneros",cats))),
-                                        listState=rememberLazyListState(),onCategoryClick={opened+=it.browseId},
+                                        state=UiState.Success(emptyList<MoodGenreSection>()),
+                                        canonicalGenres=genreCards,
+                                        onCanonicalGenreClick={ item ->
+                                            canonicalExploreGenreForBrowseId(item.browseId,emptyList())?.let {
+                                                genreNavigation.open(it,false);page.intValue=7
+                                            }
+                                        },
+                                        listState=rememberLazyListState(),onCategoryClick={},
                                         onRetry={},refreshing=false,onRefresh={},
                                         pullState=rememberPullToRefreshState(),contentPadding=PaddingValues(0.dp),
                                     )
+                                    7 -> {
+                                        val current=checkNotNull(genreNavigation.current)
+                                        key(current.tag) {
+                                            genreList=rememberLazyListState()
+                                            genreScope=rememberCoroutineScope()
+                                            val relation=canonicalExploreGenreRelationsShelf(current,covers=genreCovers)
+                                            val openGenreOrItem:(ShelfItem,String)->Unit={ item,_ ->
+                                                val target=canonicalExploreGenreForBrowseId(item.browseId,emptyList())
+                                                if(target!=null) {
+                                                    expansion.value=null
+                                                    genreNavigation.open(target,false)
+                                                } else opened+=item.title
+                                            }
+                                            Box(Modifier.fillMaxSize()) {
+                                                HomeScreen(state=UiState.Success(genreShelves),
+                                                    listState=genreList,onItemClick=openGenreOrItem,
+                                                    onRetry={},refreshing=false,onRefresh={},
+                                                    pullState=rememberPullToRefreshState(),
+                                                    contentPadding=PaddingValues(top=88.dp,bottom=24.dp),
+                                                    title=current.title,leadHero=true,reserveFloatingBackSpace=true,
+                                                    shelfIdentityScope=current.tag,categoryNavigationShelf=relation,
+                                                    expandedShelf=expansion.value,onExpandedShelfChange={expansion.value=it},
+                                                )
+                                                FrostedTopBar(title=expansion.value?.title.orEmpty(),scrolled=expansion.value!=null,
+                                                    transparentBackdrop=true,artworkPageChrome=true,categoryBackButton=true,showActions=false,
+                                                    onBack={
+                                                        if(expansion.value!=null) expansion.value=null
+                                                        else { genreNavigation.back();if(genreNavigation.current==null)page.intValue=5 }
+                                                    })
+                                            }
+                                        }
+                                    }
                                     else -> Column(Modifier.fillMaxSize()) {
                                         SearchField(query="Lumina",onQueryChange={},onSubmit={},appleSearchChrome=true,
                                             modifier=Modifier.padding(horizontal=20.dp))
@@ -257,7 +320,22 @@ class NativeCatalogRedesignPreviewTest {
             ui.onNodeWithText("Jazz").assertExists()
             save("$prefix-explore",dark)
             ui.onNodeWithText("Jazz").performClick()
-            ui.runOnIdle { check(opened.last()=="fixture:genre:0");page.intValue=6 }
+            ui.runOnIdle { check(opened.last()=="genre:jazz") }
+            ui.onNodeWithText("Jazz").assertExists()
+            save("$prefix-genre-jazz",dark)
+            ui.runOnIdle { genreScope.launch { genreList.scrollToItem(genreShelves.size+1) } }
+            ui.waitForIdle()
+            ui.onNodeWithText("Subgêneros").assertHasClickAction()
+            ui.onAllNodesWithTag("native-explore-genre-card",useUnmergedTree=true).onFirst().assertExists()
+            save("$prefix-genre-relations",dark)
+            ui.onNodeWithText("Subgêneros").performClick()
+            ui.onNodeWithText("Bebop").assertExists()
+            save("$prefix-genre-relations-expanded",dark)
+            ui.onNodeWithText("Bebop").performClick()
+            ui.runOnIdle { check(opened.last()=="genre:bebop");check(expansion.value==null) }
+            ui.onNodeWithText("Bebop").assertExists()
+            save("$prefix-subgenre-bebop",dark)
+            ui.runOnIdle { genreNavigation.back();check(genreNavigation.current?.tag=="jazz");page.intValue=6 }
             ui.onNodeWithTag("apple-search-field").assertHeightIsEqualTo(56.dp)
             ui.onNodeWithTag("apple-search-back").assertHeightIsEqualTo(48.dp)
             ui.onAllNodesWithText("Lumina",substring=false).onFirst().assertExists()

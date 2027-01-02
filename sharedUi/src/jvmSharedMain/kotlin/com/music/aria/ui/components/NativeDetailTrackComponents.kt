@@ -215,7 +215,7 @@ fun nativeCapturedSwipeRowBackground(swipeCover: Color, activeTint: Color): Colo
 fun NativeDetailTrackArtwork(
     showPlayingBars: Boolean = false,
     artwork: @Composable BoxScope.() -> Unit,
-) = NativeDetailTrackArtwork(52.dp, showPlayingBars, artwork)
+) = NativeDetailTrackArtwork(NativeMediaCardMetrics.detailArtwork, showPlayingBars, artwork)
 
 @Composable
 fun NativeDetailTrackArtwork(
@@ -223,7 +223,7 @@ fun NativeDetailTrackArtwork(
     showPlayingBars: Boolean = false,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
-    Box(Modifier.size(artworkSize).clip(RoundedCornerShape(8.dp)).testTag("native-detail-track-artwork")) {
+    Box(Modifier.size(artworkSize).clip(NativeMediaCardMetrics.squareCoverShape).testTag("native-detail-track-artwork")) {
         artwork()
         if (showPlayingBars) {
             SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -272,7 +272,7 @@ fun NativeDetailTrackRowFrame(
     background: Color = Color.Transparent,
     opacity: Float = 1f,
     horizontalInset: Dp = PAGE_GUTTER,
-    verticalInset: Dp = 4.dp,
+    verticalInset: Dp = NativeMediaCardMetrics.detailRowVerticalInset,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -308,8 +308,8 @@ fun NativeDetailTrackRowLayout(
     background: Color = Color.Transparent,
     opacity: Float = 1f,
     horizontalInset: Dp = PAGE_GUTTER,
-    textGap: Dp = 14.dp,
-    verticalInset: Dp = 4.dp,
+    textGap: Dp = NativeMediaCardMetrics.detailTitleGap,
+    verticalInset: Dp = NativeMediaCardMetrics.detailRowVerticalInset,
     leading: @Composable RowScope.() -> Unit,
     title: @Composable () -> Unit,
     subtitle: @Composable () -> Unit,

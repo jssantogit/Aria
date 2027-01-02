@@ -13,6 +13,7 @@ import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import com.music.aria.ui.components.NativeVisualMetrics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -510,7 +511,7 @@ internal fun SettingsScreen(
             val downloadQualityTitle = stringResource(R.string.download_quality)
             row(downloadQualityTitle, "offline", "lossless") {
                 SettingsRow(
-                    icon = Icons.Rounded.Download,
+                    icon = AriaIcons.Download,
                     title = downloadQualityTitle,
                     // The selected value already states the quality; only
                     // the approximate file size adds useful context here.
@@ -1837,7 +1838,7 @@ private fun QualitySheet(
                 if (chosen) {
                     Spacer(Modifier.width(12.dp))
                     Icon(
-                        Icons.Rounded.Check,
+                        AriaIcons.Check,
                         contentDescription = stringResource(R.string.selected),
                         tint = appleSelectionAccentColor(
                             selected = true,
@@ -1917,7 +1918,7 @@ private fun AutomixPerformanceSheet(
                 if (chosen) {
                     Spacer(Modifier.width(12.dp))
                     Icon(
-                        Icons.Rounded.Check,
+                        AriaIcons.Check,
                         contentDescription = stringResource(R.string.selected),
                         tint = appleSelectionAccentColor(
                             selected = true,
@@ -1952,7 +1953,7 @@ private fun DownloadQualitySheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Download,
+                imageVector = AriaIcons.Download,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.size(22.dp),
@@ -2002,7 +2003,7 @@ private fun DownloadQualitySheet(
                 if (chosen) {
                     Spacer(Modifier.width(12.dp))
                     Icon(
-                        Icons.Rounded.Check,
+                        AriaIcons.Check,
                         contentDescription = stringResource(R.string.selected),
                         tint = appleSelectionAccentColor(
                             selected = true,
@@ -2018,9 +2019,9 @@ private fun DownloadQualitySheet(
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
+internal val GroupShape = RoundedCornerShape(NativeVisualMetrics.settingsGroupRadius)
 internal val GROUP_INSET = 16.dp
-internal val ROW_INSET = 16.dp
+internal val ROW_INSET = NativeVisualMetrics.settingsRowHorizontalInset
 internal val ICON_SIZE = 22.dp
 internal val ICON_GAP = 14.dp
 
@@ -2197,7 +2198,7 @@ internal fun SettingsGroupSurface(
 internal fun RowDivider(startInset: Dp = TEXT_INSET) {
     HorizontalDivider(
         modifier = Modifier.padding(start = startInset),
-        thickness = 0.5.dp,
+        thickness = NativeVisualMetrics.separatorThickness,
         color = MaterialTheme.colorScheme.outline,
     )
 }
@@ -2255,7 +2256,8 @@ internal fun SettingsRow(
             )
             .alpha(if (enabled) 1f else 0.45f)
             .heightIn(min = minHeight)
-            .padding(horizontal = ROW_INSET, vertical = 12.dp),
+            .padding(horizontal = ROW_INSET, vertical = if (trailing != null)
+                NativeVisualMetrics.settingsControlRowVerticalInset else NativeVisualMetrics.settingsRowVerticalInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -2284,7 +2286,7 @@ internal fun SettingsRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
@@ -2388,7 +2390,7 @@ internal fun Badge(text: String) {
 @Composable
 internal fun Chevron() {
     Icon(
-        Icons.Rounded.ChevronRight,
+        AriaIcons.ChevronRight,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = Modifier.size(20.dp),

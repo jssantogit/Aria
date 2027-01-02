@@ -23,6 +23,11 @@ object NativeMediaCardMetrics {
     const val recentCoverRatio = 1f
     val squareCoverRadius = 8.dp
     val squareCoverShape = RoundedCornerShape(squareCoverRadius)
+    val detailArtwork = 52.dp
+    val compactCollectionArtwork = 48.dp
+    val detailRowVerticalInset = 4.dp
+    val detailTitleGap = 14.dp
+    val rowSeparator = 0.5.dp
 
     const val discoveryAspect = 1.777f
     val discoveryCornerRadius = 14.dp
@@ -36,7 +41,7 @@ object NativeMediaCardMetrics {
     val searchArtwork = 56.dp
     val searchRowVerticalInset = 10.dp
     val searchTitleGap = 12.dp
-    val searchRowSeparator = 0.5.dp
+    val searchRowSeparator = rowSeparator
     val resultTabIndicatorHeight = 3.dp
 
     // Existing Bitchord effect roles, not original Apple pixel measurements.

@@ -74,11 +74,11 @@ fun NativeSearchResultRow(
         modifier = Modifier.testTag(if (compactCollection) "native-ranked-collection-row" else "native-search-result-row"),
         horizontalInset = horizontalPadding,
         textGap = NativeMediaCardMetrics.searchTitleGap,
-        verticalInset = if (compactCollection) 4.dp else NativeMediaCardMetrics.searchRowVerticalInset,
+        verticalInset = if (compactCollection) NativeMediaCardMetrics.detailRowVerticalInset else NativeMediaCardMetrics.searchRowVerticalInset,
         showRatingSlot = rating != null,
         leading = {
-            NativeDetailTrackArtwork(artworkSize = if (compactCollection) 48.dp else NativeMediaCardMetrics.searchArtwork) {
-                val shape = if (row.artistPortrait) CircleShape else RoundedCornerShape(8.dp)
+            NativeDetailTrackArtwork(artworkSize = if (compactCollection) NativeMediaCardMetrics.compactCollectionArtwork else NativeMediaCardMetrics.searchArtwork) {
+                val shape = if (row.artistPortrait) CircleShape else NativeMediaCardMetrics.squareCoverShape
                 if (genreCategoryArtworkTitle != null) {
                     NativeGenreSearchArtwork(
                         title = genreCategoryArtworkTitle,

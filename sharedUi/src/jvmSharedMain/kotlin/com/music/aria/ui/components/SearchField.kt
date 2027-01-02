@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import com.music.aria.ui.icons.AriaIcons
+import com.music.aria.ui.icons.PlaylistEditorIcons
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -94,7 +96,7 @@ fun SearchField(
         // pressing it is the only thing that runs a search, leaving it
         // decorative would mean the keyboard's own key was the single way in.
         Icon(
-            if (appleSearchChrome) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
+            if (appleSearchChrome) PlaylistEditorIcons.Back else AriaIcons.Search,
             contentDescription = if (appleSearchChrome) stringResource(Res.string.canonical_back)
                 else stringResource(Res.string.search),
             tint = if (appleSearchChrome) MaterialTheme.colorScheme.onSurface
@@ -154,7 +156,7 @@ fun SearchField(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Rounded.Close,
+                    PlaylistEditorIcons.Close,
                     contentDescription = stringResource(Res.string.clear_search),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

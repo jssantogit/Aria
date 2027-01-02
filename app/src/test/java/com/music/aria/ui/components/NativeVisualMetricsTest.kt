@@ -8,6 +8,12 @@ import org.junit.Test
 class NativeVisualMetricsTest {
     @Test fun settingsReferenceRolesStayIndependentOfTouchTargets() {
         assertEquals(66.dp, NativeVisualMetrics.settingsRowHeight)
+        assertEquals(20.dp, NativeVisualMetrics.settingsRowHorizontalInset)
+        assertEquals(15.dp, NativeVisualMetrics.settingsRowVerticalInset)
+        assertEquals(48.dp, NativeVisualMetrics.minimumTouchTarget)
+        assertEquals(52.dp, NativeMediaCardMetrics.detailArtwork)
+        assertEquals(48.dp, NativeMediaCardMetrics.compactCollectionArtwork)
+        assertEquals(NativeMediaCardMetrics.rowSeparator, NativeMediaCardMetrics.searchRowSeparator)
         assertEquals(14.dp, NativeVisualMetrics.settingsGroupRadius)
         assertEquals(0.5.dp, NativeVisualMetrics.separatorThickness)
         assertEquals(52.dp, NativeVisualMetrics.switchWidth)

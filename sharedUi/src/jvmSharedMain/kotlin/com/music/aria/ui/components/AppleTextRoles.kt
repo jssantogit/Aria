@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
  */
 object AppleTextRoles {
     fun libraryLandingTitle(base: TextStyle): TextStyle =
-        base.copy(fontSize = 36.sp, fontWeight = FontWeight.W700)
+        NativeTypographyMetrics.resize(base, 36, FontWeight.W700)
 
     fun categoryLabel(base: TextStyle): TextStyle = base
 

@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -25,6 +28,7 @@ import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.Song
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.ui.components.NativeMediaCardMetrics
 
 /** Expansion identifies a current module, not an obsolete copy of its contents. */
 data class CatalogShelfExpansionKey(
@@ -142,10 +146,21 @@ internal fun CatalogExpandedShelfPage(
                     ).padding(horizontal = PAGE_GUTTER),
                     contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(
+                        if(shelf.catalogRole==CatalogShelfRole.GENRE_RELATIONS)
+                            NativeMediaCardMetrics.discoveryVerticalGap else 20.dp),
                 ) {
+                    if(shelf.catalogRole==CatalogShelfRole.GENRE_RELATIONS) item(span={GridItemSpan(maxLineSpan)}) {
+                        Text(shelf.title,style=MaterialTheme.typography.headlineLarge,
+                            modifier=Modifier.fillMaxWidth().padding(bottom=8.dp))
+                    }
                     items(shelf.items) { item ->
-                        EditorialShelfCardFrame(item, Modifier.fillMaxWidth()) { artworkState ->
+                        if(shelf.catalogRole==CatalogShelfRole.GENRE_RELATIONS &&
+                            item.browseId.orEmpty().startsWith("catalog:GENRE:")) {
+                            NativeGenreNavigationCard(item,onClick={onItemClick(item)},
+                                modifier=Modifier.fillMaxWidth(),
+                                onLongPress=onItemLongPress?.let { { it(item) } })
+                        } else EditorialShelfCardFrame(item, Modifier.fillMaxWidth()) { artworkState ->
                             ShelfCard(
                                 item = item,
                                 onClick = { onItemClick(item) },

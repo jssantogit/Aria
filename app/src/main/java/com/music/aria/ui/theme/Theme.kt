@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.music.aria.R
+import com.music.aria.ui.components.NativeTypographyMetrics
 
 // Kept only as a source-compatibility alias while legacy callers are audited.
 // Selected states and primary actions use the Aria light/dark amber.
@@ -73,13 +74,14 @@ internal val LightColors = lightColorScheme(
 
 /**
  * SF Pro Display, the face Apple Music itself is set in. Only the weights the
- * type scale actually asks for are bundled; Compose synthesises nothing, so a
- * missing weight would silently fall back to the nearest one shipped.
+ * type scale actually asks for are bundled. The static medium/semibold faces
+ * are registered under the reference 510/590 aliases; they are not variable-axis
+ * glyphs. The shared scale disables synthetic weights.
  */
 val SFProDisplay = FontFamily(
     Font(R.font.sf_pro_display_regular, FontWeight.W400),
-    Font(R.font.sf_pro_display_medium, FontWeight.W500),
-    Font(R.font.sf_pro_display_semibold, FontWeight.W600),
+    Font(R.font.sf_pro_display_medium, NativeTypographyMetrics.medium),
+    Font(R.font.sf_pro_display_semibold, NativeTypographyMetrics.semibold),
     Font(R.font.sf_pro_display_bold, FontWeight.W700),
     Font(R.font.sf_pro_display_heavy, FontWeight.W800),
 )
@@ -95,25 +97,26 @@ val SFProDisplay = FontFamily(
  *
  * This build already bundles SF Pro Display: do not silently replace it with
  * the separately archived, copyright-sensitive SF Pro Android UI reference.
- * No global letter spacing is forced: the REA's tracking calculation is
- * conditional and has not been shown to apply to Compose text.
+ * The normal reference tracking curve is now an explicit Aria adaptation
+ * for the shared scale. The original UI's optical-size and alternate curves
+ * are not asserted for these static faces. Relative leading honors fontScale.
  */
 internal val AriaTypography = Typography(
-    displayLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 34.sp),
-    displayMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 32.sp),
-    displaySmall = TextStyle(fontWeight = FontWeight.W700, fontSize = 30.sp),
-    headlineLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 28.sp),
-    headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 20.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 17.sp),
-    titleSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 15.sp),
-    bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 17.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 15.sp),
-    bodySmall = TextStyle(fontWeight = FontWeight.W400, fontSize = 13.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.W600, fontSize = 15.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 13.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 11.sp),
+    displayLarge = NativeTypographyMetrics.style(34, FontWeight.W700),
+    displayMedium = NativeTypographyMetrics.style(32, FontWeight.W700),
+    displaySmall = NativeTypographyMetrics.style(30, FontWeight.W700),
+    headlineLarge = NativeTypographyMetrics.style(28, FontWeight.W700),
+    headlineMedium = NativeTypographyMetrics.style(20, FontWeight.W700),
+    headlineSmall = NativeTypographyMetrics.style(20, NativeTypographyMetrics.semibold),
+    titleLarge = NativeTypographyMetrics.style(20, FontWeight.W700),
+    titleMedium = NativeTypographyMetrics.style(17, NativeTypographyMetrics.semibold),
+    titleSmall = NativeTypographyMetrics.style(15, NativeTypographyMetrics.semibold),
+    bodyLarge = NativeTypographyMetrics.style(17, FontWeight.W400),
+    bodyMedium = NativeTypographyMetrics.style(15, FontWeight.W400),
+    bodySmall = NativeTypographyMetrics.style(13, FontWeight.W400),
+    labelLarge = NativeTypographyMetrics.style(15, NativeTypographyMetrics.semibold),
+    labelMedium = NativeTypographyMetrics.style(13, NativeTypographyMetrics.semibold),
+    labelSmall = NativeTypographyMetrics.style(11, NativeTypographyMetrics.medium),
 ).withFamily(SFProDisplay)
 
 /** Applies [family] to every style in the scale, so nothing is left on Roboto. */

@@ -27,8 +27,12 @@ import com.music.aria.ui.theme.ariaAccentColor
 internal object NativeVisualMetrics {
     val pageInset = 20.dp
     val settingsContentInset = 15.dp
+    val settingsRowHorizontalInset = 20.dp
+    val settingsRowVerticalInset = settingsContentInset
+    val minimumTouchTarget = 48.dp
     val settingsGroupRadius = 14.dp
     val settingsRowHeight = 66.dp
+    val settingsControlRowVerticalInset = (settingsRowHeight - minimumTouchTarget) / 2
     // Compact heading is a design choice for this new Aria-only page.
     val settingsHeaderHeight = 56.dp
     val separatorThickness = 0.5.dp
@@ -54,18 +58,22 @@ internal object NativeVisualMetrics {
 internal fun NativeSettingsSwitchIndicator(checked: Boolean, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accent = ariaAccentColor()
-    val offTrack = if (dark) Color(0xFF39393D) else Color(0xFFE5E5E9)
-    val offBorder = if (dark) Color(0xFF66666A) else Color(0xFFC8C8CC)
-    val thumb = if (checked) Color.White else if (dark) Color(0xFF98989D) else Color(0xFF737378)
+    // 7.1 observed dark OFF uses a white 16dp thumb and secondaryFill
+    // over the current surface, not a disabled-looking grey thumb.
+    val offTrack = Color(0x29787880)
+    val offBorder = if (dark) Color.Transparent else Color(0xFFC8C8CC)
+    val thumb = Color.White
     Box(
         modifier.size(NativeVisualMetrics.switchWidth, NativeVisualMetrics.switchHeight)
             .background(if (checked) accent else offTrack, CircleShape)
-            .border(NativeVisualMetrics.switchBorder, if (checked) accent else offBorder, CircleShape)
+            .border(if (checked) NativeVisualMetrics.switchBorder else 0.5.dp,
+                if (checked) accent else offBorder, CircleShape)
             .padding(horizontal = NativeVisualMetrics.switchInset),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(Modifier.size(if (checked) NativeVisualMetrics.switchOnThumb else NativeVisualMetrics.switchOffThumb)
-            .background(thumb, CircleShape))
+            .background(thumb, CircleShape)
+            .then(if (!dark && !checked) Modifier.border(0.5.dp,Color(0xFFB8B8BD),CircleShape) else Modifier))
     }
 }
 
@@ -80,7 +88,7 @@ internal fun NativeSettingsToggle(
     enabled: Boolean = true,
 ) {
     Box(
-        modifier.size(NativeVisualMetrics.switchWidth,48.dp)
+        modifier.size(NativeVisualMetrics.switchWidth,NativeVisualMetrics.minimumTouchTarget)
             .toggleable(value=checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange)
             .alpha(if(enabled) 1f else 0.45f),
         contentAlignment=Alignment.Center,

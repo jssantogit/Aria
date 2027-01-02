@@ -53,6 +53,7 @@ import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.ui.components.MessageState
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.ui.components.longPressMenuClickable
 import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.PullToRefresh
 import com.music.aria.ui.components.ShimmerBox
@@ -128,12 +129,9 @@ fun ExploreScreen(
                                 .padding(bottom = NativeMediaCardMetrics.discoveryVerticalGap),
                         ) {
                             row.forEach { category ->
-                                CanonicalGenreSleeve(
-                                    item = category,
-                                    modifier = Modifier.weight(1f)
-                                        .aspectRatio(MOOD_CARD_ASPECT)
-                                        .clip(MOOD_CARD_SHAPE)
-                                        .clickable { onCanonicalGenreClick(category) },
+                                NativeGenreNavigationCard(
+                                    item=category,onClick={onCanonicalGenreClick(category)},
+                                    modifier=Modifier.weight(1f),
                                 )
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -243,6 +241,21 @@ internal fun NativeGenreSearchArtwork(
 }
 
 /** Catalog genres reuse the same native sleeve, not a parallel Search screen. */
+/** One category card for the real Explore grid, relations shelf and expanded grid.
+ * The title is painted once, and navigation/long-press still belong to the caller. */
+@Composable
+internal fun NativeGenreNavigationCard(
+    item:ShelfItem,
+    onClick:()->Unit,
+    modifier:Modifier=Modifier,
+    onLongPress:(()->Unit)?=null,
+) {
+    CanonicalGenreSleeve(item,modifier.aspectRatio(NativeMediaCardMetrics.discoveryAspect)
+        .clip(NativeMediaCardMetrics.discoveryShape)
+        .then(if(onLongPress==null) Modifier.clickable(onClick=onClick)
+            else Modifier.longPressMenuClickable(onClick=onClick,onLongClick=onLongPress)))
+}
+
 @Composable
 private fun CanonicalGenreSleeve(
     item: ShelfItem,

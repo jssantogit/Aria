@@ -1608,6 +1608,26 @@ internal fun Shelf(
                     }
                 }
             }
+        } else if (shelf.catalogRole == CatalogShelfRole.GENRE_RELATIONS &&
+            shelf.items.all { it.browseId.orEmpty().startsWith("catalog:GENRE:") }) {
+            // Category navigation is not a music cover. Reuse the exact Explore
+            // tile instead of a second square artwork renderer plus repeated caption.
+            BoxWithConstraints {
+                val cardWidth=((maxWidth-PAGE_GUTTER*2-NativeMediaCardMetrics.discoveryHorizontalGap)/2)
+                    .coerceAtLeast(120.dp)
+                ShelfRow(state=rowState,contentPadding=PaddingValues(horizontal=PAGE_GUTTER),
+                    horizontalArrangement=Arrangement.spacedBy(NativeMediaCardMetrics.discoveryHorizontalGap)) {
+                    items(shelf.items.chunked(2)) { column ->
+                        Column(verticalArrangement=Arrangement.spacedBy(NativeMediaCardMetrics.discoveryVerticalGap)) {
+                            column.forEach { item ->
+                                NativeGenreNavigationCard(item,onClick={onItemClick(item)},
+                                    modifier=Modifier.width(cardWidth),
+                                    onLongPress=onItemLongPress?.let { { it(item) } })
+                            }
+                        }
+                    }
+                }
+            }
         } else if (layout == CatalogShelfLayout.FEATURED_RELEASES) {
             BoxWithConstraints {
                 val cardWidth = catalogFeaturedReleaseWidth(maxWidth)

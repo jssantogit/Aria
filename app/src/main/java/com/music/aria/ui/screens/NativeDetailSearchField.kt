@@ -1,6 +1,7 @@
 package com.music.aria.ui.screens
 
 import com.music.aria.R
+import com.music.aria.ui.icons.PlaylistEditorIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -157,7 +158,7 @@ internal fun NativeDetailSearchField(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = PlaylistEditorIcons.Close,
                 contentDescription = stringResource(
                     if (query.isEmpty()) R.string.close_search else R.string.clear_search,
                 ),
